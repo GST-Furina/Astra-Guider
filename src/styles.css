@@ -344,6 +344,11 @@ path.r.warp.on {
     font-size: 11px;
   }
 
+  /* 窄屏下导航整体横排，收起状态不该再把文字藏起来（.mini span 优先级更高，需单独盖回来） */
+  nav.mini span {
+    display: block;
+  }
+
   #fold {
     display: none;
   }
