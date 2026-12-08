@@ -1,0 +1,236 @@
+[
+  {
+    "id": "sun",
+    "nameZh": "太阳",
+    "nameEn": "Sun",
+    "raDeg": 0,
+    "decDeg": 0,
+    "distanceLy": 0,
+    "source": "太阳系原点（无 SIMBAD 条目，坐标定义为 0,0,0）"
+  },
+  {
+    "id": "alfcent",
+    "nameZh": "南门二",
+    "nameEn": "Alpha Centauri",
+    "raDeg": 219.902083,
+    "decDeg": -60.833972,
+    "distanceLy": 4.344,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+alf+Cen"
+  },
+  {
+    "id": "proxima",
+    "nameZh": "比邻星",
+    "nameEn": "Proxima Centauri",
+    "raDeg": 217.428942,
+    "decDeg": -62.67949,
+    "distanceLy": 4.246,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=NAME+Proxima+Centauri"
+  },
+  {
+    "id": "barnard",
+    "nameZh": "巴纳德星",
+    "nameEn": "Barnard's Star",
+    "raDeg": 269.452077,
+    "decDeg": 4.693365,
+    "distanceLy": 5.963,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=NAME+Barnard%27s+Star"
+  },
+  {
+    "id": "wolf359",
+    "nameZh": "沃夫359",
+    "nameEn": "Wolf 359",
+    "raDeg": 164.120504,
+    "decDeg": 7.014723,
+    "distanceLy": 7.856,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Wolf+359"
+  },
+  {
+    "id": "lalande",
+    "nameZh": "拉朗德21185",
+    "nameEn": "Lalande 21185",
+    "raDeg": 165.834145,
+    "decDeg": 35.969882,
+    "distanceLy": 8.304,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Lalande+21185"
+  },
+  {
+    "id": "sirius",
+    "nameZh": "天狼星",
+    "nameEn": "Sirius",
+    "raDeg": 101.287155,
+    "decDeg": -16.716116,
+    "distanceLy": 8.601,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+alf+CMa"
+  },
+  {
+    "id": "uvcet",
+    "nameZh": "吕坦726-8",
+    "nameEn": "Luyten 726-8 (UV Ceti)",
+    "raDeg": 24.756824,
+    "decDeg": -17.950278,
+    "distanceLy": 8.724,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=UV+Ceti"
+  },
+  {
+    "id": "ross154",
+    "nameZh": "罗斯154",
+    "nameEn": "Ross 154",
+    "raDeg": 282.455682,
+    "decDeg": -23.836235,
+    "distanceLy": 9.706,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Ross+154"
+  },
+  {
+    "id": "ross248",
+    "nameZh": "罗斯248",
+    "nameEn": "Ross 248",
+    "raDeg": 355.479318,
+    "decDeg": 44.17745,
+    "distanceLy": 10.306,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Ross+248"
+  },
+  {
+    "id": "epseri",
+    "nameZh": "天苑四",
+    "nameEn": "Epsilon Eridani",
+    "raDeg": 53.232685,
+    "decDeg": -9.458261,
+    "distanceLy": 10.502,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+eps+Eri"
+  },
+  {
+    "id": "ross128",
+    "nameZh": "罗斯128",
+    "nameEn": "Ross 128",
+    "raDeg": 176.934989,
+    "decDeg": 0.804556,
+    "distanceLy": 11.007,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Ross+128"
+  },
+  {
+    "id": "ezaqr",
+    "nameZh": "宝瓶座EZ",
+    "nameEn": "EZ Aquarii",
+    "raDeg": 339.6399,
+    "decDeg": -15.299933,
+    "distanceLy": 11.109,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=EZ+Aquarii"
+  },
+  {
+    "id": "gj725a",
+    "nameZh": "斯特鲁维2398",
+    "nameEn": "Struve 2398 (GJ 725 A)",
+    "raDeg": 280.694602,
+    "decDeg": 59.630392,
+    "distanceLy": 11.491,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=GJ+725+A"
+  },
+  {
+    "id": "61cyg",
+    "nameZh": "天鹅座61",
+    "nameEn": "61 Cygni A",
+    "raDeg": 316.724748,
+    "decDeg": 38.749417,
+    "distanceLy": 11.404,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+61+Cyg+A"
+  },
+  {
+    "id": "procyon",
+    "nameZh": "南河三",
+    "nameEn": "Procyon",
+    "raDeg": 114.825498,
+    "decDeg": 5.224988,
+    "distanceLy": 11.462,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+alf+CMi"
+  },
+  {
+    "id": "groomb",
+    "nameZh": "格鲁姆布里奇34",
+    "nameEn": "Groombridge 34",
+    "raDeg": 4.595354,
+    "decDeg": 44.022955,
+    "distanceLy": 11.619,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=Groombridge+34"
+  },
+  {
+    "id": "epsind",
+    "nameZh": "印第安座ε",
+    "nameEn": "Epsilon Indi",
+    "raDeg": 330.840223,
+    "decDeg": -56.785979,
+    "distanceLy": 11.867,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+eps+Ind"
+  },
+  {
+    "id": "taucet",
+    "nameZh": "天仓五",
+    "nameEn": "Tau Ceti",
+    "raDeg": 26.017013,
+    "decDeg": -15.93748,
+    "distanceLy": 11.912,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+tau+Cet"
+  },
+  {
+    "id": "gj1061",
+    "nameZh": "格利泽1061",
+    "nameEn": "Gliese 1061",
+    "raDeg": 53.998747,
+    "decDeg": -44.512703,
+    "distanceLy": 11.984,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=GJ+1061"
+  },
+  {
+    "id": "yzcet",
+    "nameZh": "鲸鱼座YZ",
+    "nameEn": "YZ Ceti",
+    "raDeg": 18.127654,
+    "decDeg": -16.998988,
+    "distanceLy": 12.122,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=YZ+Ceti"
+  },
+  {
+    "id": "luytens",
+    "nameZh": "吕坦星",
+    "nameEn": "Luyten's Star",
+    "raDeg": 111.852079,
+    "decDeg": 5.225789,
+    "distanceLy": 12.348,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=NAME+Luyten%27s+Star"
+  },
+  {
+    "id": "teegarden",
+    "nameZh": "蒂加登星",
+    "nameEn": "Teegarden's Star",
+    "raDeg": 43.253716,
+    "decDeg": 16.881287,
+    "distanceLy": 12.497,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=NAME+Teegarden%27s+Star"
+  },
+  {
+    "id": "kapteyn",
+    "nameZh": "卡普坦星",
+    "nameEn": "Kapteyn's Star",
+    "raDeg": 77.919124,
+    "decDeg": -45.018434,
+    "distanceLy": 12.831,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=NAME+Kapteyn%27s+Star"
+  },
+  {
+    "id": "altair",
+    "nameZh": "牛郎星",
+    "nameEn": "Altair",
+    "raDeg": 297.695827,
+    "decDeg": 8.868321,
+    "distanceLy": 16.73,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=%2A+alf+Aql"
+  },
+  {
+    "id": "omi02eri",
+    "nameZh": "波江座40",
+    "nameEn": "40 Eridani",
+    "raDeg": 63.817998,
+    "decDeg": -7.65287,
+    "distanceLy": 16.34,
+    "source": "https://simbad.harvard.edu/simbad/sim-id?Ident=omi02+Eri"
+  }
+]

@@ -357,3 +357,61 @@ path.r.warp.on {
     margin: 0;
   }
 }
+
+/* ---------- 路线页控件 ---------- */
+.ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--mute);
+}
+
+.ctl select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.ctl input[type="range"] {
+  width: 140px;
+  accent-color: var(--go);
+}
+
+.ctl output {
+  min-width: 78px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 航段列表 */
+#segments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+#segments .seg {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+#segments .seg.warp {
+  color: var(--warp);
+}
+
+#segments .seg.total {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* 星图上不标名字的恒星用浅色点 */
+#map circle.dim {
+  fill: var(--line);
+}

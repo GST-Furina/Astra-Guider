@@ -48,26 +48,33 @@
 
       <section id="route">
         <div class="row">
-          <button class="pick on" type="button" data-r="0" data-en="Direct">直达</button>
-          <button class="pick" type="button" data-r="1" data-en="Via Alpha Centauri">经南门二</button>
-          <button class="pick" type="button" data-r="2" data-en="Wormhole">虫洞</button>
-          <button class="pick" id="call" type="button" data-en="Call a ship">叫船</button>
-          <button class="pick" id="go" type="button" data-en="Start / pause">开始 / 暂停</button>
+          <label class="ctl">
+            <span data-en="From">起点</span>
+            <select id="from"></select>
+          </label>
+          <label class="ctl">
+            <span data-en="To">终点</span>
+            <select id="to"></select>
+          </label>
         </div>
 
-        <svg id="map" viewBox="0 0 600 340" role="img" aria-label="星图示意">
-          <path class="r on" d="M110 220L490 90" />
-          <path class="r" d="M110 220L250 280L490 90" />
-          <path class="r warp" d="M110 220Q200 0 490 90" />
-          <circle cx="110" cy="220" r="9" />
-          <text x="80" y="245" data-en="Sol">太阳</text>
-          <circle cx="250" cy="280" r="6" />
-          <text x="262" y="296" data-en="Alpha Centauri">南门二</text>
-          <circle cx="490" cy="90" r="8" />
-          <text x="470" y="70" data-en="Sirius">天狼星</text>
-          <text id="ship" x="98" y="212">🚀</text>
-        </svg>
+        <div class="row">
+          <label class="ctl">
+            <span data-en="Jump radius">跃迁半径</span>
+            <input id="radius" type="range" min="4" max="15" step="1" value="9" />
+            <output id="radius-out">9 ly</output>
+          </label>
+          <label class="ctl">
+            <input id="warp" type="checkbox" />
+            <span id="warp-label">常规最短</span>
+          </label>
+          <button class="pick" id="call" type="button">叫船</button>
+          <button class="pick" id="go" type="button">开始 / 暂停</button>
+        </div>
 
+        <svg id="map" viewBox="0 0 600 340" role="img" aria-label="星图"></svg>
+
+        <div class="box" id="segments" aria-live="polite"></div>
         <div class="box" id="info" aria-live="polite"></div>
       </section>
 

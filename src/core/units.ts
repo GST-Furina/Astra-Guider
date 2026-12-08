@@ -7,10 +7,10 @@ export const LY_IN_KM = 9.4607e12;
 
 /**
  * 把光年值格式化成界面文案。
- * ly 保留原始精度（设计稿里直达是 8.6 ly），km 用科学计数法两位小数。
+ * ly 保留两位小数并去掉末尾的 0，km 用科学计数法两位小数。
  */
 export function formatDistance(lightYears: number, unit: DistanceUnit): string {
-  return unit === "km"
-    ? `${(lightYears * LY_IN_KM).toExponential(2)} km`
-    : `${lightYears} ly`;
+  if (unit === "km") return `${(lightYears * LY_IN_KM).toExponential(2)} km`;
+
+  return `${Number(lightYears.toFixed(2))} ly`;
 }

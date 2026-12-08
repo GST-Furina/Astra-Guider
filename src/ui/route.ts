@@ -1,116 +1,293 @@
-/* 路线页：三条示意路径的切换、飞船沿路径移动、状态行文案。
-   星图坐标与路径形状都写在 index.html 的 SVG 里；这里只做进度推算与文案，
-   不做任何寻路计算（真正的最短路径留给后面的步骤）。 */
+/* 路线页：起终点选择、跃迁半径、虫洞开关 → 调 core/router 求航线，
+   再把结果画到星图、列成航段。这里只管交互与文案，算法在 src/core/。 */
 
-import { formatDistance } from "../core/units";
-import { ROUTE_MESSAGES, ROUTE_OPTIONS, type Bilingual } from "../data/sample";
-import { isEnglish, onLangChange, t } from "./lang";
-import { getUnit } from "./settings";
+import { findRoute, type RouteResult } from "../core/router.ts";
+import { formatDistance } from "../core/units.ts";
+import { WORMHOLES, STARS } from "../data/catalog.ts";
+import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
+import { isEnglish, onLangChange, t } from "./lang.ts";
+import { getUnit } from "./settings.ts";
+import { drawMap, placeShip, type MapModel } from "./starmap.ts";
 
-let selected = 0;
-/** 飞船沿当前路径的进度，0 → 1 */
+const BY_ID = new Map(STARS.map((star) => [star.id, star]));
+/** 下拉框按距离排序，太阳在最前 */
+const SORTED = [...STARS].sort((a, b) => a.distanceLy - b.distanceLy);
+
+interface Elements {
+  from: HTMLSelectElement;
+  to: HTMLSelectElement;
+  radius: HTMLInputElement;
+  radiusOut: HTMLElement;
+  warp: HTMLInputElement;
+  warpLabel: HTMLElement;
+  call: HTMLButtonElement;
+  go: HTMLButtonElement;
+  map: SVGSVGElement;
+  segments: HTMLElement;
+  info: HTMLElement;
+}
+
+let ui: Elements | null = null;
+let fromId = "sun";
+let toId = "sirius";
+let radiusLy = 9;
+let wormholeOn = false;
+let route: RouteResult | null = null;
+let model: MapModel | null = null;
 let progress = 0;
 let timer: number | null = null;
 let message: Bilingual | null = null;
 
-const paths: SVGPathElement[] = [];
-let ship: SVGTextElement | null = null;
-let map: SVGSVGElement | null = null;
-let info: HTMLElement | null = null;
-
-/** 按当前进度把飞船摆到路径上。 */
-export function place(): void {
-  const path = paths[selected];
-  if (!path || !ship) return;
-
-  const point = path.getPointAtLength(path.getTotalLength() * progress);
-  ship.setAttribute("x", String(point.x - 12));
-  ship.setAttribute("y", String(point.y - 8));
+function nameOf(id: string): string {
+  const star = BY_ID.get(id);
+  if (!star) return id;
+  return isEnglish() ? star.nameEn : star.nameZh;
 }
 
-/** 停表并去掉流动虚线。 */
 function stop(): void {
   if (timer !== null) {
     window.clearInterval(timer);
     timer = null;
   }
-  map?.classList.remove("run");
 }
 
-/** 刷新状态行：有临时消息就显示消息，否则显示「里程 + 路况」。 */
-export function renderInfo(): void {
-  if (!info) return;
+/** 按当前进度把飞船摆到航线上。切页回来时也要再摆一次。 */
+export function place(): void {
+  if (model) placeShip(model, progress);
+}
+
+/** 重新求一次航线并重画星图。 */
+function solve(reset: boolean): void {
+  if (!ui) return;
+
+  route = findRoute(STARS, fromId, toId, {
+    radiusLy,
+    wormholes: wormholeOn ? WORMHOLES : null,
+  });
+
+  if (reset) {
+    stop();
+    progress = 0;
+    message = null;
+  }
+
+  const labeled = new Set<string>(["sun", fromId, toId]);
+  for (const segment of route?.segments ?? []) {
+    labeled.add(segment.from);
+    labeled.add(segment.to);
+  }
+
+  model = drawMap(
+    ui.map,
+    STARS,
+    route?.segments ?? [],
+    (star) => (isEnglish() ? star.nameEn : star.nameZh),
+    labeled,
+  );
+
+  place();
+}
+
+/** 航段列表 + 总距离。 */
+function renderSegments(): void {
+  if (!ui) return;
+
+  const unit = getUnit();
+  const rows: HTMLElement[] = [];
+
+  for (const segment of route?.segments ?? []) {
+    const row = document.createElement("div");
+    row.className = segment.type === "wormhole" ? "seg warp" : "seg";
+
+    const leg = document.createElement("span");
+    const type = segment.type === "wormhole"
+      ? (isEnglish() ? "wormhole" : "虫洞")
+      : (isEnglish() ? "jump" : "跃迁");
+    leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${type}`;
+
+    const distance = document.createElement("span");
+    distance.textContent = formatDistance(segment.distanceLy, unit);
+
+    row.append(leg, distance);
+    rows.push(row);
+  }
+
+  if (rows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "seg";
+    empty.textContent = t(ROUTE_MESSAGES.noSegments);
+    rows.push(empty);
+  } else {
+    const total = document.createElement("div");
+    total.className = "seg total";
+    const label = document.createElement("span");
+    label.textContent = t(ROUTE_MESSAGES.total);
+    const value = document.createElement("span");
+    value.textContent = formatDistance(route?.totalDistanceLy ?? 0, unit);
+    total.append(label, value);
+    rows.push(total);
+  }
+
+  ui.segments.replaceChildren(...rows);
+}
+
+/** 状态行：临时消息优先，否则给航线结论。 */
+function renderInfo(): void {
+  if (!ui) return;
 
   if (message) {
-    info.textContent = t(message);
+    ui.info.textContent = t(message);
     return;
   }
 
-  const option = ROUTE_OPTIONS[selected];
-  const distance =
-    option.distanceLy === null
-      ? ""
-      : formatDistance(option.distanceLy, getUnit()) + (isEnglish() ? ", " : "，");
+  if (fromId === toId) {
+    ui.info.textContent = t(ROUTE_MESSAGES.sameStar);
+    return;
+  }
 
-  info.textContent = distance + t(option.status);
+  if (!route) {
+    ui.info.textContent = t(ROUTE_MESSAGES.unreachable);
+    return;
+  }
+
+  const hops = route.segments.length;
+  const total = formatDistance(route.totalDistanceLy, getUnit());
+  ui.info.textContent = isEnglish()
+    ? `${total} in ${hops} segment${hops === 1 ? "" : "s"}`
+    : `共 ${hops} 段，${total}`;
 }
 
+/** 所有随语言变化的节点：下拉框选项、按钮标签、航段、状态行。 */
+function renderAll(): void {
+  if (!ui) return;
+
+  fillSelects();
+  ui.warpLabel.textContent = t(wormholeOn ? ROUTE_MESSAGES.modeWarp : ROUTE_MESSAGES.modeJump);
+  ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
+  ui.go.textContent = isEnglish() ? "Start / pause" : "开始 / 暂停";
+  ui.call.textContent = isEnglish() ? "Call a ship" : "叫船";
+
+  solve(false);
+  renderSegments();
+  renderInfo();
+}
+
+function fillSelects(): void {
+  if (!ui) return;
+
+  const build = (select: HTMLSelectElement, selected: string): void => {
+    select.replaceChildren(
+      ...SORTED.map((star) => {
+        const option = document.createElement("option");
+        option.value = star.id;
+        option.textContent = isEnglish() ? star.nameEn : star.nameZh;
+        option.selected = star.id === selected;
+        return option;
+      }),
+    );
+  };
+
+  build(ui.from, fromId);
+  build(ui.to, toId);
+}
+
+function arrive(): void {
+  const star = BY_ID.get(toId);
+  message = {
+    zh: `已抵达${star?.nameZh ?? toId}`,
+    en: `Arrived at ${star?.nameEn ?? toId}`,
+  };
+  renderInfo();
+}
+
+/** 单位切换后要重刷的数字：半径读数、航段距离、总距离。 */
+export function refreshText(): void {
+  if (!ui) return;
+
+  ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
+  renderSegments();
+  renderInfo();
+}
+
+/** 绑定路线页。语言变化后按钮与选项文字要重刷，所以整体挂一个回调。 */
 export function initRoute(): void {
-  map = document.querySelector<SVGSVGElement>("#map");
-  ship = document.querySelector<SVGTextElement>("#ship");
-  info = document.querySelector<HTMLElement>("#info");
-  paths.push(...Array.from(document.querySelectorAll<SVGPathElement>("path.r")));
+  const map = document.querySelector<SVGSVGElement>("#map");
+  const from = document.querySelector<HTMLSelectElement>("#from");
+  const to = document.querySelector<HTMLSelectElement>("#to");
+  const radius = document.querySelector<HTMLInputElement>("#radius");
+  const radiusOut = document.querySelector<HTMLElement>("#radius-out");
+  const warp = document.querySelector<HTMLInputElement>("#warp");
+  const warpLabel = document.querySelector<HTMLElement>("#warp-label");
+  const call = document.querySelector<HTMLButtonElement>("#call");
+  const go = document.querySelector<HTMLButtonElement>("#go");
+  const segments = document.querySelector<HTMLElement>("#segments");
+  const info = document.querySelector<HTMLElement>("#info");
 
-  const options = document.querySelectorAll<HTMLButtonElement>("[data-r]");
+  if (!map || !from || !to || !radius || !radiusOut || !warp || !warpLabel || !call || !go || !segments || !info) {
+    return;
+  }
 
-  options.forEach((button) => {
-    button.addEventListener("click", () => {
-      stop();
-      selected = Number(button.dataset.r);
-      progress = 0;
-      message = null;
+  ui = { from, to, radius, radiusOut, warp, warpLabel, call, go, map, segments, info };
 
-      options.forEach((other) => other.classList.toggle("on", other === button));
-      paths.forEach((path, index) => path.classList.toggle("on", index === selected));
+  from.addEventListener("change", () => {
+    fromId = from.value;
+    solve(true);
+    renderSegments();
+    renderInfo();
+  });
 
-      place();
-      renderInfo();
-    });
+  to.addEventListener("change", () => {
+    toId = to.value;
+    solve(true);
+    renderSegments();
+    renderInfo();
+  });
+
+  radius.addEventListener("input", () => {
+    radiusLy = Number(radius.value);
+    solve(true);
+    renderSegments();
+    renderInfo();
+    if (ui) ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
+  });
+
+  warp.addEventListener("change", () => {
+    wormholeOn = warp.checked;
+    if (ui) ui.warpLabel.textContent = t(wormholeOn ? ROUTE_MESSAGES.modeWarp : ROUTE_MESSAGES.modeJump);
+    solve(true);
+    renderSegments();
+    renderInfo();
   });
 
   // 叫船：只给一句模拟反馈
-  document.querySelector("#call")?.addEventListener("click", () => {
+  call.addEventListener("click", () => {
     message = ROUTE_MESSAGES.shipAssigned;
     renderInfo();
   });
 
   // 开始 / 暂停
-  document.querySelector("#go")?.addEventListener("click", () => {
+  go.addEventListener("click", () => {
     if (timer !== null) {
       stop();
       return;
     }
 
+    if (!route || route.segments.length === 0) return;
     if (progress >= 1) progress = 0;
     message = null;
     renderInfo();
-    map?.classList.add("run");
 
     timer = window.setInterval(() => {
-      progress = Math.min(1, progress + 0.008);
+      progress = Math.min(1, progress + 0.01);
       place();
 
       if (progress === 1) {
         stop();
-        message = ROUTE_MESSAGES.arrived;
-        renderInfo();
+        arrive();
       }
     }, 50);
   });
 
-  // 切语言后状态行要重新拼（它不在 data-en 机制里）
-  onLangChange(renderInfo);
-
-  place();
-  renderInfo();
+  renderAll();
+  onLangChange(renderAll);
 }

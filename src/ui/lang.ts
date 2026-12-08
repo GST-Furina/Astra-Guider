@@ -44,6 +44,9 @@ export function initLang(): void {
     current = current === "en" ? "zh" : "en";
     applyToDom();
 
+    // 屏幕阅读器与浏览器依赖 html[lang]，跟界面语言保持一致
+    document.documentElement.lang = current === "en" ? "en" : "zh-CN";
+
     const label = button.querySelector("span");
     if (label) label.textContent = current === "en" ? "中文" : "EN";
 
