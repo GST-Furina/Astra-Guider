@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Astra Guider 界面草图</title>
+<style>
+:root{--bg:#f8f9fa;--panel:#fff;--ink:#202124;--mute:#5f6368;--line:#dadce0;--go:#1a73e8;--tint:#e8f0fe;--warp:#9334e6;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#202124;--panel:#292a2d;--ink:#e8eaed;--mute:#9aa0a6;--line:#3c4043;--go:#8ab4f8;--tint:#394457;--warp:#c58af9;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#202124;--panel:#292a2d;--ink:#e8eaed;--mute:#9aa0a6;--line:#3c4043;--go:#8ab4f8;--tint:#394457;--warp:#c58af9;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif;display:flex}
+button,select{font:inherit;color:inherit;cursor:pointer}
+nav,aside{background:var(--panel);display:flex;flex-direction:column;gap:6px;padding:8px}
+nav{width:148px;border-right:1px solid var(--line);transition:width .2s}nav.mini{width:64px}.mini span{display:none}
+aside{border-left:1px solid var(--line);width:60px}
+.b{display:flex;align-items:center;gap:10px;border:0;background:none;padding:10px 12px;border-radius:6px;color:var(--mute);white-space:nowrap;transition:border-radius .25s,background .25s}
+.b i{font-style:normal;font-size:20px;width:22px;text-align:center;transition:transform .35s}
+.b.on{background:var(--bg);color:var(--go);border-radius:22px 6px}.b.on i{transform:rotate(360deg) scale(1.2)}
+.b:active{transform:scale(.93)}
+.end{margin-top:auto}
+main{flex:1;min-width:0;display:flex;flex-direction:column;overflow:auto}
+section{display:none;padding:18px;flex:1}section.on{display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pick{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px}.pick.on{border-color:var(--go);color:var(--go)}
+nav i svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#map{width:100%;flex:1;min-height:260px;background:var(--panel);border-radius:10px;border:1px solid var(--line)}
+#map text{fill:var(--mute);font-size:13px}#map circle{fill:var(--ink)}
+path.r{fill:none;stroke:var(--line);stroke-width:2}path.r.on{stroke:var(--go);stroke-width:3;stroke-dasharray:8 6}
+path.r.warp.on{stroke:var(--warp)}
+.run path.r.on{animation:flow .5s linear infinite}@keyframes flow{to{stroke-dashoffset:-14}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:640px){body{flex-direction:column}main{order:1}aside{display:none}nav,nav.mini{order:2;width:100%;flex-direction:row;justify-content:space-around;border:0}nav .b{flex-direction:column;gap:0;padding:4px}nav span{display:block;font-size:11px}#fold{display:none}.end{margin:0}}
+body{font-family:"Google Sans",Roboto,system-ui,"Microsoft YaHei",sans-serif}
+nav,aside{background:var(--bg);border-color:transparent}
+.b.on{background:var(--tint)}
+section{width:100%;max-width:960px;margin:0 auto}
+.box,#map{border:0;border-radius:16px;box-shadow:0 1px 3px #0002}.box{padding:16px}
+.pick{border-radius:20px;padding:6px 16px}.pick.on{background:var(--tint)}
+#go{background:var(--go);border-color:var(--go);color:var(--panel)}
+.hero{width:min(560px,100%);margin:8vh auto 24px;text-align:center}.hero h1{font-size:28px;font-weight:500;margin-bottom:20px}
+.search{width:100%;text-align:left;color:var(--mute);background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:14px 22px;box-shadow:0 1px 6px #0002}
+aside{width:52px;padding:8px 4px}aside.shut .b:not(#more){display:none}
+</style>
+</head>
+<body>
+<nav id="nav">
+ <button class="b" id="fold"><i><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></i><span data-en="Collapse">收起</span></button>
+ <button class="b on" data-p="home"><i><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></i><span data-en="Home">首页</span></button>
+ <button class="b" data-p="route"><i><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 000-6H9a3 3 0 010-6h6.5"/></svg></i><span data-en="Route">路线</span></button>
+ <button class="b" data-p="rank"><i><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg></i><span data-en="Ranks">扫星榜</span></button>
+ <button class="b" data-p="me"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-4 4-6 8-6s7 2 8 6"/></svg></i><span data-en="Me">我的</span></button>
+ <button class="b end" id="lang"><i><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18"/></svg></i><span>EN</span></button>
+</nav>
+<main>
+ <section id="home" class="on">
+  <div class="hero"><h1 data-en="Where to, Captain?">舰长，去哪颗星？</h1><button class="search" id="search" data-en="Plan a route">规划一条航线</button></div>
+  <div class="box" data-en="Current order: Sol to Sirius, waiting for departure">当前订单：太阳 → 天狼星，等待出发</div>
+  <div class="box" data-en="Past orders: none yet. Plan a route to start.">历史订单：还没有，去规划第一条航线吧。</div>
+ </section>
+ <section id="route">
+  <div class="row">
+   <button class="pick on" data-r="0" data-en="Direct">直达</button>
+   <button class="pick" data-r="1" data-en="Via Alpha Centauri">经南门二</button>
+   <button class="pick" data-r="2" data-en="Wormhole">虫洞</button>
+   <button class="pick" id="call" data-en="Call a ship">叫船</button>
+   <button class="pick" id="go" data-en="Start / pause">开始 / 暂停</button>
+  </div>
+  <svg id="map" viewBox="0 0 600 340" role="img" aria-label="星图示意">
+   <path class="r on" d="M110 220L490 90"/><path class="r" d="M110 220L250 280L490 90"/><path class="r warp" d="M110 220Q200 0 490 90"/>
+   <circle cx="110" cy="220" r="9"/><text x="80" y="245" data-en="Sol">太阳</text>
+   <circle cx="250" cy="280" r="6"/><text x="262" y="296" data-en="Alpha Centauri">南门二</text>
+   <circle cx="490" cy="90" r="8"/><text x="470" y="70" data-en="Sirius">天狼星</text>
+   <text id="ship" x="98" y="212" style="font-size:24px">🚀</text>
+  </svg>
+  <div class="box" id="info" aria-live="polite"></div>
+ </section>
+ <section id="rank">
+  <h1 data-en="Exploration ranks (sample)">扫星榜（示例数据）</h1>
+  <div class="box">1　Nova　　12 / 40</div><div class="box">2　Orion　　9 / 31</div><div class="box">3　Vega　　　7 / 18</div>
+  <small data-en="Regions visited / total visits">访问区域数 / 访问次数</small>
+ </section>
+ <section id="me">
+  <h1 data-en="Settings">设置</h1>
+  <label class="box row"><span data-en="Distance unit">距离单位</span><select id="unit"><option value="ly">光年 ly</option><option value="km">km</option></select></label>
+  <button class="pick" id="theme" data-en="Toggle light / dark">切换深浅色</button>
+  <div class="box" data-en="Account: local profile (placeholder)">账户：本地用户（占位）</div>
+ </section>
+</main>
+<aside class="shut" aria-label="预留功能"><button class="b" id="more" aria-label="更多功能"><i>⋮</i></button><button class="b"><i>✦</i></button><button class="b"><i>◈</i></button><button class="b"><i>＋</i></button></aside>
+<script>
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
+let en=false,sel=0,t=0,timer=null,msg=null;
+const paths=$$('path.r');
+const routes=[[8.6,'路况：畅通','Traffic: clear'],[null,'路况：途经中转，示意拥堵','Traffic: busy stopover (sample)'],[null,'虫洞：代价近零，稳定性待定','Wormhole: near-zero cost, stability unknown']];
+function info(){const r=routes[sel];let d='';
+ if(r[0])d=($('#unit').value==='km'?(r[0]*9.4607e12).toExponential(2)+' km':r[0]+' ly')+(en?', ':'，');
+ $('#info').textContent=msg?msg[en?1:0]:d+r[en?2:1]}
+function place(){const p=paths[sel],q=p.getPointAtLength(p.getTotalLength()*t);$('#ship').setAttribute('x',q.x-12);$('#ship').setAttribute('y',q.y-8)}
+function stop(){clearInterval(timer);timer=null;$('#map').classList.remove('run')}
+$$('[data-p]').forEach(b=>b.onclick=()=>{$$('[data-p]').forEach(x=>x.classList.toggle('on',x===b));$$('section').forEach(s=>s.classList.toggle('on',s.id===b.dataset.p));if(b.dataset.p==='route')place()});
+$$('[data-r]').forEach(b=>b.onclick=()=>{stop();sel=+b.dataset.r;t=0;msg=null;$$('[data-r]').forEach(x=>x.classList.toggle('on',x===b));paths.forEach((p,i)=>p.classList.toggle('on',i===sel));place();info()});
+$('#call').onclick=()=>{msg=['飞船已接单，正在太阳系接客（模拟）','Ship assigned, picking you up at Sol (mock)'];info()};
+$('#go').onclick=()=>{if(timer)return stop();if(t>=1)t=0;msg=null;info();$('#map').classList.add('run');timer=setInterval(()=>{t=Math.min(1,t+.008);place();if(t===1){stop();msg=['已抵达天狼星','Arrived at Sirius'];info()}},50)};
+$('#fold').onclick=()=>$('#nav').classList.toggle('mini');
+$$('aside .b').forEach(b=>b.onclick=()=>b.classList.toggle('on'));
+$('#lang').onclick=()=>{en=!en;$$('[data-en]').forEach(e=>{e.dataset.zh??=e.textContent;e.textContent=en?e.dataset.en:e.dataset.zh});$('#lang span').textContent=en?'中文':'EN';info()};
+$('#unit').onchange=info;
+$('#search').onclick=()=>$('[data-p="route"]').click();
+$('#more').addEventListener('click',()=>$('aside').classList.toggle('shut'));
+$('#theme').onclick=()=>{const r=document.documentElement,dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;r.dataset.theme=dark?'light':'dark'};
+info();
+</script>
+</body>
+</html>

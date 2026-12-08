@@ -1,15 +1,50 @@
-/* Astra Guider — 第二步：空框架阶段的最小样式，仅用于居中展示应用名。
-   后续步骤按设计稿（极简 + Material）替换，此处不做视觉体系。 */
+/* Astra Guider — 第三步：界面迁入。
+   样式唯一来源是 docs/ui-draft.html 的内联 <style>；这里按原文件的最终级联结果合并整理，
+   未新增或删除任何视觉效果。设计稿里 <text id="ship" style="font-size:24px"> 的内联样式
+   已改为 #map #ship（必须带 #map 前缀，否则会输给 #map text 的 13px）。 */
 
+/* ---------- 主题变量 ---------- */
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, sans-serif;
+  --bg: #f8f9fa;
+  --panel: #fff;
+  --ink: #202124;
+  --mute: #5f6368;
+  --line: #dadce0;
+  --go: #1a73e8;
+  --tint: #e8f0fe;
+  --warp: #9334e6;
 }
 
-*,
-*::before,
-*::after {
+/* 跟随系统深色；用户手动选过浅色时不再跟随 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #202124;
+    --panel: #292a2d;
+    --ink: #e8eaed;
+    --mute: #9aa0a6;
+    --line: #3c4043;
+    --go: #8ab4f8;
+    --tint: #394457;
+    --warp: #c58af9;
+    color-scheme: dark;
+  }
+}
+
+/* 手动深色 */
+:root[data-theme="dark"] {
+  --bg: #202124;
+  --panel: #292a2d;
+  --ink: #e8eaed;
+  --mute: #9aa0a6;
+  --line: #3c4043;
+  --go: #8ab4f8;
+  --tint: #394457;
+  --warp: #c58af9;
+  color-scheme: dark;
+}
+
+/* ---------- 基础 ---------- */
+* {
   box-sizing: border-box;
 }
 
@@ -19,17 +54,301 @@ body {
   margin: 0;
 }
 
+html {
+  padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+}
+
 body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.6 "Google Sans", Roboto, system-ui, "Microsoft YaHei", sans-serif;
+  display: flex;
+}
+
+button,
+select {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ---------- 左右两栏容器 ---------- */
+nav,
+aside {
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+nav {
+  width: 148px;
+  border-right: 1px solid transparent;
+  transition: width 0.2s;
+}
+
+nav.mini {
+  width: 64px;
+}
+
+.mini span {
+  display: none;
+}
+
+aside {
+  width: 52px;
+  padding: 8px 4px;
+  border-left: 1px solid transparent;
+}
+
+aside.shut .b:not(#more) {
+  display: none;
+}
+
+/* ---------- 侧栏按钮 ---------- */
+.b {
   display: flex;
   align-items: center;
-  justify-content: center;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+  gap: 10px;
+  border: 0;
+  background: none;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: var(--mute);
+  white-space: nowrap;
+  transition: border-radius 0.25s, background 0.25s;
+}
+
+.b i {
+  font-style: normal;
+  font-size: 20px;
+  width: 22px;
+  text-align: center;
+  transition: transform 0.35s;
+}
+
+/* 选中态：背景变淡蓝、形状从圆角方块变成胶囊 + 图标转一圈 */
+.b.on {
+  background: var(--tint);
+  color: var(--go);
+  border-radius: 22px 6px;
+}
+
+.b.on i {
+  transform: rotate(360deg) scale(1.2);
+}
+
+.b:active {
+  transform: scale(0.93);
+}
+
+.end {
+  margin-top: auto;
+}
+
+nav i svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- 主区域 ---------- */
+main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+section {
+  display: none;
+  padding: 18px;
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+section.on {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 h1 {
+  font-size: 20px;
   margin: 0;
-  font-size: 2rem;
+}
+
+/* ---------- 卡片 ---------- */
+.box {
+  background: var(--panel);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 1px 3px #0002;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* 扫星榜的卡片由数据生成，容器负责撑开卡片间距（原来是 section 的 gap） */
+#rank-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ---------- 胶囊按钮 ---------- */
+.pick {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: 20px;
+  padding: 6px 16px;
+}
+
+.pick.on {
+  border-color: var(--go);
+  color: var(--go);
+  background: var(--tint);
+}
+
+#go {
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--panel);
+}
+
+/* ---------- 首页 ---------- */
+.hero {
+  width: min(560px, 100%);
+  margin: 8vh auto 24px;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: 28px;
   font-weight: 500;
-  letter-spacing: 0.02em;
+  margin-bottom: 20px;
+}
+
+.search {
+  width: 100%;
+  text-align: left;
+  color: var(--mute);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  padding: 14px 22px;
+  box-shadow: 0 1px 6px #0002;
+}
+
+/* ---------- 星图 ---------- */
+#map {
+  width: 100%;
+  flex: 1;
+  min-height: 260px;
+  background: var(--panel);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px #0002;
+}
+
+#map text {
+  fill: var(--mute);
+  font-size: 13px;
+}
+
+#map circle {
+  fill: var(--ink);
+}
+
+#map #ship {
+  font-size: 24px;
+}
+
+path.r {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+path.r.on {
+  stroke: var(--go);
+  stroke-width: 3;
+  stroke-dasharray: 8 6;
+}
+
+path.r.warp.on {
+  stroke: var(--warp);
+}
+
+.run path.r.on {
+  animation: flow 0.5s linear infinite;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+/* ---------- 无障碍：跟随系统的减少动态效果 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- 窄屏：导航移到底部，右栏隐藏 ---------- */
+@media (max-width: 640px) {
+  body {
+    flex-direction: column;
+  }
+
+  main {
+    order: 1;
+  }
+
+  aside {
+    display: none;
+  }
+
+  nav,
+  nav.mini {
+    order: 2;
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-around;
+    border: 0;
+  }
+
+  nav .b {
+    flex-direction: column;
+    gap: 0;
+    padding: 4px;
+  }
+
+  nav span {
+    display: block;
+    font-size: 11px;
+  }
+
+  #fold {
+    display: none;
+  }
+
+  .end {
+    margin: 0;
+  }
 }

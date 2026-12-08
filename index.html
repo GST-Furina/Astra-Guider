@@ -1,16 +1,101 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/styles.css" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Astra Guider</title>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
   <body>
-    <main id="app">
-      <h1>Astra Guider</h1>
+    <nav id="nav">
+      <button class="b" id="fold" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></i>
+        <span data-en="Collapse">收起</span>
+      </button>
+      <button class="b on" data-p="home" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /></svg></i>
+        <span data-en="Home">首页</span>
+      </button>
+      <button class="b" data-p="route" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="6" r="2.5" /><path d="M8.5 18H15a3 3 0 000-6H9a3 3 0 010-6h6.5" /></svg></i>
+        <span data-en="Route">路线</span>
+      </button>
+      <button class="b" data-p="rank" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-5" /></svg></i>
+        <span data-en="Ranks">扫星榜</span>
+      </button>
+      <button class="b" data-p="me" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></svg></i>
+        <span data-en="Me">我的</span>
+      </button>
+      <button class="b end" id="lang" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18" /></svg></i>
+        <span>EN</span>
+      </button>
+    </nav>
+
+    <main>
+      <section id="home" class="on">
+        <div class="hero">
+          <h1 data-en="Where to, Captain?">舰长，去哪颗星？</h1>
+          <button class="search" id="search" type="button" data-en="Plan a route">规划一条航线</button>
+        </div>
+        <div class="box" data-en="Current order: Sol to Sirius, waiting for departure">当前订单：太阳 → 天狼星，等待出发</div>
+        <div class="box" data-en="Past orders: none yet. Plan a route to start.">历史订单：还没有，去规划第一条航线吧。</div>
+      </section>
+
+      <section id="route">
+        <div class="row">
+          <button class="pick on" type="button" data-r="0" data-en="Direct">直达</button>
+          <button class="pick" type="button" data-r="1" data-en="Via Alpha Centauri">经南门二</button>
+          <button class="pick" type="button" data-r="2" data-en="Wormhole">虫洞</button>
+          <button class="pick" id="call" type="button" data-en="Call a ship">叫船</button>
+          <button class="pick" id="go" type="button" data-en="Start / pause">开始 / 暂停</button>
+        </div>
+
+        <svg id="map" viewBox="0 0 600 340" role="img" aria-label="星图示意">
+          <path class="r on" d="M110 220L490 90" />
+          <path class="r" d="M110 220L250 280L490 90" />
+          <path class="r warp" d="M110 220Q200 0 490 90" />
+          <circle cx="110" cy="220" r="9" />
+          <text x="80" y="245" data-en="Sol">太阳</text>
+          <circle cx="250" cy="280" r="6" />
+          <text x="262" y="296" data-en="Alpha Centauri">南门二</text>
+          <circle cx="490" cy="90" r="8" />
+          <text x="470" y="70" data-en="Sirius">天狼星</text>
+          <text id="ship" x="98" y="212">🚀</text>
+        </svg>
+
+        <div class="box" id="info" aria-live="polite"></div>
+      </section>
+
+      <section id="rank">
+        <h1 data-en="Exploration ranks (sample)">扫星榜（示例数据）</h1>
+        <div id="rank-list"></div>
+        <small data-en="Regions visited / total visits">访问区域数 / 访问次数</small>
+      </section>
+
+      <section id="me">
+        <h1 data-en="Settings">设置</h1>
+        <label class="box row">
+          <span data-en="Distance unit">距离单位</span>
+          <select id="unit">
+            <option value="ly">光年 ly</option>
+            <option value="km">km</option>
+          </select>
+        </label>
+        <button class="pick" id="theme" type="button" data-en="Toggle light / dark">切换深浅色</button>
+        <div class="box" data-en="Account: local profile (placeholder)">账户：本地用户（占位）</div>
+      </section>
     </main>
+
+    <aside class="shut" aria-label="预留功能">
+      <button class="b" id="more" type="button" aria-label="更多功能"><i>⋮</i></button>
+      <button class="b" type="button"><i>✦</i></button>
+      <button class="b" type="button"><i>◈</i></button>
+      <button class="b" type="button"><i>＋</i></button>
+    </aside>
   </body>
 </html>
