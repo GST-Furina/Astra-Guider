@@ -272,8 +272,10 @@ h1 {
   fill: var(--ink);
 }
 
-#map #ship {
-  font-size: 24px;
+/* 星舰贴图：位置与朝向由 <g> 的 transform 决定，舰身锚点落在航线插值点上 */
+#map #ship,
+#map #ship-art {
+  pointer-events: none;
 }
 
 path.r {
@@ -414,4 +416,327 @@ path.r.warp.on {
 /* 星图上不标名字的恒星用浅色点 */
 #map circle.dim {
   fill: var(--line);
+}
+
+/* ---------- 星舰库 ---------- */
+.ship-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ship-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.mute {
+  margin: 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.chip.sub {
+  margin-left: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.chip.empty {
+  opacity: 0.55;
+}
+
+.chip.on {
+  border-color: var(--go);
+  background: var(--tint);
+  color: var(--go);
+}
+
+.chip-n {
+  color: var(--mute);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chip.on .chip-n {
+  color: var(--go);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 10px;
+}
+
+.ship-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 12px 10px;
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+}
+
+.ship-card:hover {
+  box-shadow: 0 1px 6px #0002;
+}
+
+.ship-card.on {
+  border-color: var(--go);
+  background: var(--tint);
+  box-shadow: 0 0 0 2px #1a73e833;
+}
+
+.ship-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 76px;
+}
+
+.ship-art img {
+  max-width: 100%;
+  max-height: 76px;
+  object-fit: contain;
+}
+
+.ship-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 型号 / 版本标记（有才显示，没有就不占位） */
+.ship-version {
+  color: var(--mute);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ship-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  border-radius: 8px;
+  background: var(--go);
+  color: var(--panel);
+  padding: 0 6px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.ship-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.tag {
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--mute);
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+.tag.dim {
+  opacity: 0.75;
+}
+
+.empty {
+  margin: 10px 0 0;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+/* 选中舰船的详情 */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.detail-art {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.detail-art img {
+  max-width: 84px;
+  max-height: 84px;
+  object-fit: contain;
+}
+
+.detail-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-title strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.detail-title .ship-tags {
+  justify-content: flex-start;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px;
+}
+
+.field {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.field-k {
+  flex: 0 0 auto;
+  min-width: 58px;
+  color: var(--mute);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---------- 订阅（占位） ---------- */
+#subscribe {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  gap: 10px;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.plan.on {
+  border-color: var(--go);
+  background: var(--tint);
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plan-head strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.plan-badge {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--mute);
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.plan-badge.on {
+  border-color: var(--go);
+  color: var(--go);
+}
+
+.plan-tagline {
+  margin: 0;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.plan-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.plan-value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-value.pending {
+  color: var(--mute);
+}
+
+.plan-perks {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.pick:disabled {
+  opacity: 0.6;
+  cursor: default;
 }

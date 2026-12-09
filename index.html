@@ -26,6 +26,10 @@
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-5" /></svg></i>
         <span data-en="Ranks">扫星榜</span>
       </button>
+      <button class="b" data-p="fleet" type="button">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 3 4.5 7 4.5 11L12 18l-4.5-4C7.5 10 9 6 12 3z" /><circle cx="12" cy="10" r="1.6" /></svg></i>
+        <span data-en="Ships">星舰</span>
+      </button>
       <button class="b" data-p="me" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></svg></i>
         <span data-en="Me">我的</span>
@@ -76,6 +80,23 @@
 
         <div class="box" id="segments" aria-live="polite"></div>
         <div class="box" id="info" aria-live="polite"></div>
+      </section>
+
+      <section id="fleet">
+        <div class="box">
+          <div class="ship-head">
+            <h2 data-en="Ship library">星舰库</h2>
+            <span id="ship-count" class="mute"></span>
+          </div>
+          <p class="mute" data-en="Pick the ship shown on the star map. Filter by class first if you like.">选一艘舰放到星图上；先用舰种筛一筛也行。</p>
+          <div id="ship-classes" class="chips" role="group" aria-label="舰种筛选"></div>
+          <div id="ship-cards" class="cards"></div>
+          <p id="ship-empty" class="empty" hidden></p>
+          <p class="mute" data-en="A class marked * comes from the art filename and has no entry in the current class list yet; classes with no art show an empty slot.">带 * 的舰种取自素材文件名，当前清单里还没有对应条目，先标待确认；没有素材的舰种点进去是空位。</p>
+          <div id="ship-detail" class="detail"></div>
+        </div>
+
+        <div class="box" id="subscribe" aria-live="polite"></div>
       </section>
 
       <section id="rank">

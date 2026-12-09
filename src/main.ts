@@ -8,6 +8,8 @@ import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
 import { initRoute, place, refreshText } from "./ui/route";
 import { initSettings } from "./ui/settings";
+import { initShipPicker } from "./ui/ships";
+import { initSubscribe } from "./ui/subscribe";
 
 /** 扫星榜的示例行由数据生成，避免示例数字散落在 HTML 里。 */
 function renderRanks(): void {
@@ -25,6 +27,10 @@ function renderRanks(): void {
 }
 
 renderRanks();
+
+// 先装星舰库：星图首帧就要知道当前用的是哪艘舰
+initShipPicker();
+initSubscribe();
 
 initRoute();
 initSettings({ onUnitChange: () => refreshText() });

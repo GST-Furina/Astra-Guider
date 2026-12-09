@@ -5,9 +5,11 @@ import { findRoute, type RouteResult } from "../core/router.ts";
 import { formatDistance } from "../core/units.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
+import type { ShipState } from "../data/ships.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
 import { getUnit } from "./settings.ts";
-import { drawMap, placeShip, type MapModel } from "./starmap.ts";
+import { getActiveShip, onShipChange } from "./ships.ts";
+import { drawMap, placeShip, setShipArt, type MapModel } from "./starmap.ts";
 
 const BY_ID = new Map(STARS.map((star) => [star.id, star]));
 /** 下拉框按距离排序，太阳在最前 */
@@ -51,9 +53,15 @@ function stop(): void {
   }
 }
 
-/** 按当前进度把飞船摆到航线上。切页回来时也要再摆一次。 */
+/** 按当前进度把星舰摆到航线上。切页回来时也要再摆一次。 */
 export function place(): void {
-  if (model) placeShip(model, progress);
+  if (!model) return;
+
+  const sample = placeShip(model, progress);
+  // 普通航段（含匀速巡航）用无光环的待机图；虫洞跃迁段才换有光环的启动图
+  const leg = route?.segments[sample?.leg ?? -1];
+  const state: ShipState = leg?.type === "wormhole" ? "active" : "idle";
+  setShipArt(model, getActiveShip(), state);
 }
 
 /** 重新求一次航线并重画星图。 */
@@ -83,6 +91,7 @@ function solve(reset: boolean): void {
     route?.segments ?? [],
     (star) => (isEnglish() ? star.nameEn : star.nameZh),
     labeled,
+    getActiveShip(),
   );
 
   place();
@@ -290,4 +299,10 @@ export function initRoute(): void {
 
   renderAll();
   onLangChange(renderAll);
+
+  // 换了移动星舰：星图上的图标立刻跟着换，位置与朝向不动
+  onShipChange(() => {
+    if (!model) return;
+    place();
+  });
 }

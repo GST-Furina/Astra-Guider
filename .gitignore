@@ -27,3 +27,7 @@ src-tauri/gen/schemas
 *.njsproj
 *.sln
 *.sw?
+
+# Python leftover (素材脚本的字节码)
+__pycache__/
+*.pyc
