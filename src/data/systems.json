@@ -295,5 +295,50 @@
     "nameEn": "Luyten's Star b",
     "fictional": false,
     "source": "https://science.nasa.gov/exoplanet-catalog/gj-273-b/"
+  },
+  {
+    "id": "supply-barnard",
+    "starId": "barnard",
+    "kind": "supply",
+    "nameZh": "巴纳德补给站",
+    "nameEn": "Barnard Depot",
+    "fictional": true,
+    "source": "本作虚构：为多航线规划设置的恒星间补给节点"
+  },
+  {
+    "id": "station-sirius",
+    "starId": "sirius",
+    "kind": "station",
+    "nameZh": "天狼星中转站",
+    "nameEn": "Sirius Transit",
+    "fictional": true,
+    "source": "本作虚构：为多航线规划设置的恒星间补给节点"
+  },
+  {
+    "id": "supply-procyon",
+    "starId": "procyon",
+    "kind": "supply",
+    "nameZh": "南河三补给站",
+    "nameEn": "Procyon Depot",
+    "fictional": true,
+    "source": "本作虚构：为多航线规划设置的恒星间补给节点"
+  },
+  {
+    "id": "station-taucet",
+    "starId": "taucet",
+    "kind": "station",
+    "nameZh": "天仓五中转站",
+    "nameEn": "Tau Ceti Transit",
+    "fictional": true,
+    "source": "本作虚构：为多航线规划设置的恒星间补给节点"
+  },
+  {
+    "id": "supply-altair",
+    "starId": "altair",
+    "kind": "supply",
+    "nameZh": "牛郎星补给站",
+    "nameEn": "Altair Depot",
+    "fictional": true,
+    "source": "本作虚构：为多航线规划设置的恒星间补给节点"
   }
 ]
