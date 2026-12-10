@@ -90,7 +90,8 @@ export function sampleTrack(track: Track, progress: number): TrackSample | null 
   return { x: last.x, y: last.y, headingDeg: lastHeading ?? 0, leg: lengths.length - 1 };
 }
 
-/** 两个角度之间的最短带符号差，范围 (-180, 180]。 */
+/** 两个角度之间的最短带符号差，范围 [-180, 180)：正好 180° 的差取 -180，所以同一个
+    方向永远只有一个结果，插值不会来回跳。 */
 export function shortestDeltaDeg(from: number, to: number): number {
   return (((to - from) % 360) + 540) % 360 - 180;
 }

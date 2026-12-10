@@ -12,12 +12,17 @@ export interface Wormhole {
   cost: number;
 }
 
-/** 一段航程。jump 的 cost 就是距离，虫洞的旅行距离记 0、cost 取虫洞代价。 */
+/** 一段航程。jump 的 cost 就是距离，虫洞的旅行距离记 0、cost 取虫洞代价。
+    spanLy 永远是两端星的直线距离：虫洞用它说明「一下子跨过了多远」，
+    但它不计入 totalDistanceLy —— 总距离只算真正飞过的那几段。 */
 export interface Segment {
   from: string;
   to: string;
   type: SegmentType;
+  /** 实际旅行距离：跃迁等于直线距离，虫洞为 0 */
   distanceLy: number;
+  /** 两端星的直线距离：跃迁与 distanceLy 相同，虫洞则是被跳过的那段空间 */
+  spanLy: number;
   cost: number;
 }
 
@@ -38,12 +43,14 @@ interface Edge {
   to: string;
   type: SegmentType;
   distanceLy: number;
+  spanLy: number;
   cost: number;
 }
 
 /** 建邻接表：全对全的跃迁边 + 可选虫洞边。 */
 function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
   const graph = new Map<string, Edge[]>();
+  const byId = new Map(stars.map((star) => [star.id, star]));
   for (const star of stars) graph.set(star.id, []);
 
   const radius = options.radiusLy;
@@ -55,16 +62,23 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
         const d = distanceLy(a, b);
         if (d > radius) continue;
 
-        graph.get(a.id)?.push({ to: b.id, type: "jump", distanceLy: d, cost: d });
-        graph.get(b.id)?.push({ to: a.id, type: "jump", distanceLy: d, cost: d });
+        const edge = { distanceLy: d, spanLy: d, cost: d };
+        graph.get(a.id)?.push({ to: b.id, type: "jump", ...edge });
+        graph.get(b.id)?.push({ to: a.id, type: "jump", ...edge });
       }
     }
   }
 
   for (const hole of options.wormholes ?? []) {
+    const a = byId.get(hole.from);
+    const b = byId.get(hole.to);
+    // 端点不在星表里：这条虫洞没有意义，直接跳过，也不去猜它的位置
+    if (!a || !b || a.id === b.id) continue;
+
+    const spanLy = distanceLy(a, b);
     const cost = hole.cost > 0 ? hole.cost : 0;
-    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, cost });
-    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, cost });
+    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, cost });
+    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, cost });
   }
 
   return graph;
@@ -132,6 +146,7 @@ export function findRoute(
       to: cursor,
       type: step.edge.type,
       distanceLy: step.edge.distanceLy,
+      spanLy: step.edge.spanLy,
       cost: step.edge.cost,
     });
     cursor = step.from;

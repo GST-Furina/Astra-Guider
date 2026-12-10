@@ -1,50 +1,47 @@
-/* 订阅板块（占位）：方案卡片 + 当前状态 + 升级入口。
-   现在只摆结构：费用、币种、汇率、折扣都是「待补充」，升级按钮是「即将开放」，
-   不接支付、不做换算、不算折扣。 */
+/* 「我的」页的订阅块：两行（用户 / 舰长），每行四张卡（Free / Standard / Pro / Ultra）。
+   卡里只有等级名、定位、费用占位、权益占位和一枚禁用的「即将开放」按钮。
+   价格与权益都还没定，所以这里不显示「当前」标签，也不接支付；
+   每行标题右侧只写「订阅状态：待接入」。 */
 
-import { CURRENT_PLAN_ID, PLANS, SUBSCRIPTION_NOTES, type Plan } from "../data/plans.ts";
+import {
+  PLAN_CATEGORIES,
+  PLAN_CTA,
+  PLAN_PRICE_PENDING,
+  PLAN_STATUS_PENDING,
+  PLANS_NOTE,
+  plansOf,
+  type Plan,
+} from "../data/plans.ts";
 import { onLangChange, t } from "./lang.ts";
-function pending(): string {
-  return t({ zh: "待补充", en: "TBD" });
-}
 
-function priceRow(label: string, value: string): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "plan-row";
-
-  const key = document.createElement("span");
-  key.textContent = label;
-
-  const text = document.createElement("span");
-  text.className = value ? "plan-value" : "plan-value pending";
-  text.textContent = value || pending();
-
-  row.append(key, text);
-  return row;
-}
-
-function planCard(plan: Plan, current: boolean): HTMLElement {
-  const card = document.createElement("div");
+function planCard(plan: Plan): HTMLElement {
+  const card = document.createElement("article");
   card.className = "plan";
-  if (current) card.classList.add("on");
+  card.dataset.plan = plan.id;
 
   const head = document.createElement("div");
   head.className = "plan-head";
 
   const name = document.createElement("strong");
-  name.textContent = t(plan.name);
+  name.textContent = plan.name;
 
-  const badge = document.createElement("span");
-  badge.className = current ? "plan-badge on" : "plan-badge";
-  badge.textContent = current
-    ? t({ zh: "当前（占位）", en: "Current (placeholder)" })
-    : t({ zh: "未开通", en: "Not active" });
-
-  head.append(name, badge);
+  head.append(name);
 
   const tagline = document.createElement("p");
   tagline.className = "plan-tagline";
   tagline.textContent = t(plan.tagline);
+
+  const price = document.createElement("div");
+  price.className = "plan-row";
+
+  const priceKey = document.createElement("span");
+  priceKey.textContent = t({ zh: "费用", en: "Price" });
+
+  const priceValue = document.createElement("span");
+  priceValue.className = plan.price ? "plan-value" : "plan-value pending";
+  priceValue.textContent = plan.price || t(PLAN_PRICE_PENDING);
+
+  price.append(priceKey, priceValue);
 
   const perks = document.createElement("ul");
   perks.className = "plan-perks";
@@ -54,59 +51,55 @@ function planCard(plan: Plan, current: boolean): HTMLElement {
     perks.append(item);
   }
 
-  const upgrade = document.createElement("button");
-  upgrade.type = "button";
-  upgrade.className = "pick";
-  upgrade.disabled = true;
-  upgrade.textContent = t({ zh: "升级（即将开放）", en: "Upgrade (coming soon)" });
+  const cta = document.createElement("button");
+  cta.type = "button";
+  cta.className = "pick";
+  cta.disabled = true;
+  cta.textContent = t(PLAN_CTA);
 
-  card.append(
-    head,
-    tagline,
-    priceRow(t({ zh: "费用", en: "Price" }), plan.price),
-    priceRow(t({ zh: "币种", en: "Currency" }), plan.currency),
-    priceRow(t({ zh: "汇率", en: "FX rate" }), plan.fxRate),
-    priceRow(t({ zh: "折扣", en: "Discount" }), plan.discount),
-    perks,
-    upgrade,
-  );
-
+  card.append(head, tagline, price, perks, cta);
   return card;
+}
+
+function planGroup(category: (typeof PLAN_CATEGORIES)[number]): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "plan-group";
+  group.dataset.category = category.id;
+
+  const head = document.createElement("div");
+  head.className = "plan-group-head";
+
+  const title = document.createElement("h3");
+  title.textContent = t(category.name);
+
+  const subtitle = document.createElement("span");
+  subtitle.className = "plan-group-sub";
+  subtitle.textContent = t(category.subtitle);
+
+  // 右侧只报状态，不做「当前是哪个」这种还没数据支撑的事
+  const status = document.createElement("span");
+  status.className = "plan-group-status";
+  status.textContent = t({ zh: `订阅状态：${PLAN_STATUS_PENDING.zh}`, en: `Status: ${PLAN_STATUS_PENDING.en}` });
+
+  head.append(title, subtitle, status);
+
+  const grid = document.createElement("div");
+  grid.className = "plans";
+  for (const plan of plansOf(category.id)) grid.append(planCard(plan));
+
+  group.append(head, grid);
+  return group;
 }
 
 function render(): void {
   const host = document.querySelector<HTMLElement>("#subscribe");
   if (!host) return;
 
-  const head = document.createElement("div");
-  head.className = "ship-head";
-
-  const title = document.createElement("h2");
-  title.textContent = t({ zh: "订阅", en: "Subscription" });
-
-  const state = document.createElement("span");
-  state.className = "mute";
-  const current = PLANS.find((plan) => plan.id === CURRENT_PLAN_ID);
-  state.textContent = t({
-    zh: `当前：${current ? current.name.zh : "未开通"}（占位）`,
-    en: `Current: ${current ? current.name.en : "none"} (placeholder)`,
-  });
-
-  head.append(title, state);
-
-  const grid = document.createElement("div");
-  grid.className = "plans";
-  for (const plan of PLANS) grid.append(planCard(plan, plan.id === CURRENT_PLAN_ID));
-
-  const notes = document.createElement("div");
+  const notes = document.createElement("p");
   notes.className = "notes";
-  for (const note of SUBSCRIPTION_NOTES) {
-    const line = document.createElement("div");
-    line.textContent = t(note);
-    notes.append(line);
-  }
+  notes.textContent = t(PLANS_NOTE);
 
-  host.replaceChildren(head, grid, notes);
+  host.replaceChildren(...PLAN_CATEGORIES.map(planGroup), notes);
 }
 
 export function initSubscribe(): void {

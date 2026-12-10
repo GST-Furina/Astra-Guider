@@ -99,6 +99,8 @@ function renderClasses(): void {
     button.type = "button";
     button.className = "chip";
     button.dataset.class = id;
+    // 筛选状态对读屏要能听出来：点一下重建整排，所以这里每次按当前 filter 写 aria-pressed
+    button.setAttribute("aria-pressed", filter === id ? "true" : "false");
     if (filter === id) button.classList.add("on");
     if (count === 0) button.classList.add("empty");
     button.textContent = label;
@@ -226,7 +228,8 @@ function renderDetail(): void {
   preview.className = "detail-art";
   const image = document.createElement("img");
   image.src = spriteOf(ship.id, "idle").url;
-  image.alt = "";
+  // 详情图不是装饰：它代表这艘舰，alt 用舰名，读屏才知道图里是什么
+  image.alt = shipLabel(ship);
   image.draggable = false;
   preview.append(image);
 

@@ -4,8 +4,10 @@
    语音播报与航线存档尚未实现。 */
 
 import { RANK_ROWS } from "./data/sample";
+import { initCurrency } from "./ui/currency";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
+import { initQualifications } from "./ui/qualification";
 import { initRoute, place, refreshText } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initShipPicker } from "./ui/ships";
@@ -30,7 +32,11 @@ renderRanks();
 
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
 initShipPicker();
+
+// 「我的」页：订阅、资格、币种都只搭结构，不联网
 initSubscribe();
+initQualifications();
+initCurrency();
 
 initRoute();
 initSettings({ onUnitChange: () => refreshText() });

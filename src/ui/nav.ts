@@ -33,13 +33,20 @@ export function initNav(hooks: NavHooks): void {
     document.querySelector("#nav")?.classList.toggle("mini");
   });
 
-  // 右栏那排占位按钮：点一下高亮
-  document.querySelectorAll<HTMLButtonElement>("aside .b").forEach((button) => {
+  // 右栏那排占位按钮：点一下高亮。#more 是「展开/收起」本身，不参与高亮，
+  // 否则收起后 ⋮ 还亮着，看着像还有一页没关。
+  document.querySelectorAll<HTMLButtonElement>("aside .b:not(#more)").forEach((button) => {
     button.addEventListener("click", () => button.classList.toggle("on"));
   });
 
-  // 右栏本身默认收起，点最上面那个展开
-  document.querySelector("#more")?.addEventListener("click", () => {
-    document.querySelector("aside")?.classList.toggle("shut");
+  // 右栏本身默认收起，点最上面那个展开；⋮ 只表示展开状态
+  const more = document.querySelector<HTMLButtonElement>("#more");
+  more?.addEventListener("click", () => {
+    const aside = document.querySelector("aside");
+    if (!aside) return;
+    aside.classList.toggle("shut");
+    const open = !aside.classList.contains("shut");
+    more.classList.remove("on");
+    more.setAttribute("aria-expanded", open ? "true" : "false");
   });
 }

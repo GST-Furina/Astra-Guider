@@ -95,8 +95,6 @@
           <p class="mute" data-en="A class marked * comes from the art filename and has no entry in the current class list yet; classes with no art show an empty slot.">带 * 的舰种取自素材文件名，当前清单里还没有对应条目，先标待确认；没有素材的舰种点进去是空位。</p>
           <div id="ship-detail" class="detail"></div>
         </div>
-
-        <div class="box" id="subscribe" aria-live="polite"></div>
       </section>
 
       <section id="rank">
@@ -106,24 +104,48 @@
       </section>
 
       <section id="me">
-        <h1 data-en="Settings">设置</h1>
-        <label class="box row">
-          <span data-en="Distance unit">距离单位</span>
-          <select id="unit">
-            <option value="ly">光年 ly</option>
-            <option value="km">km</option>
-          </select>
-        </label>
-        <button class="pick" id="theme" type="button" data-en="Toggle light / dark">切换深浅色</button>
-        <div class="box" data-en="Account: local profile (placeholder)">账户：本地用户（占位）</div>
+        <h1 data-en="Me">我的</h1>
+
+        <!-- 顺序固定：账户、设置、订阅、资格、币种与汇率 -->
+        <div class="box">
+          <div class="ship-head">
+            <h2 data-en="Account">账户</h2>
+            <span class="mute" data-en="Local profile">本地档案</span>
+          </div>
+          <p class="mute" data-en="Account: local profile (placeholder)">账户：本地用户（占位）</p>
+        </div>
+
+        <div class="box">
+          <div class="ship-head">
+            <h2 data-en="Settings">设置</h2>
+          </div>
+          <label class="row">
+            <span data-en="Distance unit">距离单位</span>
+            <select id="unit">
+              <option value="ly">光年 ly</option>
+              <option value="km">km</option>
+            </select>
+          </label>
+          <button class="pick" id="theme" type="button" data-en="Toggle light / dark">切换深浅色</button>
+        </div>
+
+        <div class="box" id="subscribe" aria-live="polite"></div>
+        <div class="box" id="qualification"></div>
+        <div class="box" id="currency"></div>
       </section>
     </main>
 
     <aside class="shut" aria-label="预留功能">
-      <button class="b" id="more" type="button" aria-label="更多功能"><i>⋮</i></button>
-      <button class="b" type="button"><i>✦</i></button>
-      <button class="b" type="button"><i>◈</i></button>
-      <button class="b" type="button"><i>＋</i></button>
+      <button class="b" id="more" type="button" aria-label="更多功能" aria-expanded="false"><i>⋮</i></button>
+      <button class="b" type="button" aria-label="探测（预留）" title="探测（预留）">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l1.6 4.9 4.9 1.6-4.9 1.6L12 17.5l-1.6-4.9L5.5 11l4.9-1.6z" /></svg></i>
+      </button>
+      <button class="b" type="button" aria-label="编队（预留）" title="编队（预留）">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l6.5 7.5-6.5 7.5L5.5 12z" /></svg></i>
+      </button>
+      <button class="b" type="button" aria-label="新建（预留）" title="新建（预留）">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></i>
+      </button>
     </aside>
   </body>
 </html>

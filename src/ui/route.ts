@@ -115,7 +115,10 @@ function renderSegments(): void {
     leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${type}`;
 
     const distance = document.createElement("span");
-    distance.textContent = formatDistance(segment.distanceLy, unit);
+    // 虫洞不吃距离：这里显示的是两端星的真实直线距离，总距离只统计真正飞过的跃迁段
+    distance.textContent = segment.type === "wormhole"
+      ? `${isEnglish() ? "spans" : "跨越"} ${formatDistance(segment.spanLy, unit)}`
+      : formatDistance(segment.distanceLy, unit);
 
     row.append(leg, distance);
     rows.push(row);

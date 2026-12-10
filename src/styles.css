@@ -56,6 +56,9 @@ body {
 
 html {
   padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+  /* 细滚动条 + 主题色：系统默认的宽滑块在暗色下太抢眼 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 
 body {
@@ -147,7 +150,8 @@ aside.shut .b:not(#more) {
   margin-top: auto;
 }
 
-nav i svg {
+nav i svg,
+aside .b svg {
   width: 22px;
   height: 22px;
   display: block;
@@ -200,6 +204,13 @@ h1 {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
+}
+
+/* 竖排的「一行一条」信息（资格两行就是它） */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* 扫星榜的卡片由数据生成，容器负责撑开卡片间距（原来是 section 的 gap） */
@@ -357,6 +368,15 @@ path.r.warp.on {
 
   .end {
     margin: 0;
+  }
+
+  /* 窄屏：订阅卡一行一张，标题行允许折行 */
+  .plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan-group-status {
+    margin-left: 0;
   }
 }
 
@@ -650,13 +670,51 @@ path.r.warp.on {
 #subscribe {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
+.plan-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plan-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.plan-group-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.plan-group-sub {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+/* 状态靠右：左边是标题和副标题，右边只报一句状态 */
+.plan-group-status {
+  margin-left: auto;
+  color: var(--mute);
+  font-size: 12px;
+}
+
+/* 宽窗口一屏四档；中等宽度两列；窄屏一列（见下方 media query） */
 .plans {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+@media (max-width: 820px) {
+  .plans {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .plan {
@@ -668,34 +726,9 @@ path.r.warp.on {
   padding: 12px;
 }
 
-.plan.on {
-  border-color: var(--go);
-  background: var(--tint);
-}
-
-.plan-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .plan-head strong {
   font-size: 14px;
   font-weight: 500;
-}
-
-.plan-badge {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  color: var(--mute);
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-.plan-badge.on {
-  border-color: var(--go);
-  color: var(--go);
 }
 
 .plan-tagline {
@@ -732,6 +765,7 @@ path.r.warp.on {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  margin: 0;
   color: var(--mute);
   font-size: 12px;
 }
