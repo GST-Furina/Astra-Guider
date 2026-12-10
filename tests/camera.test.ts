@@ -1,0 +1,141 @@
+/* 相机换算的硬约束：往返一致、鼠标下的世界点缩放时不动、缩放范围、退化输入不出 NaN。 */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  MIN_SCALE,
+  fitPoints,
+  panBy,
+  screenToWorld,
+  worldToScreen,
+  zoomAt,
+  zoomLimits,
+  type Camera,
+  type ViewSize,
+} from "../src/core/camera.ts";
+
+const near = (actual: number, expected: number, tolerance = 1e-9, message = "") =>
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${message} 期望 ${expected}，实际 ${actual}`);
+
+const VIEW: ViewSize = { w: 800, h: 600 };
+const CAM: Camera = { cx: 3, cy: -2, scale: 12 };
+
+test("世界坐标与屏幕坐标往返一致", () => {
+  const points = [
+    { x: 0, y: 0 },
+    { x: 5.5, y: -3.25 },
+    { x: -12, y: 8 },
+    { x: 0.001, y: 0.001 },
+  ];
+
+  for (const point of points) {
+    const screen = worldToScreen(CAM, VIEW, point);
+    const back = screenToWorld(CAM, VIEW, screen);
+    near(back.x, point.x, 1e-9, "x 往返");
+    near(back.y, point.y, 1e-9, "y 往返");
+  }
+});
+
+test("屏幕 y 轴向下：世界 y 更大的点画在更上面", () => {
+  const low = worldToScreen(CAM, VIEW, { x: 0, y: 0 });
+  const high = worldToScreen(CAM, VIEW, { x: 0, y: 1 });
+
+  near(low.x, high.x, 1e-9, "同一世界 x → 同一屏幕 x");
+  assert.ok(high.y < low.y, "世界 y 增大时屏幕 y 减小");
+});
+
+test("zoomAt：鼠标下的世界点保持不动，缩放按倍数相乘", () => {
+  const limits = { min: 2, max: 200 };
+  const cursor = { x: 123, y: 456 };
+  const before = screenToWorld(CAM, VIEW, cursor);
+  const zoomed = zoomAt(CAM, VIEW, cursor, 1.7, limits);
+  const after = screenToWorld(zoomed, VIEW, cursor);
+
+  near(zoomed.scale, CAM.scale * 1.7, 1e-9, "缩放倍数");
+  near(after.x, before.x, 1e-9, "鼠标下世界 x");
+  near(after.y, before.y, 1e-9, "鼠标下世界 y");
+  near(worldToScreen(zoomed, VIEW, before).x, cursor.x, 1e-9, "世界点仍落在鼠标处 x");
+  near(worldToScreen(zoomed, VIEW, before).y, cursor.y, 1e-9, "世界点仍落在鼠标处 y");
+});
+
+test("zoomAt：缩放上下限", () => {
+  const limits = { min: 2, max: 200 };
+
+  const maxed = zoomAt(CAM, VIEW, { x: 400, y: 300 }, 1e9, limits);
+  near(maxed.scale, 200, 1e-9, "放大封顶");
+
+  const minned = zoomAt(CAM, VIEW, { x: 400, y: 300 }, 1e-9, limits);
+  near(minned.scale, 2, 1e-9, "缩小到底");
+
+  const bad = zoomAt(CAM, VIEW, { x: 400, y: 300 }, Number.NaN, limits);
+  near(bad.scale, CAM.scale, 1e-9, "非法倍数不动");
+  near(bad.cx, CAM.cx, 1e-9);
+  near(bad.cy, CAM.cy, 1e-9);
+});
+
+test("zoomLimits：适配全图的 0.5 倍到 40 倍", () => {
+  const limits = zoomLimits({ cx: 0, cy: 0, scale: 10 });
+
+  near(limits.min, 5);
+  near(limits.max, 400);
+});
+
+test("panBy：屏幕内容跟着指针移动同样的像素", () => {
+  const world = { x: 4, y: -1 };
+  const before = worldToScreen(CAM, VIEW, world);
+  const moved = panBy(CAM, 25, -14);
+  const after = worldToScreen(moved, VIEW, world);
+
+  near(after.x - before.x, 25, 1e-9, "x 位移");
+  near(after.y - before.y, -14, 1e-9, "y 位移");
+});
+
+test("fitPoints：所有点落在留白之内，画面居中", () => {
+  const points = [
+    { x: -10, y: -5 },
+    { x: 12, y: 6 },
+    { x: 0, y: 0 },
+    { x: 3, y: -8 },
+  ];
+  const padding = 40;
+  const camera = fitPoints(points, VIEW, padding);
+
+  near(camera.cx, 1);
+  near(camera.cy, -1);
+
+  for (const point of points) {
+    const screen = worldToScreen(camera, VIEW, point);
+    assert.ok(screen.x >= padding - 1e-9 && screen.x <= VIEW.w - padding + 1e-9, `x 在留白内：${screen.x}`);
+    assert.ok(screen.y >= padding - 1e-9 && screen.y <= VIEW.h - padding + 1e-9, `y 在留白内：${screen.y}`);
+  }
+});
+
+test("退化输入：空点集、单点、零视口都不出 NaN / Infinity", () => {
+  const finiteCamera = (camera: Camera): void => {
+    assert.ok(Number.isFinite(camera.cx), "cx 有限");
+    assert.ok(Number.isFinite(camera.cy), "cy 有限");
+    assert.ok(Number.isFinite(camera.scale) && camera.scale > 0, "scale 有限且为正");
+  };
+
+  const empty = fitPoints([], VIEW, 40);
+  finiteCamera(empty);
+
+  const single = fitPoints([{ x: 5, y: -7 }], VIEW, 40);
+  finiteCamera(single);
+  near(single.cx, 5);
+  near(single.cy, -7);
+
+  const zeroView = fitPoints([{ x: 0, y: 0 }, { x: 10, y: 4 }], { w: 0, h: 0 }, 40);
+  finiteCamera(zeroView);
+  assert.ok(zeroView.scale >= MIN_SCALE);
+
+  const zeroScreen = worldToScreen(zeroView, { w: 0, h: 0 }, { x: 1, y: 2 });
+  assert.ok(Number.isFinite(zeroScreen.x) && Number.isFinite(zeroScreen.y), "零视口屏幕坐标有限");
+
+  const zeroWorld = screenToWorld(zeroView, { w: 0, h: 0 }, { x: 0, y: 0 });
+  assert.ok(Number.isFinite(zeroWorld.x) && Number.isFinite(zeroWorld.y), "零视口世界坐标有限");
+
+  const zoomed = zoomAt(zeroView, { w: 0, h: 0 }, { x: 0, y: 0 }, 2, zoomLimits(zeroView));
+  finiteCamera(zoomed);
+});

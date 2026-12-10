@@ -1,0 +1,150 @@
+/* 星图相机：世界坐标（光年）与屏幕像素之间的换算。
+   纯粹数学，不碰 DOM，也不持有状态。
+
+   世界坐标沿用 coords.ts 的俯视投影：x 指向春分点，y 补齐右手系。
+   屏幕坐标以视口左上角为原点、y 轴向下，所以世界 y 轴在换算时取反。 */
+
+import type { Vec2 } from "./coords.ts";
+
+export interface Camera {
+  /** 视口中心对应的世界坐标（光年） */
+  cx: number;
+  cy: number;
+  /** 缩放：像素 / 光年 */
+  scale: number;
+}
+
+export interface ViewSize {
+  w: number;
+  h: number;
+}
+
+export interface ZoomLimits {
+  min: number;
+  max: number;
+}
+
+/** 缩放的下限：视口为 0 时也保持正数，换算里不会出现 NaN / Infinity。 */
+export const MIN_SCALE = 1e-6;
+
+const num = (value: number, fallback: number): number => (Number.isFinite(value) ? value : fallback);
+
+const safeScale = (scale: number): number => Math.max(MIN_SCALE, num(scale, MIN_SCALE));
+
+/** 世界坐标 → 屏幕像素。 */
+export function worldToScreen(camera: Camera, view: ViewSize, point: Vec2): Vec2 {
+  const w = Math.max(0, num(view.w, 0));
+  const h = Math.max(0, num(view.h, 0));
+  const scale = safeScale(camera.scale);
+
+  return {
+    x: (num(point.x, 0) - num(camera.cx, 0)) * scale + w / 2,
+    y: h / 2 - (num(point.y, 0) - num(camera.cy, 0)) * scale,
+  };
+}
+
+/** 屏幕像素 → 世界坐标。 */
+export function screenToWorld(camera: Camera, view: ViewSize, point: Vec2): Vec2 {
+  const w = Math.max(0, num(view.w, 0));
+  const h = Math.max(0, num(view.h, 0));
+  const scale = safeScale(camera.scale);
+
+  return {
+    x: num(camera.cx, 0) + (num(point.x, 0) - w / 2) / scale,
+    y: num(camera.cy, 0) - (num(point.y, 0) - h / 2) / scale,
+  };
+}
+
+/** 以屏幕上某点为中心缩放：缩放前后，该点下面的世界坐标保持不动。 */
+export function zoomAt(
+  camera: Camera,
+  view: ViewSize,
+  screenPoint: Vec2,
+  factor: number,
+  limits: ZoomLimits,
+): Camera {
+  const scale = safeScale(camera.scale);
+  if (!Number.isFinite(factor) || factor <= 0) {
+    return { cx: num(camera.cx, 0), cy: num(camera.cy, 0), scale };
+  }
+
+  const min = Math.max(MIN_SCALE, Math.min(limits.min, limits.max));
+  const max = Math.max(min, Math.max(limits.min, limits.max));
+  const next = Math.min(max, Math.max(min, scale * factor));
+
+  const world = screenToWorld({ cx: num(camera.cx, 0), cy: num(camera.cy, 0), scale }, view, screenPoint);
+  const w = Math.max(0, num(view.w, 0));
+  const h = Math.max(0, num(view.h, 0));
+  const sx = num(screenPoint.x, 0);
+  const sy = num(screenPoint.y, 0);
+
+  return {
+    cx: world.x - (sx - w / 2) / next,
+    cy: world.y + (sy - h / 2) / next,
+    scale: next,
+  };
+}
+
+/** 拖动平移：把画面内容移动 (dxPx, dyPx) 像素（屏幕方向）。 */
+export function panBy(camera: Camera, dxPx: number, dyPx: number): Camera {
+  const scale = safeScale(camera.scale);
+
+  return {
+    cx: num(camera.cx, 0) - num(dxPx, 0) / scale,
+    cy: num(camera.cy, 0) + num(dyPx, 0) / scale,
+    scale,
+  };
+}
+
+/**
+ * 让所有点落在视口内（四周留 padding 像素），返回对应的相机。
+ * 空列表、只有一个点或视口为 0 时也返回有限值。
+ */
+export function fitPoints(points: readonly Vec2[], view: ViewSize, padding: number): Camera {
+  const w = Math.max(0, num(view.w, 0));
+  const h = Math.max(0, num(view.h, 0));
+  const pad = Math.max(0, num(padding, 0));
+  const availW = Math.max(0, w - pad * 2);
+  const availH = Math.max(0, h - pad * 2);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const point of points) {
+    const x = num(point.x, NaN);
+    const y = num(point.y, NaN);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+
+  if (!Number.isFinite(minX)) {
+    return { cx: 0, cy: 0, scale: 1 };
+  }
+
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const scaleX = spanX > 0 ? availW / spanX : Infinity;
+  const scaleY = spanY > 0 ? availH / spanY : Infinity;
+  let scale = Math.min(scaleX, scaleY);
+
+  // 所有点重合、或点连成一条竖线/横线时，min 里会混进 Infinity
+  if (!Number.isFinite(scale)) scale = 1;
+
+  return {
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+    scale: Math.max(MIN_SCALE, scale),
+  };
+}
+
+/** 由全图相机推导缩放范围：适配全图的 0.5 倍到 40 倍。 */
+export function zoomLimits(fit: Camera): ZoomLimits {
+  const scale = safeScale(fit.scale);
+  return { min: scale * 0.5, max: scale * 40 };
+}
