@@ -5,11 +5,19 @@
 // Node 直接跑测试时要显式声明 JSON 模块；Vite 认同一语法
 import raw from "./rates.json" with { type: "json" };
 
+export interface CryptoSample {
+  /** 落在区间内的日 K 根数（应为 1065） */
+  days: number;
+  /** 被 UTC 日界丢掉的越界行数 */
+  truncated: number;
+}
+
 export interface RatesMeta {
   range: { from: string; to: string };
+  daysInRange: number;
   generatedAt: string;
   source: { fiat: string; crypto: string };
-  samples: { fiatDays: number; cryptoDays: Record<string, number> };
+  samples: { fiatDays: number; cryptoDays: Record<string, CryptoSample> };
   notes: string[];
 }
 

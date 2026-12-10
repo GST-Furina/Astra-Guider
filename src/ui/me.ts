@@ -3,6 +3,7 @@
  * 「重置演示数据」清掉账户、订阅、资格、内存凭证与支付密码。 */
 
 import { loadAccount, resetDemo } from "../core/account.ts";
+import { endBoarding } from "../core/boarding.ts";
 import { resetCredentials } from "../core/credentials.ts";
 import { clearPasscode } from "../core/passcode.ts";
 import { onLangChange, t } from "./lang.ts";
@@ -66,6 +67,7 @@ function renderAccount(): void {
     clearPasscode();
     resetCredentials();
     resetDemo();
+    endBoarding();
     clearSubscribeLog();
     refreshAll();
   });

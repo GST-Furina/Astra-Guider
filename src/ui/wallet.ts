@@ -27,6 +27,15 @@ import { passcodePanel, startPayment } from "./pay.ts";
 
 type WalletView = "list" | "currency" | "rates" | "topup";
 
+/** 加密样本天数：各交易对一致时显示单值，否则显示区间 */
+function cryptoDaysText(): string {
+  const days = Object.values(RATES_META.samples.cryptoDays).map((item) => item.days);
+  if (days.length === 0) return "—";
+  const min = Math.min(...days);
+  const max = Math.max(...days);
+  return min === max ? `${min}` : `${min}–${max}`;
+}
+
 const STORE_KEY = "currency";
 
 const KIND_LABEL: Record<CurrencyKind, { zh: string; en: string }> = {
@@ -152,7 +161,7 @@ function renderRates(): HTMLElement[] {
     el(
       "p",
       "mute",
-      `${t({ zh: "样本", en: "Samples" })}: ${t({ zh: `法币 ${RATES_META.samples.fiatDays} 天 · 加密 1066 天`, en: `fiat ${RATES_META.samples.fiatDays} days · crypto 1066 days` })} · ${t({ zh: "生成", en: "Generated" })} ${RATES_META.generatedAt}`,
+      `${t({ zh: "样本", en: "Samples" })}: ${t({ zh: `法币 ${RATES_META.samples.fiatDays} 天 · 加密 ${cryptoDaysText()}`, en: `fiat ${RATES_META.samples.fiatDays} days · crypto ${cryptoDaysText()}` })} · ${t({ zh: "生成", en: "Generated" })} ${RATES_META.generatedAt}`,
     ),
   );
 

@@ -3,6 +3,7 @@
    星表与虫洞在 src/data/（JSON），坐标换算与寻路在 src/core/。
    语音播报与航线存档尚未实现。 */
 
+import { clearLegacyBoarding } from "./core/boarding";
 import { RANK_ROWS } from "./data/sample";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
@@ -28,6 +29,9 @@ function renderRanks(): void {
     }),
   );
 }
+
+// 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
+clearLegacyBoarding();
 
 renderRanks();
 

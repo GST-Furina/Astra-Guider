@@ -2,6 +2,7 @@
    资格需单独申领，订阅不会自动授予；缺什么就直接列出缺哪几项。 */
 
 import { loadAccount, saveAccount } from "../core/account.ts";
+import { boardingActive, endBoarding, startBoarding } from "../core/boarding.ts";
 import { consumeTicket, credentials, grant } from "../core/credentials.ts";
 import { boardingMissing, commandMissing, eligibilityInput, type MissingCode } from "../core/eligibility.ts";
 import type { Bilingual } from "../data/sample.ts";
@@ -59,11 +60,12 @@ function boardingBlock(): HTMLElement {
   const creds = credentials();
   const input = eligibilityInput(account, creds);
   const missing = boardingMissing(input);
+  const active = boardingActive();
   const box = el("div", "qual box");
   const head = el("div", "qual-head");
   const name = el("strong", undefined, t({ zh: "登舰资格", en: "Boarding clearance" }));
-  const state = el("span", account.boarding ? "qual-status ok" : "qual-status");
-  state.textContent = account.boarding ? t({ zh: "已获得", en: "Granted" }) : t({ zh: "未申领", en: "Not applied" });
+  const state = el("span", active ? "qual-status ok" : "qual-status");
+  state.textContent = active ? t({ zh: "本次有效", en: "Valid this trip" }) : t({ zh: "未申领", en: "Not applied" });
   head.append(name, state);
 
   const detail = el("p", "mute");
@@ -73,7 +75,16 @@ function boardingBlock(): HTMLElement {
   });
   box.append(head, detail);
 
-  if (!account.boarding) {
+  if (active) {
+    const hint = el("p", "mute");
+    hint.textContent = t({ zh: "仅在本次运行内有效，重启应用后失效。", en: "Valid only for this run; it expires when the app restarts." });
+    const row = el("div", "row");
+    row.append(action({ zh: "结束本次行程", en: "End this trip" }, false, () => {
+      endBoarding();
+      render();
+    }));
+    box.append(hint, row);
+  } else {
     if (missing.length > 0) {
       const miss = el("p", "mute qual-missing");
       miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
@@ -91,8 +102,8 @@ function boardingBlock(): HTMLElement {
       row.append(tag);
     }
     row.append(action({ zh: "申领登舰资格", en: "Apply" }, missing.length > 0, () => {
-      saveAccount({ boarding: true });
       consumeTicket();
+      startBoarding();
       render();
     }));
     box.append(row);

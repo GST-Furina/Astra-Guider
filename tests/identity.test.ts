@@ -62,7 +62,6 @@ test("localStorage 白名单：敏感字段一律被丢弃", () => {
     nationality: "CN",
     role: "captain",
     planId: "captain-pro",
-    boarding: true,
     command: false,
     // 下面这些都不允许落盘
     cardNo: "4242424242424242",
@@ -76,7 +75,6 @@ test("localStorage 白名单：敏感字段一律被丢弃", () => {
   const stored = sanitize(input);
   assert.deepEqual(Object.keys(stored).sort(), [
     "accountNo",
-    "boarding",
     "command",
     "name",
     "nationality",

@@ -1,5 +1,6 @@
 /* 演示账户状态：只持久化白名单里的字段。
- * 允许存：认证状态、Astra 账户号、姓名、国籍、身份类型、订阅状态、资格状态。
+ * 允许存：认证状态、Astra 账户号、姓名、国籍、身份类型、订阅状态、执舰资格。
+ * 登舰资格只在本次运行内有效（见 core/boarding.ts），不写进来。
  * 卡号、税号、证件、电话、生物信息、支付密码一律只在内存，刷新即失效。 */
 
 import { readStored, writeStored } from "./store.ts";
@@ -13,7 +14,6 @@ export interface AccountState {
   nationality: string;
   role: Role | null;
   planId: string | null;
-  boarding: boolean;
   command: boolean;
 }
 
@@ -24,7 +24,6 @@ export const EMPTY_ACCOUNT: AccountState = {
   nationality: "",
   role: null,
   planId: null,
-  boarding: false,
   command: false,
 };
 
@@ -36,7 +35,6 @@ const KEYS: (keyof AccountState)[] = [
   "nationality",
   "role",
   "planId",
-  "boarding",
   "command",
 ];
 
@@ -57,7 +55,7 @@ export function sanitize(input: Partial<AccountState> & Record<string, unknown>)
   for (const key of KEYS) {
     const value = input[key];
     if (value === undefined) continue;
-    if (key === "verified" || key === "boarding" || key === "command") out[key] = Boolean(value);
+    if (key === "verified" || key === "command") out[key] = Boolean(value);
     else if (key === "role") out.role = value === "captain" || value === "user" ? value : null;
     else if (value === null || typeof value === "string") (out as Record<string, unknown>)[key] = value;
   }
