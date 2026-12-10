@@ -1,51 +1,170 @@
-/* 「我的」页的资格块：入舰资格、执舰资格两行，状态全是「待定义」。
-   规则还没定，所以这里只渲染，不判断、不计算，也不引用订阅数据。 */
+/* 「我的」页的资格块：个人身份认证、登舰资格、执舰资格。
+   资格需单独申领，订阅不会自动授予；缺什么就直接列出缺哪几项。 */
 
-import { QUALIFICATIONS, QUALIFICATIONS_NOTE } from "../data/qualifications.ts";
+import { loadAccount, saveAccount } from "../core/account.ts";
+import { consumeTicket, credentials, grant } from "../core/credentials.ts";
+import { boardingMissing, commandMissing, eligibilityInput, type MissingCode } from "../core/eligibility.ts";
+import type { Bilingual } from "../data/sample.ts";
+import { openIdentity } from "./identity.ts";
 import { onLangChange, t } from "./lang.ts";
 
-function row(name: string, status: string): HTMLElement {
-  const line = document.createElement("div");
-  line.className = "plan-row";
+const MISSING: Record<MissingCode, Bilingual> = {
+  identity: { zh: "个人身份认证", en: "identity verification" },
+  ecard: { zh: "电子信息卡", en: "e-card" },
+  ticket: { zh: "登舰电子票据", en: "boarding e-ticket" },
+  plan: { zh: "订阅", en: "subscription" },
+  driver: { zh: "本国汽车终身驾照", en: "lifetime driver's license" },
+  starship: { zh: "星舰驾驶资格电子卡", en: "starship pilot card" },
+};
 
-  const key = document.createElement("span");
-  key.textContent = name;
+const NOTE = { zh: "资格需单独申领，订阅不会自动授予", en: "Clearance is applied for separately; subscriptions never grant it" };
 
-  // 和费用/汇率同一套「占位值」样式，视觉上是同一类东西
-  const value = document.createElement("span");
-  value.className = "plan-value pending";
-  value.textContent = status;
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-  line.append(key, value);
-  return line;
+function action(text: Bilingual, disabled: boolean, onClick: () => void): HTMLButtonElement {
+  const btn = el("button", "pick");
+  btn.type = "button";
+  btn.textContent = t(text);
+  btn.disabled = disabled;
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function identityBlock(): HTMLElement {
+  const account = loadAccount();
+  const box = el("div", "qual box");
+  const head = el("div", "qual-head");
+  const name = el("strong", undefined, t({ zh: "个人身份认证", en: "Identity verification" }));
+  const state = el("span", account.verified ? "qual-status ok" : "qual-status");
+  state.textContent = account.verified ? t({ zh: "已认证", en: "Verified" }) : t({ zh: "未认证", en: "Not verified" });
+  head.append(name, state);
+
+  const detail = el("p", "mute");
+  detail.textContent = account.verified
+    ? `${account.accountNo ?? "—"} · ${t(account.role === "captain" ? { zh: "舰长", en: "Captain" } : { zh: "普通用户", en: "Regular user" })}`
+    : t({ zh: "订阅与另外两种资格的前提", en: "Prerequisite for subscriptions and the other two clearances" });
+
+  box.append(head, detail);
+  if (!account.verified) box.append(action({ zh: "开始认证", en: "Start verification" }, false, () => openIdentity()));
+  return box;
+}
+
+function boardingBlock(): HTMLElement {
+  const account = loadAccount();
+  const creds = credentials();
+  const input = eligibilityInput(account, creds);
+  const missing = boardingMissing(input);
+  const box = el("div", "qual box");
+  const head = el("div", "qual-head");
+  const name = el("strong", undefined, t({ zh: "登舰资格", en: "Boarding clearance" }));
+  const state = el("span", account.boarding ? "qual-status ok" : "qual-status");
+  state.textContent = account.boarding ? t({ zh: "已获得", en: "Granted" }) : t({ zh: "未申领", en: "Not applied" });
+  head.append(name, state);
+
+  const detail = el("p", "mute");
+  detail.textContent = t({
+    zh: "需要：本次登舰电子票据（按次使用）、订阅信息、电子信息卡",
+    en: "Requires: a per-boarding e-ticket, subscription, and the e-card",
+  });
+  box.append(head, detail);
+
+  if (!account.boarding) {
+    if (missing.length > 0) {
+      const miss = el("p", "mute qual-missing");
+      miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
+      box.append(miss);
+    }
+    const row = el("div", "row");
+    if (!creds.ticket) {
+      row.append(action({ zh: "生成本次票据", en: "Generate ticket" }, false, () => {
+        grant("ticket");
+        render();
+      }));
+    } else {
+      const tag = el("span", "qual-tag");
+      tag.textContent = t({ zh: "本次票据已生成", en: "Ticket ready" });
+      row.append(tag);
+    }
+    row.append(action({ zh: "申领登舰资格", en: "Apply" }, missing.length > 0, () => {
+      saveAccount({ boarding: true });
+      consumeTicket();
+      render();
+    }));
+    box.append(row);
+  }
+  return box;
+}
+
+function commandBlock(): HTMLElement {
+  const account = loadAccount();
+  const creds = credentials();
+  const input = eligibilityInput(account, creds);
+  const missing = commandMissing(input);
+  const box = el("div", "qual box");
+  const head = el("div", "qual-head");
+  const name = el("strong", undefined, t({ zh: "执舰资格", en: "Command clearance" }));
+  const state = el("span", account.command ? "qual-status ok" : "qual-status");
+  state.textContent = account.command ? t({ zh: "已获得", en: "Granted" }) : t({ zh: "未申领", en: "Not applied" });
+  head.append(name, state);
+
+  const detail = el("p", "mute");
+  detail.textContent = t({
+    zh: "不需要票据。需要：电子信息卡、本国汽车终身驾照、星舰驾驶资格电子卡",
+    en: "No ticket needed. Requires: the e-card, a lifetime driver's license, and a starship pilot card",
+  });
+  box.append(head, detail);
+
+  if (!account.command) {
+    if (missing.length > 0) {
+      const miss = el("p", "mute qual-missing");
+      miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
+      box.append(miss);
+    }
+    const row = el("div", "row");
+    if (!creds.driverLicense) {
+      row.append(action({ zh: "出示终身驾照", en: "Present driver's license" }, false, () => {
+        grant("driverLicense");
+        render();
+      }));
+    }
+    if (!creds.starshipLicense) {
+      row.append(action({ zh: "出示星舰驾驶资格卡", en: "Present pilot card" }, false, () => {
+        grant("starshipLicense");
+        render();
+      }));
+    }
+    row.append(action({ zh: "申领执舰资格", en: "Apply" }, missing.length > 0, () => {
+      saveAccount({ command: true });
+      render();
+    }));
+    box.append(row);
+  }
+  return box;
 }
 
 function render(): void {
   const host = document.querySelector<HTMLElement>("#qualification");
   if (!host) return;
 
-  const head = document.createElement("div");
-  head.className = "section-head";
+  const head = el("div", "section-head");
+  const title = el("h2", undefined, t({ zh: "资格", en: "Clearance" }));
+  const note = el("p", "mute", t(NOTE));
+  head.append(title, note);
 
-  const title = document.createElement("h2");
-  title.textContent = t({ zh: "资格", en: "Clearance" });
-
-  // 说明句单独一行：它比标题长，挤在同一行会在窄窗口把标题压碎
-  const state = document.createElement("p");
-  state.className = "mute";
-  state.textContent = t(QUALIFICATIONS_NOTE);
-
-  head.append(title, state);
-
-  const rows = document.createElement("div");
-  rows.className = "rows";
-  for (const item of QUALIFICATIONS) rows.append(row(t(item.name), t(item.status)));
-
-  host.replaceChildren(head, rows);
+  host.replaceChildren(head, identityBlock(), boardingBlock(), commandBlock());
 }
 
 export function initQualifications(): void {
-  // 首帧与切语言都重渲染：data-en/data-zh 管不到 JS 生成的文字
   render();
   onLangChange(render);
+}
+
+/** 认证完成后回到「我的」时刷新资格状态 */
+export function refreshQualifications(): void {
+  render();
 }

@@ -18,6 +18,9 @@ export function showPage(id: string): void {
   document.querySelectorAll<HTMLButtonElement>("[data-p]").forEach((tab) => {
     tab.classList.toggle("on", tab.dataset.p === id);
   });
+
+  // 让页面模块知道「自己被显示」，回到某页时重新读一遍本地状态
+  document.dispatchEvent(new CustomEvent("astra:page", { detail: id }));
 }
 
 export function initNav(hooks: NavHooks): void {

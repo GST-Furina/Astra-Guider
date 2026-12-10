@@ -107,13 +107,7 @@
         <h1 data-en="Me">我的</h1>
 
         <!-- 顺序固定：账户、设置、订阅、资格 -->
-        <div class="box">
-          <div class="ship-head">
-            <h2 data-en="Account">账户</h2>
-            <span class="mute" data-en="Local profile">本地档案</span>
-          </div>
-          <p class="mute" data-en="Account: local profile (placeholder)">账户：本地用户（占位）</p>
-        </div>
+        <div class="box" id="account"></div>
 
         <div class="box">
           <div class="ship-head">
@@ -151,6 +145,16 @@
           <h1 id="pay-title" data-en="Payment">支付</h1>
         </div>
         <div id="pay-body"></div>
+      </section>
+
+      <section id="identity">
+        <div class="page-head">
+          <button class="pick back" id="identity-back" type="button">
+            <span aria-hidden="true">←</span> <span data-en="Back">返回</span>
+          </button>
+          <h1 id="identity-title" data-en="Identity verification">个人身份认证</h1>
+        </div>
+        <div id="identity-body"></div>
       </section>
     </main>
 

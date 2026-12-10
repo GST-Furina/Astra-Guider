@@ -7,11 +7,11 @@ import { RANK_ROWS } from "./data/sample";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
 import { initPay } from "./ui/pay";
-import { initQualifications } from "./ui/qualification";
+import { initIdentity } from "./ui/identity";
+import { initMe } from "./ui/me";
 import { initRoute, place, refreshText } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initShipPicker } from "./ui/ships";
-import { initSubscribe } from "./ui/subscribe";
 import { initWallet, showWallet } from "./ui/wallet";
 
 /** 扫星榜的示例行由数据生成，避免示例数字散落在 HTML 里。 */
@@ -34,11 +34,11 @@ renderRanks();
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
 initShipPicker();
 
-// 「我的」页：订阅、资格只搭结构，不联网；钱包（币种/汇率/充值）单独一页
-initSubscribe();
-initQualifications();
+// 「我的」页：账户 / 设置 / 订阅 / 资格；钱包与支付各自成页
+initMe();
 initWallet();
 initPay();
+initIdentity();
 
 initRoute();
 initSettings({ onUnitChange: () => refreshText() });
