@@ -97,7 +97,7 @@ function solve(reset: boolean): void {
   place();
 }
 
-/** 航段列表 + 总距离。 */
+/** 航段列表 + 跃迁距离（有虫洞段时另起一项「虫洞跨越」）。 */
 function renderSegments(): void {
   if (!ui) return;
 
@@ -130,14 +130,32 @@ function renderSegments(): void {
     empty.textContent = t(ROUTE_MESSAGES.noSegments);
     rows.push(empty);
   } else {
-    const total = document.createElement("div");
-    total.className = "seg total";
-    const label = document.createElement("span");
-    label.textContent = t(ROUTE_MESSAGES.total);
-    const value = document.createElement("span");
-    value.textContent = formatDistance(route?.totalDistanceLy ?? 0, unit);
-    total.append(label, value);
-    rows.push(total);
+    // 跃迁距离：只累加真正飞过的段（虫洞段的 distanceLy 恒为 0）
+    const jump = document.createElement("div");
+    jump.className = "seg total";
+    const jumpLabel = document.createElement("span");
+    jumpLabel.textContent = t(ROUTE_MESSAGES.jumpDistance);
+    const jumpValue = document.createElement("span");
+    jumpValue.textContent = formatDistance(route?.totalDistanceLy ?? 0, unit);
+    jump.append(jumpLabel, jumpValue);
+    rows.push(jump);
+
+    // 虫洞跨越：虫洞两端星之间的直线距离之和，单独一项，不和跃迁距离相加
+    const hops = route?.segments ?? [];
+    if (hops.some((segment) => segment.type === "wormhole")) {
+      const span = hops.reduce(
+        (sum, segment) => (segment.type === "wormhole" ? sum + segment.spanLy : sum),
+        0,
+      );
+      const warp = document.createElement("div");
+      warp.className = "seg total warp";
+      const warpLabel = document.createElement("span");
+      warpLabel.textContent = t(ROUTE_MESSAGES.warpSpan);
+      const warpValue = document.createElement("span");
+      warpValue.textContent = formatDistance(span, unit);
+      warp.append(warpLabel, warpValue);
+      rows.push(warp);
+    }
   }
 
   ui.segments.replaceChildren(...rows);
@@ -212,7 +230,7 @@ function arrive(): void {
   renderInfo();
 }
 
-/** 单位切换后要重刷的数字：半径读数、航段距离、总距离。 */
+/** 单位切换后要重刷的数字：半径读数、航段距离、跃迁距离与虫洞跨越。 */
 export function refreshText(): void {
   if (!ui) return;
 

@@ -1,5 +1,5 @@
 /* 「我的」页的资格块：入舰资格、执舰资格两行，状态全是「待定义」。
-   规则由订阅等级决定但还没定，所以这里只渲染，不判断、不计算。 */
+   规则还没定，所以这里只渲染，不判断、不计算，也不引用订阅数据。 */
 
 import { QUALIFICATIONS, QUALIFICATIONS_NOTE } from "../data/qualifications.ts";
 import { onLangChange, t } from "./lang.ts";
@@ -25,12 +25,13 @@ function render(): void {
   if (!host) return;
 
   const head = document.createElement("div");
-  head.className = "ship-head";
+  head.className = "section-head";
 
   const title = document.createElement("h2");
   title.textContent = t({ zh: "资格", en: "Clearance" });
 
-  const state = document.createElement("span");
+  // 说明句单独一行：它比标题长，挤在同一行会在窄窗口把标题压碎
+  const state = document.createElement("p");
   state.className = "mute";
   state.textContent = t(QUALIFICATIONS_NOTE);
 

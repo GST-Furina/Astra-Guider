@@ -1,6 +1,6 @@
 /* 资格块（占位）：入舰资格、执舰资格两行。
-   这两项最终由订阅等级决定，但规则还没定，所以这里只摆「待定义」和一句说明，
-   不写任何门槛数值 —— 免得以后改规则时有人把这句当成事实。 */
+   规则还没定，只摆「待定义」和一句说明，不写任何门槛数值 ——
+   免得以后改规则时有人把这句当成事实。资格独立于订阅，这里不引用任何订阅数据。 */
 
 import type { Bilingual } from "./sample.ts";
 
@@ -28,8 +28,8 @@ export const QUALIFICATIONS: readonly QualificationRow[] = [
   },
 ];
 
-/** 这两项资格的来源与规则状态 */
+/** 资格的规则状态：与订阅无关，规则尚未定义 */
 export const QUALIFICATIONS_NOTE: Bilingual = {
-  zh: "资格由订阅等级决定，规则待定。",
-  en: "Clearance follows the subscription tier; the rules are not final.",
+  zh: "资格独立于订阅，规则待定",
+  en: "Qualifications are independent of subscriptions. Rules to be defined.",
 };

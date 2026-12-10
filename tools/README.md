@@ -23,3 +23,32 @@
 
 处理规则写在脚本的模块 docstring 里（保留内部白色、待机/启动共用裁切框、锚点取实心舰身中心等），
 改脚本前先读一遍。
+
+## with-msvc.sh
+
+给 `npm run tauri build` 准备 MSVC 链接环境，只在 Windows 的 Git Bash / MSYS2 下用。
+
+- **为什么需要**：本机 PATH 里有 winuxcmd 的 `link.exe` 占位脚本，cargo 会先找到它，报
+  `error: linking with `link.exe` failed: exit code 127` / `winuxcmd: command not found: link`。
+  脚本把 MSVC 的 `bin\Hostx64\x64` 顶到 PATH 最前，并按 x64 设置 `LIB`、`INCLUDE`。
+- **依赖**：Windows + Git Bash（或 MSYS2）+ Visual Studio 的「使用 C++ 的桌面开发」工作负载
+  + Windows SDK 10。不需要额外安装东西。
+- **运行**（仓库根目录，不加参数时只打印探测结果，不执行命令）：
+
+  ```
+  bash tools/with-msvc.sh npm run tauri build
+  ```
+
+  也可以直接跑单条 cargo 命令：
+
+  ```
+  bash tools/with-msvc.sh cargo build --release --manifest-path src-tauri/Cargo.toml
+  ```
+
+- **自动探测**：`vswhere.exe` 找 VS 安装目录（这台机器上它返回空，脚本会退回扫
+  `C:\Program Files\Microsoft Visual Studio\*\*`）→ 取 `VC/Tools/MSVC` 下版本最高、
+  且带 `bin\Hostx64\x64\link.exe` 的工具集 → 取 `Windows Kits\10\Lib` 下版本最高、
+  且带 `um\x64\kernel32.lib` 的 SDK。找不到就报错退出并说明缺什么，不猜路径。
+- **手动覆盖**：`ASTRA_MSVC`（VS 根目录）、`ASTRA_WINSDK`（Windows Kits\10 目录），
+  例如 `ASTRA_MSVC='/c/Program Files/Microsoft Visual Studio/18/Community' bash tools/with-msvc.sh ...`。
+- **自检**：启动时打印探测到的 MSVC / SDK 版本；若 PATH 前置没生效会给出警告。

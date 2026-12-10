@@ -452,6 +452,20 @@ path.r.warp.on {
   font-weight: 500;
 }
 
+/* 区块标题：标题在上、说明另起一行（资格块的说明句较长，不能和标题抢一行） */
+.section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
 .mute {
   margin: 0;
   color: var(--mute);

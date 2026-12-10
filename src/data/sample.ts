@@ -38,7 +38,8 @@ export const ROUTE_MESSAGES = {
   },
   modeJump: { zh: "常规最短", en: "Shortest by jumps" },
   modeWarp: { zh: "虫洞", en: "Wormholes" },
-  total: { zh: "总距离", en: "Total distance" },
+  jumpDistance: { zh: "跃迁距离", en: "Jump distance" },
+  warpSpan: { zh: "虫洞跨越", en: "Wormhole span" },
   cost: { zh: "总代价", en: "Total cost" },
   noSegments: { zh: "暂无航段", en: "No segments" },
 } satisfies Record<string, Bilingual>;

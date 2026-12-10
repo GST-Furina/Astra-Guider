@@ -95,11 +95,18 @@ function render(): void {
   const host = document.querySelector<HTMLElement>("#subscribe");
   if (!host) return;
 
+  // 区块标题：下面两行（用户 / 舰长）是它的子节
+  const head = document.createElement("div");
+  head.className = "section-head";
+  const title = document.createElement("h2");
+  title.textContent = t({ zh: "订阅", en: "Subscriptions" });
+  head.append(title);
+
   const notes = document.createElement("p");
   notes.className = "notes";
   notes.textContent = t(PLANS_NOTE);
 
-  host.replaceChildren(...PLAN_CATEGORIES.map(planGroup), notes);
+  host.replaceChildren(head, ...PLAN_CATEGORIES.map(planGroup), notes);
 }
 
 export function initSubscribe(): void {
