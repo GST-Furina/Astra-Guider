@@ -1,12 +1,14 @@
-/* 路线页：起终点选择、跃迁半径、虫洞开关 → 调 core/router 求航线，
-   再把结果交给全屏星图，并列出航段。这里只管交互与文案，算法在 src/core/。 */
+/* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
+   交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
-import { findRoute, type RouteResult } from "../core/router.ts";
+import { distanceLy } from "../core/coords.ts";
+import { planRoutes, type PlanKind, type RoutePlan } from "../core/planner.ts";
+import type { SegmentType } from "../core/router.ts";
 import { formatDistance } from "../core/units.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import type { ShipState } from "../data/ships.ts";
-import { findTarget, targetsFor, targetLabel } from "../data/systems.ts";
+import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
 import { getUnit } from "./settings.ts";
 import { getActiveShip, onShipChange } from "./ships.ts";
@@ -15,6 +17,32 @@ import { initStarMap, type StarMapHandle } from "./starmap.ts";
 const BY_ID = new Map(STARS.map((star) => [star.id, star]));
 /** 下拉框按距离排序，太阳在最前 */
 const SORTED = [...STARS].sort((a, b) => a.distanceLy - b.distanceLy);
+
+/** 有行星的恒星用于「观光」，有补给/中转站的恒星用于「经补给站」。 */
+const PLANET_STARS = new Set<string>(
+  SYSTEMS.filter((target) => target.kind === "planet" || target.kind === "moon")
+    .map((target) => target.starId),
+);
+const SUPPLY_STARS = new Set<string>(
+  SYSTEMS.filter((target) => target.kind === "station" || target.kind === "supply")
+    .map((target) => target.starId),
+);
+
+const PLAN_LABELS: Record<PlanKind, Bilingual> = {
+  recommended: { zh: "推荐", en: "Recommended" },
+  "cruise-shortest": { zh: "巡航距离最短", en: "Shortest cruise" },
+  wormhole: { zh: "虫洞优先", en: "Wormhole first" },
+  fewest: { zh: "航段最少", en: "Fewest legs" },
+  fold: { zh: "折跃优先", en: "Fold first" },
+  supply: { zh: "经补给站", en: "Via a depot" },
+  sightseeing: { zh: "观光", en: "Sightseeing" },
+};
+
+const TYPE_LABELS: Record<SegmentType, Bilingual> = {
+  cruise: { zh: "巡航", en: "cruise" },
+  fold: { zh: "折跃", en: "fold" },
+  wormhole: { zh: "虫洞", en: "wormhole" },
+};
 
 interface Elements {
   from: HTMLSelectElement;
@@ -26,7 +54,10 @@ interface Elements {
   warpLabel: HTMLElement;
   call: HTMLButtonElement;
   go: HTMLButtonElement;
+  stop: HTMLButtonElement;
   map: SVGSVGElement;
+  legend: HTMLElement;
+  plans: HTMLElement;
   segments: HTMLElement;
   info: HTMLElement;
   panel: HTMLElement;
@@ -40,7 +71,9 @@ let toId = "sirius";
 let subId = "";
 let radiusLy = 9;
 let wormholeOn = false;
-let route: RouteResult | null = null;
+let plans: RoutePlan[] = [];
+let selected = 0;
+let expanded = false;
 let map: StarMapHandle | null = null;
 let progress = 0;
 let timer: number | null = null;
@@ -52,11 +85,20 @@ function nameOf(id: string): string {
   return isEnglish() ? star.nameEn : star.nameZh;
 }
 
-function stop(): void {
+function stopTimer(): void {
   if (timer !== null) {
     window.clearInterval(timer);
     timer = null;
   }
+}
+
+/** 导航进行或暂停中不允许换方案 */
+function locked(): boolean {
+  return timer !== null || (progress > 0 && progress < 1);
+}
+
+function current(): RoutePlan | null {
+  return plans[selected] ?? null;
 }
 
 /** 按当前进度把星舰摆到航线上。切页回来时也要再摆一次。 */
@@ -64,56 +106,140 @@ export function place(): void {
   if (!map) return;
 
   const sample = map.place(progress);
-  // 普通航段（含匀速巡航）用无光环的待机图；虫洞跃迁段才换有光环的启动图
-  const leg = route?.segments[sample?.leg ?? -1];
-  const state: ShipState = leg?.type === "wormhole" ? "active" : "idle";
+  // 巡航用无光环的待机图；折跃与虫洞段换有光环的启动图
+  const leg = current()?.segments[sample?.leg ?? -1];
+  const state: ShipState = leg && leg.type !== "cruise" ? "active" : "idle";
   map.setShip(getActiveShip(), state);
 }
 
-/** 重新求一次航线并刷新星图。 */
+function labeledStars(): Set<string> {
+  const labeled = new Set<string>(["sun", fromId, toId]);
+  for (const segment of current()?.segments ?? []) {
+    labeled.add(segment.from);
+    labeled.add(segment.to);
+  }
+  return labeled;
+}
+
+/** 把当前方案交给星图（含三维直线距离） */
+function applyMap(): void {
+  if (!map) return;
+  const from = BY_ID.get(fromId);
+  const to = BY_ID.get(toId);
+  const direct = from && to ? distanceLy(from, to) : 0;
+  map.setPlans(plans.map((plan) => plan.segments), selected, direct, labeledStars());
+  place();
+}
+
+/** 重新规划；reset 为真时回到起点并清掉临时消息。 */
 function solve(reset: boolean): void {
   if (!ui) return;
 
-  route = findRoute(STARS, fromId, toId, {
+  plans = planRoutes(STARS, fromId, toId, {
     radiusLy,
     wormholes: wormholeOn ? WORMHOLES : null,
+    planetStars: PLANET_STARS,
+    supplyStars: SUPPLY_STARS,
   });
+  if (selected >= plans.length) selected = 0;
 
   if (reset) {
-    stop();
+    stopTimer();
     progress = 0;
     message = null;
   }
 
-  const labeled = new Set<string>(["sun", fromId, toId]);
-  for (const segment of route?.segments ?? []) {
-    labeled.add(segment.from);
-    labeled.add(segment.to);
-  }
-
-  map?.setScene(route?.segments ?? [], labeled);
-  place();
+  applyMap();
 }
 
-/** 航段列表 + 跃迁距离（有虫洞段时另起一项「虫洞跨越」）。 */
+function distanceSummary(kind: SegmentType, plan: RoutePlan): string {
+  if (kind === "cruise") return formatDistance(plan.cruiseDistanceLy, getUnit());
+  return formatDistance(plan.foldDistanceLy, getUnit());
+}
+
+/** 方案卡：类型、巡航/折跃距离与次数、虫洞次数、途经恒星。 */
+function renderPlans(): void {
+  if (!ui) return;
+
+  const shown = expanded ? plans : plans.slice(0, 5);
+  const cards: HTMLElement[] = [];
+
+  if (plans.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "plan-empty";
+    empty.textContent = t(ROUTE_MESSAGES.noPlans);
+    cards.push(empty);
+  }
+
+  for (const [index, plan] of shown.entries()) {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = index === selected ? "plan-card on" : "plan-card";
+    card.disabled = locked();
+    card.setAttribute("aria-pressed", String(index === selected));
+
+    const head = document.createElement("span");
+    head.className = "plan-head";
+    const name = document.createElement("span");
+    name.className = "plan-name";
+    name.textContent = t(PLAN_LABELS[plan.kind]);
+    head.append(name);
+
+    const stats = document.createElement("span");
+    stats.className = "plan-stats";
+    stats.textContent = isEnglish()
+      ? `cruise ${distanceSummary("cruise", plan)} · fold ${distanceSummary("fold", plan)} (${plan.foldCount}) · wormholes ${plan.wormholeCount}`
+      : `巡航 ${distanceSummary("cruise", plan)} · 折跃 ${distanceSummary("fold", plan)}（${plan.foldCount} 次）· 虫洞 ${plan.wormholeCount} 次`;
+
+    card.append(head, stats);
+
+    if (plan.via.length > 0) {
+      const via = document.createElement("span");
+      via.className = "plan-via";
+      const names = plan.via.map(nameOf);
+      const shownVia = names.length > 4 ? `${names.slice(0, 4).join(" · ")} …` : names.join(" · ");
+      via.textContent = `${isEnglish() ? "via" : "途经"} ${shownVia}`;
+      card.append(via);
+    }
+
+    card.addEventListener("click", () => choosePlan(index));
+    cards.push(card);
+  }
+
+  if (plans.length > 5) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "pick plan-more";
+    more.textContent = expanded
+      ? (isEnglish() ? "Show fewer" : "收起方案")
+      : (isEnglish() ? `Show all ${plans.length}` : `展开全部 ${plans.length} 条`);
+    more.addEventListener("click", () => {
+      expanded = !expanded;
+      renderPlans();
+    });
+    cards.push(more);
+  }
+
+  ui.plans.replaceChildren(...cards);
+}
+
+/** 航段列表（按选中方案）。 */
 function renderSegments(): void {
   if (!ui) return;
 
   const unit = getUnit();
+  const plan = current();
   const rows: HTMLElement[] = [];
 
-  for (const segment of route?.segments ?? []) {
+  for (const segment of plan?.segments ?? []) {
     const row = document.createElement("div");
-    row.className = segment.type === "wormhole" ? "seg warp" : "seg";
+    row.className = `seg ${segment.type}`;
 
     const leg = document.createElement("span");
-    const type = segment.type === "wormhole"
-      ? (isEnglish() ? "wormhole" : "虫洞")
-      : (isEnglish() ? "jump" : "跃迁");
-    leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${type}`;
+    leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${t(TYPE_LABELS[segment.type])}`;
 
     const distance = document.createElement("span");
-    // 虫洞不吃距离：这里显示的是两端星的真实直线距离，总距离只统计真正飞过的跃迁段
+    // 虫洞不吃距离：显示两端星的真实直线距离，总距离只统计真正飞过的巡航 + 折跃
     distance.textContent = segment.type === "wormhole"
       ? `${isEnglish() ? "spans" : "跨越"} ${formatDistance(segment.spanLy, unit)}`
       : formatDistance(segment.distanceLy, unit);
@@ -128,23 +254,29 @@ function renderSegments(): void {
     empty.textContent = t(ROUTE_MESSAGES.noSegments);
     rows.push(empty);
   } else {
-    // 跃迁距离：只累加真正飞过的段（虫洞段的 distanceLy 恒为 0）
-    const jump = document.createElement("div");
-    jump.className = "seg total";
-    const jumpLabel = document.createElement("span");
-    jumpLabel.textContent = t(ROUTE_MESSAGES.jumpDistance);
-    const jumpValue = document.createElement("span");
-    jumpValue.textContent = formatDistance(route?.totalDistanceLy ?? 0, unit);
-    jump.append(jumpLabel, jumpValue);
-    rows.push(jump);
+    const travel = document.createElement("div");
+    travel.className = "seg total";
+    const travelLabel = document.createElement("span");
+    travelLabel.textContent = t(ROUTE_MESSAGES.travelDistance);
+    const travelValue = document.createElement("span");
+    travelValue.textContent = formatDistance(plan?.totalDistanceLy ?? 0, unit);
+    travel.append(travelLabel, travelValue);
+    rows.push(travel);
 
-    // 虫洞跨越：虫洞两端星之间的直线距离之和，单独一项，不和跃迁距离相加
-    const hops = route?.segments ?? [];
-    if (hops.some((segment) => segment.type === "wormhole")) {
-      const span = hops.reduce(
-        (sum, segment) => (segment.type === "wormhole" ? sum + segment.spanLy : sum),
-        0,
-      );
+    if ((plan?.foldCount ?? 0) > 0) {
+      const fold = document.createElement("div");
+      fold.className = "seg total fold";
+      const foldLabel = document.createElement("span");
+      foldLabel.textContent = t(ROUTE_MESSAGES.foldDistance);
+      const foldValue = document.createElement("span");
+      foldValue.textContent = `${formatDistance(plan?.foldDistanceLy ?? 0, unit)} · ${plan?.foldCount ?? 0}`;
+      fold.append(foldLabel, foldValue);
+      rows.push(fold);
+    }
+
+    const wormholes = plan?.segments.filter((segment) => segment.type === "wormhole") ?? [];
+    if (wormholes.length > 0) {
+      const span = wormholes.reduce((sum, segment) => sum + segment.spanLy, 0);
       const warp = document.createElement("div");
       warp.className = "seg total warp";
       const warpLabel = document.createElement("span");
@@ -159,7 +291,7 @@ function renderSegments(): void {
   ui.segments.replaceChildren(...rows);
 }
 
-/** 状态行：临时消息优先，否则给航线结论。 */
+/** 状态行：临时消息优先，否则给方案条数与选中方案结论。 */
 function renderInfo(): void {
   if (!ui) return;
 
@@ -173,16 +305,20 @@ function renderInfo(): void {
     return;
   }
 
-  if (!route) {
-    ui.info.textContent = t(ROUTE_MESSAGES.unreachable);
+  const plan = current();
+  if (!plan || plan.segments.length === 0) {
+    ui.info.textContent = `${t(ROUTE_MESSAGES.unreachable)} · ${isEnglish() ? "try a larger single-leg range" : "试试调大单段航程半径"}`;
     return;
   }
 
-  const hops = route.segments.length;
-  const total = formatDistance(route.totalDistanceLy, getUnit());
-  ui.info.textContent = isEnglish()
-    ? `${total} in ${hops} segment${hops === 1 ? "" : "s"}`
-    : `共 ${hops} 段，${total}`;
+  const hops = plan.segments.length;
+  const total = formatDistance(plan.totalDistanceLy, getUnit());
+  const base = isEnglish()
+    ? `${plans.length} plan${plans.length === 1 ? "" : "s"} · ${total} in ${hops} segment${hops === 1 ? "" : "s"}`
+    : `${plans.length} 条方案 · 共 ${hops} 段，${total}`;
+  ui.info.textContent = plans.length < 3
+    ? `${base} · ${isEnglish() ? "raise the single-leg range for more" : "调大单段航程半径可解锁更多"}`
+    : base;
 }
 
 /** 细分目的地列表：默认「恒星本身」，其余来自 systems.json。 */
@@ -209,6 +345,17 @@ function fillSubs(): void {
   ui.sub.value = subId;
 }
 
+/** 开始/暂停/继续：三种状态共用一个按钮，文字短一点，窄面板里不折行。 */
+function setGoLabel(): void {
+  if (!ui) return;
+  const text = timer !== null
+    ? (isEnglish() ? "Pause" : "暂停")
+    : (progress > 0 && progress < 1
+      ? (isEnglish() ? "Resume" : "继续")
+      : (isEnglish() ? "Start" : "开始"));
+  ui.go.textContent = text;
+}
+
 function setPanelText(): void {
   if (!ui) return;
 
@@ -219,33 +366,61 @@ function setPanelText(): void {
   ui.panelToggle.setAttribute("aria-expanded", String(!folded));
 }
 
-/** 所有随语言变化的节点：下拉框选项、按钮标签、航段、状态行。 */
+/** 地图图例：巡航实线、折跃虚线、虫洞弧线、三维直线。 */
+function renderLegend(): void {
+  if (!ui) return;
+
+  const items: { cls: string; zh: string; en: string }[] = [
+    { cls: "cruise", zh: "巡航", en: "Cruise" },
+    { cls: "fold", zh: "折跃", en: "Fold" },
+    { cls: "worm", zh: "虫洞（虚构）", en: "Wormhole (fiction)" },
+    { cls: "direct", zh: "三维直线", en: "3D direct" },
+  ];
+
+  const nodes = items.map((item) => {
+    const span = document.createElement("span");
+    span.className = "legend-item";
+    const dash = document.createElement("i");
+    dash.className = `legend-line ${item.cls}`;
+    const text = document.createElement("span");
+    text.textContent = isEnglish() ? item.en : item.zh;
+    span.append(dash, text);
+    return span;
+  });
+
+  ui.legend.replaceChildren(...nodes);
+}
+
+/** 所有随语言变化的节点：下拉框选项、按钮标签、方案卡、航段、状态行。 */
 function renderAll(): void {
   if (!ui) return;
 
   fillSelects();
   fillSubs();
-  ui.warpLabel.textContent = t(wormholeOn ? ROUTE_MESSAGES.modeWarp : ROUTE_MESSAGES.modeJump);
+  ui.warpLabel.textContent = isEnglish() ? "Wormholes (fiction)" : "虫洞（虚构）";
   ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
-  ui.go.textContent = isEnglish() ? "Start / pause" : "开始 / 暂停";
+  setGoLabel();
   ui.call.textContent = isEnglish() ? "Call a ship" : "叫船";
+  ui.stop.textContent = isEnglish() ? "Stop" : "停止";
   setPanelText();
 
   solve(false);
+  renderPlans();
   renderSegments();
   renderInfo();
+  renderLegend();
 }
 
 function fillSelects(): void {
   if (!ui) return;
 
-  const build = (select: HTMLSelectElement, selected: string): void => {
+  const build = (select: HTMLSelectElement, selectedId: string): void => {
     select.replaceChildren(
       ...SORTED.map((star) => {
         const option = document.createElement("option");
         option.value = star.id;
         option.textContent = isEnglish() ? star.nameEn : star.nameZh;
-        option.selected = star.id === selected;
+        option.selected = star.id === selectedId;
         return option;
       }),
     );
@@ -279,6 +454,26 @@ function arrive(): void {
 /** 换起点/终点或改参数后统一重算。 */
 function restartRoute(): void {
   solve(true);
+  renderPlans();
+  renderSegments();
+  renderInfo();
+  renderLegend();
+}
+
+function choosePlan(index: number): void {
+  if (!ui) return;
+
+  if (locked()) {
+    message = ROUTE_MESSAGES.stopFirst;
+    renderInfo();
+    return;
+  }
+
+  if (index === selected) return;
+  selected = index;
+  message = null;
+  applyMap();
+  renderPlans();
   renderSegments();
   renderInfo();
 }
@@ -299,17 +494,18 @@ function chooseTo(id: string): void {
   restartRoute();
 }
 
-/** 单位切换后要重刷的数字：半径读数、航段距离、状态行与打开的星卡。 */
+/** 单位切换后要重刷的数字：半径读数、方案卡、航段、状态行与打开的星卡。 */
 export function refreshText(): void {
   if (!ui) return;
 
   ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
+  renderPlans();
   renderSegments();
   renderInfo();
   map?.refresh();
 }
 
-/** 绑定路线页。语言变化后按钮与选项文字要重刷，所以整体挂一个回调。 */
+/** 绑定路线页。语言变化后整体重刷。 */
 export function initRoute(): void {
   const mapEl = document.querySelector<SVGSVGElement>("#map");
   const from = document.querySelector<HTMLSelectElement>("#from");
@@ -321,6 +517,9 @@ export function initRoute(): void {
   const warpLabel = document.querySelector<HTMLElement>("#warp-label");
   const call = document.querySelector<HTMLButtonElement>("#call");
   const go = document.querySelector<HTMLButtonElement>("#go");
+  const stop = document.querySelector<HTMLButtonElement>("#stop");
+  const legend = document.querySelector<HTMLElement>("#map-legend");
+  const plansEl = document.querySelector<HTMLElement>("#plans");
   const segments = document.querySelector<HTMLElement>("#segments");
   const info = document.querySelector<HTMLElement>("#info");
   const panel = document.querySelector<HTMLElement>("#route-panel");
@@ -328,12 +527,16 @@ export function initRoute(): void {
 
   if (
     !mapEl || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
-    || !call || !go || !segments || !info || !panel || !panelToggle
+    || !call || !go || !stop || !legend || !plansEl || !segments || !info
+    || !panel || !panelToggle
   ) {
     return;
   }
 
-  ui = { from, to, sub, radius, radiusOut, warp, warpLabel, call, go, map: mapEl, segments, info, panel, panelToggle };
+  ui = {
+    from, to, sub, radius, radiusOut, warp, warpLabel, call, go, stop,
+    map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
+  };
 
   map = initStarMap(
     mapEl,
@@ -344,6 +547,7 @@ export function initRoute(): void {
       getTo: () => toId,
       setFrom: chooseFrom,
       setTo: chooseTo,
+      selectPlan: choosePlan,
     },
     getActiveShip(),
   );
@@ -364,24 +568,25 @@ export function initRoute(): void {
 
   warp.addEventListener("change", () => {
     wormholeOn = warp.checked;
-    if (ui) ui.warpLabel.textContent = t(wormholeOn ? ROUTE_MESSAGES.modeWarp : ROUTE_MESSAGES.modeJump);
     restartRoute();
   });
 
-  // 叫船：只给一句模拟反馈
   call.addEventListener("click", () => {
     message = ROUTE_MESSAGES.shipAssigned;
     renderInfo();
   });
 
-  // 开始 / 暂停
+  // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
     if (timer !== null) {
-      stop();
+      stopTimer();
+      setGoLabel();
+      renderPlans();
       return;
     }
 
-    if (!route || route.segments.length === 0) return;
+    const plan = current();
+    if (!plan || plan.segments.length === 0) return;
     if (progress >= 1) progress = 0;
     message = null;
     renderInfo();
@@ -391,10 +596,27 @@ export function initRoute(): void {
       place();
 
       if (progress === 1) {
-        stop();
+        stopTimer();
         arrive();
+        renderPlans();
+        setGoLabel();
       }
     }, 50);
+
+    // 先置 timer 再重画卡片，锁定换方案
+    setGoLabel();
+    renderPlans();
+  });
+
+  // 停止：清进度、解锁方案
+  stop.addEventListener("click", () => {
+    stopTimer();
+    progress = 0;
+    message = null;
+    place();
+    setGoLabel();
+    renderPlans();
+    renderInfo();
   });
 
   panelToggle.addEventListener("click", () => {
@@ -405,7 +627,6 @@ export function initRoute(): void {
   renderAll();
   onLangChange(renderAll);
 
-  // 换了移动星舰：星图上的图标立刻跟着换，位置与朝向不动
   onShipChange(() => {
     if (!map) return;
     place();

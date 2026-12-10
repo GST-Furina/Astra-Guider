@@ -44,6 +44,7 @@
       <div id="stage">
         <svg id="map" role="img" aria-label="星图"></svg>
         <button class="pick" id="fit" type="button" data-en="Fit all">回到全图</button>
+        <div id="map-legend" aria-label="航线图例"></div>
       </div>
       <section id="home" class="on">
         <div class="hero">
@@ -74,19 +75,20 @@
 
             <div class="row">
               <label class="ctl">
-                <span data-en="Jump radius">跃迁半径</span>
+                <span data-en="Single-leg range">单段航程半径</span>
                 <input id="radius" type="range" min="4" max="15" step="1" value="9" />
                 <output id="radius-out">9 ly</output>
               </label>
               <label class="ctl check">
                 <input id="warp" type="checkbox" />
-                <span id="warp-label">常规最短</span>
+                <span id="warp-label">虫洞（虚构）</span>
               </label>
             </div>
 
             <div class="row actions">
               <button class="pick" id="call" type="button">叫船</button>
               <button class="pick" id="go" type="button">开始 / 暂停</button>
+              <button class="pick" id="stop" type="button">停止</button>
             </div>
 
             <label class="ctl sub">
@@ -94,6 +96,7 @@
               <select id="sub"></select>
             </label>
 
+            <div id="plans" aria-live="polite"></div>
             <div class="box" id="segments" aria-live="polite"></div>
             <div class="box" id="info" aria-live="polite"></div>
           </div>

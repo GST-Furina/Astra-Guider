@@ -47,11 +47,13 @@ export interface StarMapHooks {
   getTo(): string;
   setFrom(id: string): void;
   setTo(id: string): void;
+  /** 点了地图上的航线：切换方案 */
+  selectPlan(index: number): void;
 }
 
 export interface StarMapHandle {
-  /** 更新航线与需要常显标签的星，随后重画 */
-  setScene(segments: SceneSegment[], labels: Iterable<string>): void;
+  /** 更新全部方案（selected 高亮）、三维直线距离与需要常显标签的星，随后重画 */
+  setPlans(plans: SceneSegment[][], selected: number, directDistanceLy: number, labels: Iterable<string>): void;
   /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null） */
   place(progress: number): TrackSample | null;
   /** 换星舰贴图或待机/启动态 */
@@ -152,7 +154,9 @@ export function initStarMap(
   let camera: Camera = { cx: 0, cy: 0, scale: 1 };
   let fitted = false;
 
-  let scene: SceneSegment[] = [];
+  let plans: SceneSegment[][] = [];
+  let selectedPlan = 0;
+  let directDistanceLy = 0;
   let sceneLabels = new Set<string>();
   let track: Track | null = null;
   let progress = 0;
@@ -243,6 +247,8 @@ export function initStarMap(
     shipGroup.style.display = next === "route" ? "" : "none";
     pinLayer.style.display = mapPage ? "" : "none";
     starLayer.style.display = mapPage ? "" : "none";
+    const legend = document.querySelector<HTMLElement>("#map-legend");
+    if (legend) legend.hidden = next !== "route";
 
     if (mapPage) syncView();
     render();
@@ -301,6 +307,53 @@ export function initStarMap(
     }
   }
 
+  /** 虫洞段画成弧线：以两端中点为基准，沿法线方向鼓出去，便于和直线航线区分。 */
+  function arcPath(p1: Vec2, p2: Vec2, index: number): string {
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const len = Math.max(Math.hypot(dx, dy), 1);
+    const bend = Math.min(70, 12 + len * 0.08) * (index % 2 === 0 ? 1 : -1);
+    const cx = (p1.x + p2.x) / 2 + (-dy / len) * bend;
+    const cy = (p1.y + p2.y) / 2 + (dx / len) * bend;
+    return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+
+  /** 一条方案的所有航段；wormhole 弧线，fold 虚线，cruise 实线。 */
+  function planGroup(plan: SceneSegment[], index: number, selected: boolean): SVGGElement {
+    const group = svgEl("g");
+    group.setAttribute("class", selected ? "plan sel" : "plan dim");
+
+    plan.forEach((segment, legIndex) => {
+      const a = worldPoints.get(segment.from);
+      const b = worldPoints.get(segment.to);
+      if (!a || !b) return;
+
+      const p1 = worldToScreen(camera, view, a);
+      const p2 = worldToScreen(camera, view, b);
+      const d = segment.type === "wormhole"
+        ? arcPath(p1, p2, index + legIndex)
+        : `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+
+      const path = svgEl("path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", `r ${segment.type}`);
+      group.append(path);
+
+      // 透明加粗的命中层：点哪一段都能选中这条方案
+      const hit = svgEl("path");
+      hit.setAttribute("d", d);
+      hit.setAttribute("class", "r-hit");
+      hit.setAttribute("data-plan", String(index));
+      hit.addEventListener("pointerdown", (event) => {
+        event.stopPropagation();
+        hooks.selectPlan(index);
+      });
+      group.append(hit);
+    });
+
+    return group;
+  }
+
   function paintRoute(): void {
     const from = hooks.getFrom();
     const to = hooks.getTo();
@@ -311,21 +364,51 @@ export function initStarMap(
 
     routeLayer.replaceChildren();
     if (page === "route") {
-      for (const segment of scene) {
-        const a = worldPoints.get(segment.from);
-        const b = worldPoints.get(segment.to);
-        if (!a || !b) continue;
-
+      // 先画三维直线，再画方案；方案盖在直线上
+      const a = worldPoints.get(from);
+      const b = worldPoints.get(to);
+      if (a && b) {
         const p1 = worldToScreen(camera, view, a);
         const p2 = worldToScreen(camera, view, b);
-        if (points.length === 0) points.push(p1);
-        points.push(p2);
+        const direct = svgEl("path");
+        direct.setAttribute("d", `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
+        direct.setAttribute("class", "r direct");
+        routeLayer.append(direct);
 
-        const path = svgEl("path");
-        path.setAttribute("d", `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
-        path.setAttribute("class", segment.type === "wormhole" ? "r warp on" : "r on");
-        routeLayer.append(path);
+        // 标签沿法线偏出去一点，别压在航线上
+        const len = Math.max(Math.hypot(p2.x - p1.x, p2.y - p1.y), 1);
+        const nx = -(p2.y - p1.y) / len;
+        const ny = (p2.x - p1.x) / len;
+        const label = svgEl("text");
+        label.setAttribute("class", "map-direct");
+        label.setAttribute("x", (((p1.x + p2.x) / 2) + nx * 14).toFixed(2));
+        label.setAttribute("y", (((p1.y + p2.y) / 2) + ny * 14 - 4).toFixed(2));
+        label.setAttribute("text-anchor", nx >= 0 ? "start" : "end");
+        label.textContent = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
+        routeLayer.append(label);
       }
+
+      // 未选中的先画，选中的最后画，保证高亮在顶层
+      const order = plans.map((_, index) => index).filter((index) => index !== selectedPlan);
+      if (plans[selectedPlan]) order.push(selectedPlan);
+
+      for (const index of order) {
+        const plan = plans[index];
+        if (!plan) continue;
+        routeLayer.append(planGroup(plan, index, index === selectedPlan));
+      }
+    }
+
+    const selected = plans[selectedPlan] ?? [];
+    for (const segment of selected) {
+      const a = worldPoints.get(segment.from);
+      const b = worldPoints.get(segment.to);
+      if (!a || !b) continue;
+
+      const p1 = worldToScreen(camera, view, a);
+      const p2 = worldToScreen(camera, view, b);
+      if (points.length === 0) points.push(p1);
+      points.push(p2);
     }
 
     track = points.length >= 2 ? buildTrack(points) : null;
@@ -824,8 +907,15 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   });
 
-  function setScene(segments: SceneSegment[], labels: Iterable<string>): void {
-    scene = segments;
+  function setPlans(
+    next: SceneSegment[][],
+    selected: number,
+    directLy: number,
+    labels: Iterable<string>,
+  ): void {
+    plans = next;
+    selectedPlan = clamp(selected, 0, Math.max(0, next.length - 1));
+    directDistanceLy = directLy;
     sceneLabels = new Set(labels);
     render();
   }
@@ -846,5 +936,5 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setScene, place, setShip, refresh };
+  return { setPlans, place, setShip, refresh };
 }

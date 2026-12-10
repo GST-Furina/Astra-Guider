@@ -29,8 +29,8 @@ export const ROUTE_MESSAGES = {
     en: "Ship assigned, picking you up at the origin (mock)",
   },
   unreachable: {
-    zh: "无法抵达：当前跃迁半径内没有可用航线",
-    en: "Unreachable: no route within the current jump radius",
+    zh: "无法抵达：当前单段航程半径内没有可用航线",
+    en: "Unreachable: no route within the current single-leg range",
   },
   sameStar: {
     zh: "起点和终点是同一颗星，无需航行",
@@ -38,8 +38,17 @@ export const ROUTE_MESSAGES = {
   },
   modeJump: { zh: "常规最短", en: "Shortest by jumps" },
   modeWarp: { zh: "虫洞", en: "Wormholes" },
-  jumpDistance: { zh: "跃迁距离", en: "Jump distance" },
+  travelDistance: { zh: "航行距离", en: "Travel distance" },
+  foldDistance: { zh: "折跃距离", en: "Fold distance" },
   warpSpan: { zh: "虫洞跨越", en: "Wormhole span" },
   cost: { zh: "总代价", en: "Total cost" },
   noSegments: { zh: "暂无航段", en: "No segments" },
+  noPlans: {
+    zh: "当前参数下没有可用方案，试试调大单段航程半径",
+    en: "No route with these settings — try a larger single-leg range",
+  },
+  stopFirst: {
+    zh: "导航进行中，先停止再换方案",
+    en: "Stop navigation before switching plans",
+  },
 } satisfies Record<string, Bilingual>;

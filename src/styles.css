@@ -13,6 +13,7 @@
   --go: #1a73e8;
   --tint: #e8f0fe;
   --warp: #9334e6;
+  --fold: #d56e0c;
 }
 
 /* 跟随系统深色；用户手动选过浅色时不再跟随 */
@@ -26,6 +27,7 @@
     --go: #8ab4f8;
     --tint: #394457;
     --warp: #c58af9;
+    --fold: #f6ae2d;
     color-scheme: dark;
   }
 }
@@ -40,6 +42,7 @@
   --go: #8ab4f8;
   --tint: #394457;
   --warp: #c58af9;
+  --fold: #f6ae2d;
   color-scheme: dark;
 }
 
@@ -1356,6 +1359,199 @@ main[data-page="route"] #stage {
   stroke: var(--warp);
 }
 
+/* 第八步B：三维直线、三种航段与方案高亮 */
+#map path.r.direct {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: none;
+  fill: none;
+  pointer-events: none;
+}
+
+#map path.r.cruise {
+  stroke: var(--go);
+  stroke-width: 2.5;
+  stroke-dasharray: none;
+  fill: none;
+}
+
+#map path.r.fold {
+  stroke: var(--fold);
+  stroke-width: 2.5;
+  stroke-dasharray: 4 5;
+  fill: none;
+}
+
+#map path.r.wormhole {
+  stroke: var(--warp);
+  stroke-width: 3;
+  stroke-dasharray: none;
+  fill: none;
+}
+
+#map .plan.dim {
+  opacity: 0.24;
+}
+
+#map .plan.dim path.r {
+  stroke-width: 1.6;
+}
+
+#map .plan.sel path.r {
+  stroke-width: 3.2;
+}
+
+#map .plan > path.r {
+  pointer-events: none;
+}
+
+/* 透明命中层：点航线即选中方案 */
+#map path.r-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+#map .map-direct {
+  fill: var(--mute);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+#map-legend {
+  position: absolute;
+  top: 62px;
+  left: 18px;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: min(360px, calc(100% - 36px));
+  pointer-events: none;
+}
+
+#map-legend[hidden] {
+  display: none;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--mute);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 20px;
+  height: 0;
+  border-top: 2px solid var(--go);
+}
+
+.legend-line.fold {
+  border-top-style: dashed;
+  border-color: var(--fold);
+}
+
+.legend-line.worm {
+  border-top-width: 3px;
+  border-color: var(--warp);
+  border-radius: 50%;
+}
+
+.legend-line.direct {
+  border-top-style: dotted;
+  border-color: var(--mute);
+}
+
+#plans {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.plan-card:hover {
+  background: var(--tint);
+}
+
+.plan-card.on {
+  border-color: var(--go);
+  background: var(--tint);
+}
+
+.plan-card:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.plan-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.plan-stats,
+.plan-via {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--mute);
+}
+
+.plan-more {
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.plan-empty {
+  padding: 2px 0;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#segments .seg.fold span:last-child {
+  color: var(--fold);
+}
+
+#segments .seg.wormhole span:last-child {
+  color: var(--warp);
+}
+
 #map .pin-halo {
   fill: none;
   stroke: var(--warp);
@@ -1446,7 +1642,8 @@ main[data-page="route"] > #route.on {
   gap: 10px;
   min-height: 0;
   padding-right: 2px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 #route-panel.folded .panel-body {
@@ -1507,6 +1704,14 @@ main[data-page="route"] > #route.on {
 
 #route-panel .panel-body > .row .pick {
   flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#route-panel #go {
+  flex-grow: 1.4;
 }
 
 #route-panel .sub {
@@ -1654,6 +1859,17 @@ main[data-page="route"] > #route.on {
   #fit {
     top: 10px;
     left: 10px;
+  }
+
+  #map-legend {
+    top: 54px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+  }
+
+  .legend-item {
+    padding: 2px 6px;
+    font-size: 10px;
   }
 
   #route-panel {
