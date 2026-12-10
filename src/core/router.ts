@@ -1,70 +1,122 @@
-/* 寻路：跃迁边受半径限制，虫洞边不受半径限制，按 cost 求最优（Dijkstra）。
+/* 寻路：巡航边受单段半径限制，折跃是星舰自带的短距瞬移（≤5 光年，且不能连续两段），
+   虫洞边固定两端、不受半径限制。按代价求最优（Dijkstra）。
    纯函数，不碰 DOM；不修改传入的星表。 */
 
 import { distanceLy, type Star } from "./coords.ts";
 
-export type SegmentType = "jump" | "wormhole";
+/** 折跃单段上限（光年）。超过这个距离只能巡航或走虫洞。 */
+export const FOLD_MAX_LY = 5;
+
+export type SegmentType = "cruise" | "fold" | "wormhole";
+
+/** 全部代价权重集中在这里，调参只改这一处。
+    - cruisePerLy：巡航按光年计价，是基准 1。
+    - foldPerLy / foldBase：折跃是瞬移，但每段要重新充能，单价略高于巡航；
+      这样默认方案会优先把巡航半径用满，只有巡航够不着时才折跃。
+    - wormhole：虫洞代价的倍率；虫洞数据自身还带 cost（设定上的通行代价）。
+    - perSegment：每段固定代价，用来让「航段最少」这类权重把换乘次数算进去。 */
+export const TRAVEL_COST = {
+  cruisePerLy: 1,
+  foldPerLy: 1.2,
+  foldBase: 0.4,
+  wormhole: 1,
+  perSegment: 0,
+} as const;
+
+export interface RouteWeights {
+  cruisePerLy: number;
+  foldPerLy: number;
+  foldBase: number;
+  wormhole: number;
+  perSegment: number;
+}
 
 /** 虚构虫洞：双向，两端星 id 与通行代价。 */
 export interface Wormhole {
   from: string;
   to: string;
   cost: number;
+  /** 虫洞在本作里都是虚构设施；界面统一标注 */
+  fictional?: boolean;
 }
 
-/** 一段航程。jump 的 cost 就是距离，虫洞的旅行距离记 0、cost 取虫洞代价。
-    spanLy 永远是两端星的直线距离：虫洞用它说明「一下子跨过了多远」，
-    但它不计入 totalDistanceLy —— 总距离只算真正飞过的那几段。 */
+/** 一段航程。
+    - cruise / fold 的 distanceLy 是两端星直线距离；
+    - 虫洞的 distanceLy 记 0、spanLy 是被跳过的那段空间；
+    - 总距离只算真正飞过的巡航 + 折跃。 */
 export interface Segment {
   from: string;
   to: string;
   type: SegmentType;
-  /** 实际旅行距离：跃迁等于直线距离，虫洞为 0 */
   distanceLy: number;
-  /** 两端星的直线距离：跃迁与 distanceLy 相同，虫洞则是被跳过的那段空间 */
   spanLy: number;
   cost: number;
 }
 
 export interface RouteResult {
   segments: Segment[];
+  /** 巡航 + 折跃的旅行距离；虫洞不计 */
   totalDistanceLy: number;
+  cruiseDistanceLy: number;
+  foldDistanceLy: number;
+  foldCount: number;
+  wormholeCount: number;
   totalCost: number;
 }
 
 export interface RouteOptions {
-  /** 跃迁半径（光年），边长超过它的跃迁不可用 */
+  /** 单段航程半径（光年），巡航边长超过它的不可用 */
   radiusLy: number;
   /** 传 null / 省略表示不启用虫洞 */
   wormholes?: Wormhole[] | null;
 }
 
-interface Edge {
+export interface Edge {
   to: string;
   type: SegmentType;
   distanceLy: number;
   spanLy: number;
-  cost: number;
+  /** 虫洞数据里的通行代价；巡航 / 折跃为 0 */
+  wormholeCost: number;
 }
 
-/** 建邻接表：全对全的跃迁边 + 可选虫洞边。 */
+/** 边在惩罚表里的键：同一条边不管方向都算一条。 */
+export function edgeKey(edge: Pick<Edge, "to" | "type">, from: string): string {
+  const [a, b] = from < edge.to ? [from, edge.to] : [edge.to, from];
+  return `${a}>${b}|${edge.type}`;
+}
+
+function edgeCost(edge: Edge, weights: RouteWeights): number {
+  if (edge.type === "wormhole") return edge.wormholeCost * weights.wormhole + weights.perSegment;
+  if (edge.type === "fold") {
+    return edge.distanceLy * weights.foldPerLy + weights.foldBase + weights.perSegment;
+  }
+  return edge.distanceLy * weights.cruisePerLy + weights.perSegment;
+}
+
+/** 建邻接表：全对全的巡航边 + 5 光年内的折跃边 + 可选虫洞边。 */
 function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
   const graph = new Map<string, Edge[]>();
   const byId = new Map(stars.map((star) => [star.id, star]));
   for (const star of stars) graph.set(star.id, []);
 
   const radius = options.radiusLy;
-  if (radius > 0) {
-    for (let i = 0; i < stars.length; i++) {
-      for (let j = i + 1; j < stars.length; j++) {
-        const a = stars[i];
-        const b = stars[j];
-        const d = distanceLy(a, b);
-        if (d > radius) continue;
+  for (let i = 0; i < stars.length; i++) {
+    for (let j = i + 1; j < stars.length; j++) {
+      const a = stars[i];
+      const b = stars[j];
+      const d = distanceLy(a, b);
 
-        const edge = { distanceLy: d, spanLy: d, cost: d };
-        graph.get(a.id)?.push({ to: b.id, type: "jump", ...edge });
-        graph.get(b.id)?.push({ to: a.id, type: "jump", ...edge });
+      // 巡航：受半径限制
+      if (radius > 0 && d <= radius) {
+        graph.get(a.id)?.push({ to: b.id, type: "cruise", distanceLy: d, spanLy: d, wormholeCost: 0 });
+        graph.get(b.id)?.push({ to: a.id, type: "cruise", distanceLy: d, spanLy: d, wormholeCost: 0 });
+      }
+
+      // 折跃：星舰自带短距瞬移，不看半径，只看 5 光年上限
+      if (d <= FOLD_MAX_LY) {
+        graph.get(a.id)?.push({ to: b.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
+        graph.get(b.id)?.push({ to: a.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
       }
     }
   }
@@ -76,9 +128,9 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
     if (!a || !b || a.id === b.id) continue;
 
     const spanLy = distanceLy(a, b);
-    const cost = hole.cost > 0 ? hole.cost : 0;
-    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, cost });
-    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, cost });
+    const wormholeCost = Math.max(0, hole.cost);
+    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
+    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
   }
 
   return graph;
@@ -86,75 +138,133 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
 
 /**
  * 求起点到终点的最优航段。
+ * - 折跃不能连续两段：搜索状态是「星 id + 上一段是否折跃」
  * - 起终点相同：返回空航段、总距离 0
  * - 星表里没有这两个 id：返回 null
  * - 当前约束下无路可达：返回 null
+ *
+ * weights / penalties 供 planner 跑不同策略；不传就是默认巡航优先的推荐代价。
  */
 export function findRoute(
   stars: Star[],
   fromId: string,
   toId: string,
   options: RouteOptions,
+  weights: RouteWeights = TRAVEL_COST,
+  penalties?: ReadonlyMap<string, number>,
 ): RouteResult | null {
   const known = new Set(stars.map((star) => star.id));
   if (!known.has(fromId) || !known.has(toId)) return null;
 
   if (fromId === toId) {
-    return { segments: [], totalDistanceLy: 0, totalCost: 0 };
+    return {
+      segments: [],
+      totalDistanceLy: 0,
+      cruiseDistanceLy: 0,
+      foldDistanceLy: 0,
+      foldCount: 0,
+      wormholeCount: 0,
+      totalCost: 0,
+    };
   }
 
   const graph = buildGraph(stars, options);
-  const best = new Map<string, number>([[fromId, 0]]);
+  const startKey = stateKey(fromId, false);
+  const best = new Map<string, number>([[startKey, 0]]);
   const cameFrom = new Map<string, { from: string; edge: Edge }>();
   const done = new Set<string>();
 
   for (;;) {
-    // 未定型的点里取代价最小的；同代价按星表顺序，结果可复现
+    // 未定型的点里取代价最小的；同代价按星表顺序、非折跃态优先，结果可复现
     let current: string | null = null;
     let currentCost = Infinity;
     for (const star of stars) {
-      if (done.has(star.id)) continue;
-      const cost = best.get(star.id);
-      if (cost === undefined || cost >= currentCost) continue;
-      current = star.id;
-      currentCost = cost;
+      for (const lastFold of [false, true]) {
+        const key = stateKey(star.id, lastFold);
+        if (done.has(key)) continue;
+        const cost = best.get(key);
+        if (cost === undefined || cost >= currentCost) continue;
+        current = key;
+        currentCost = cost;
+      }
     }
 
     if (current === null) return null;
-    if (current === toId) break;
+    const [currentId, currentFold] = parseKey(current);
+    if (currentId === toId) {
+      return materialize(current, cameFrom, graph);
+    }
     done.add(current);
 
-    for (const edge of graph.get(current) ?? []) {
-      if (done.has(edge.to)) continue;
-      const candidate = currentCost + edge.cost;
-      const previous = best.get(edge.to);
+    for (const edge of graph.get(currentId) ?? []) {
+      // 连续两段折跃不允许；折跃后必须插一段巡航或虫洞来冷却
+      if (edge.type === "fold" && currentFold) continue;
+
+      const key = edgeKey(edge, currentId);
+      const extra = penalties?.get(key) ?? 0;
+      const candidate = currentCost + edgeCost(edge, weights) + extra;
+      const nextKey = stateKey(edge.to, edge.type === "fold");
+      const previous = best.get(nextKey);
       if (previous === undefined || candidate < previous) {
-        best.set(edge.to, candidate);
-        cameFrom.set(edge.to, { from: current, edge });
+        best.set(nextKey, candidate);
+        cameFrom.set(nextKey, { from: current, edge });
       }
     }
   }
 
-  const segments: Segment[] = [];
-  let cursor = toId;
-  while (cursor !== fromId) {
-    const step = cameFrom.get(cursor);
-    if (!step) return null;
+  function materialize(
+    endKey: string,
+    steps: Map<string, { from: string; edge: Edge }>,
+    _graph: Map<string, Edge[]>,
+  ): RouteResult {
+    const segments: Segment[] = [];
+    let cursor = endKey;
+    const guard = new Set<string>();
 
-    segments.unshift({
-      from: step.from,
-      to: cursor,
-      type: step.edge.type,
-      distanceLy: step.edge.distanceLy,
-      spanLy: step.edge.spanLy,
-      cost: step.edge.cost,
-    });
-    cursor = step.from;
+    while (cursor !== startKey) {
+      if (guard.has(cursor)) break;
+      guard.add(cursor);
+
+      const step = steps.get(cursor);
+      if (!step) break;
+
+      segments.unshift({
+        from: step.from.split("|")[0],
+        to: cursor.split("|")[0],
+        type: step.edge.type,
+        distanceLy: step.edge.distanceLy,
+        spanLy: step.edge.spanLy,
+        cost: edgeCost(step.edge, weights),
+      });
+      cursor = step.from;
+    }
+
+    const cruiseDistanceLy = segments.reduce(
+      (sum, segment) => (segment.type === "cruise" ? sum + segment.distanceLy : sum),
+      0,
+    );
+    const foldDistanceLy = segments.reduce(
+      (sum, segment) => (segment.type === "fold" ? sum + segment.distanceLy : sum),
+      0,
+    );
+
+    return {
+      segments,
+      totalDistanceLy: cruiseDistanceLy + foldDistanceLy,
+      cruiseDistanceLy,
+      foldDistanceLy,
+      foldCount: segments.filter((segment) => segment.type === "fold").length,
+      wormholeCount: segments.filter((segment) => segment.type === "wormhole").length,
+      totalCost: segments.reduce((sum, segment) => sum + segment.cost, 0),
+    };
   }
+}
 
-  return {
-    segments,
-    totalDistanceLy: segments.reduce((sum, segment) => sum + segment.distanceLy, 0),
-    totalCost: segments.reduce((sum, segment) => sum + segment.cost, 0),
-  };
+function stateKey(id: string, lastFold: boolean): string {
+  return `${id}|${lastFold ? 1 : 0}`;
+}
+
+function parseKey(key: string): [string, boolean] {
+  const split = key.lastIndexOf("|");
+  return [key.slice(0, split), key.slice(split + 1) === "1"];
 }

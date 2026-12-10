@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Star } from "../src/core/coords.ts";
-import { findRoute } from "../src/core/router.ts";
+import { FOLD_MAX_LY, findRoute } from "../src/core/router.ts";
 import { STARS } from "../src/data/catalog.ts";
 
 /** 造一颗在赤道 +x 方向上、距离太阳 d 光年的星。 */
@@ -36,7 +36,7 @@ test("多跳：半径 6 时 s0 到 s3 要经过 s1、s2", () => {
     route.segments.map((s) => `${s.from}>${s.to}`),
     ["s0>s1", "s1>s2", "s2>s3"],
   );
-  assert.equal(route.segments.every((s) => s.type === "jump"), true);
+  assert.equal(route.segments.every((s) => s.type === "cruise"), true);
   assert.ok(Math.abs(route.totalDistanceLy - 12) < 1e-9);
 });
 
@@ -113,10 +113,12 @@ test("半径边界：距离恰好等于半径可达，略小于半径仍可达�
   assert.ok(exact);
   assert.equal(exact.segments.length, 1);
   near(exact.segments[0].distanceLy, 2.5);
-  assert.equal(exact.segments[0].type, "jump");
+  assert.equal(exact.segments[0].type, "cruise");
 
-  // 半径比 2.5 差一点点，这条边就不存在了
-  assert.equal(findRoute(FAKE, "s2", "s3", { radiusLy: 2.499 }), null);
+  // 半径比 2.5 差一点点，巡航边不存在了；但折跃上限是 5 光年，仍可折跃过去
+  const folded = findRoute(FAKE, "s2", "s3", { radiusLy: 2.499 });
+  assert.ok(folded);
+  assert.equal(folded.segments[0].type, "fold");
 
   // 12 光年的直达边同样在「恰好」时可用
   const direct = findRoute(FAKE, "s0", "s3", { radiusLy: 12 });
@@ -185,7 +187,7 @@ test("跃迁 + 虫洞混合：总距离只算跃迁，总代价含虫洞", () =>
   assert.ok(route);
   assert.deepEqual(
     route.segments.map((segment) => segment.type),
-    ["jump", "wormhole"],
+    ["cruise", "wormhole"],
   );
 
   const [jump, warp] = route.segments;
@@ -197,4 +199,46 @@ test("跃迁 + 虫洞混合：总距离只算跃迁，总代价含虫洞", () =>
   // 总距离 = 5（只算跃迁）；总代价 = 5 + 0.1
   near(route.totalDistanceLy, 5);
   near(route.totalCost, 5.1, 1e-9);
+});
+
+test("折跃上限：5 光年可达，5.1 光年不可达", () => {
+  const edge = [at("a", 0), at("b", FOLD_MAX_LY)];
+  const tooFar = [at("a", 0), at("b", FOLD_MAX_LY + 0.1)];
+
+  const ok = findRoute(edge, "a", "b", { radiusLy: 1 });
+  assert.ok(ok);
+  assert.equal(ok.segments[0].type, "fold");
+
+  assert.equal(findRoute(tooFar, "a", "b", { radiusLy: 1 }), null);
+});
+
+test("折跃不能连续两段：0→4→8 需要两次折跃，半径 1 时无路", () => {
+  const chain = [at("a", 0), at("b", 4), at("c", 8)];
+
+  assert.equal(findRoute(chain, "a", "c", { radiusLy: 1 }), null);
+
+  // 加一段可巡航的中间点后，折跃—巡航—折跃是允许的
+  const withPort = [at("a", 0), at("b", 4), at("m", 5), at("c", 8)];
+  const route = findRoute(withPort, "a", "c", { radiusLy: 1 });
+  assert.ok(route);
+  assert.deepEqual(route.segments.map((segment) => segment.type), ["fold", "cruise", "fold"]);
+});
+
+test("默认权重：巡航够得着时不折跃", () => {
+  const route = findRoute(FAKE, "s2", "s3", { radiusLy: 3 });
+  assert.ok(route);
+  assert.equal(route.segments.length, 1);
+  assert.equal(route.segments[0].type, "cruise");
+});
+
+test("结果字段：巡航/折跃距离、次数分开统计", () => {
+  // 0→4（折跃）、4→6（巡航 2）、6→10（折跃），半径 2，5 光年上限内
+  const stars = [at("a", 0), at("b", 4), at("c", 6), at("d", 10)];
+  const route = findRoute(stars, "a", "d", { radiusLy: 2 });
+  assert.ok(route);
+  assert.equal(route.foldCount, 2);
+  assert.equal(route.wormholeCount, 0);
+  near(route.foldDistanceLy, 8);
+  near(route.cruiseDistanceLy, 2);
+  near(route.totalDistanceLy, 10);
 });

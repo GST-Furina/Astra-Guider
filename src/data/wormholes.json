@@ -1,5 +1,44 @@
 [
-  { "from": "sun", "to": "altair", "cost": 0.1 },
-  { "from": "sirius", "to": "ross248", "cost": 0.1 },
-  { "from": "taucet", "to": "epsind", "cost": 0.1 }
+  {
+    "from": "sun",
+    "to": "altair",
+    "cost": 0.1,
+    "fictional": true
+  },
+  {
+    "from": "sirius",
+    "to": "ross248",
+    "cost": 0.1,
+    "fictional": true
+  },
+  {
+    "from": "taucet",
+    "to": "epsind",
+    "cost": 0.1,
+    "fictional": true
+  },
+  {
+    "from": "proxima",
+    "to": "barnard",
+    "cost": 0.12,
+    "fictional": true
+  },
+  {
+    "from": "sirius",
+    "to": "procyon",
+    "cost": 0.15,
+    "fictional": true
+  },
+  {
+    "from": "taucet",
+    "to": "altair",
+    "cost": 0.18,
+    "fictional": true
+  },
+  {
+    "from": "luytens",
+    "to": "teegarden",
+    "cost": 0.1,
+    "fictional": true
+  }
 ]
