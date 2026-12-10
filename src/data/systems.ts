@@ -21,7 +21,54 @@ export interface SystemTarget {
   source: string;
 }
 
-export const SYSTEMS: SystemTarget[] = systemsJson as SystemTarget[];
+const KINDS: readonly SystemKind[] = ["planet", "moon", "station", "supply", "mothership"];
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/** 数据是手写的，加载时先过一遍：缺字段或 kind 不认识就丢弃，别等路线页渲染时炸。 */
+export function sanitizeSystems(input: unknown): SystemTarget[] {
+  if (!Array.isArray(input)) return [];
+
+  const seen = new Set<string>();
+  const valid: SystemTarget[] = [];
+
+  for (const entry of input) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const row = entry as Record<string, unknown>;
+
+    if (
+      !isText(row.id)
+      || !isText(row.starId)
+      || !isText(row.nameZh)
+      || !isText(row.nameEn)
+      || !isText(row.source)
+      || typeof row.fictional !== "boolean"
+      || !KINDS.includes(row.kind as SystemKind)
+    ) {
+      continue;
+    }
+
+    // id 重复会让 targetsFor / findTarget 的结果取决于写入顺序，直接保留第一条
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+
+    valid.push({
+      id: row.id,
+      starId: row.starId,
+      kind: row.kind as SystemKind,
+      nameZh: row.nameZh,
+      nameEn: row.nameEn,
+      fictional: row.fictional,
+      source: row.source,
+    });
+  }
+
+  return valid;
+}
+
+export const SYSTEMS: SystemTarget[] = sanitizeSystems(systemsJson);
 
 export const KIND_LABELS: Record<SystemKind, { zh: string; en: string }> = {
   planet: { zh: "行星", en: "Planet" },

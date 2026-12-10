@@ -716,7 +716,12 @@ export function initStarMap(
   svg.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
 
-    svg.setPointerCapture(event.pointerId);
+    // 某些 WebView / 合成事件下 capture 会抛 NotFoundError；捕获失败不影响拖动本身
+    try {
+      svg.setPointerCapture(event.pointerId);
+    } catch {
+      // 没有捕获时 pointermove 仍会冒泡到 SVG，只是拖出元素后会断，属于可接受的降级
+    }
     const point = localPoint(event);
     pending = { id: event.pointerId, x: point.x, y: point.y, dragged: false };
     suppressPointer = false;

@@ -8,6 +8,7 @@ import {
   KIND_LABELS,
   SYSTEMS,
   findTarget,
+  sanitizeSystems,
   targetsFor,
   targetLabel,
   type SystemKind,
@@ -93,4 +94,32 @@ test("systems：查询与显示名", () => {
   assert.match(targetLabel(station, true), /fictional/);
 
   assert.deepEqual(Object.keys(KIND_LABELS).sort(), [...KINDS].sort());
+});
+
+test("systems 校验：非法 kind、缺字段、重复 id 与坏根节点都被丢弃", () => {
+  const clean = {
+    id: "ok",
+    starId: "sun",
+    kind: "planet",
+    nameZh: "好条目",
+    nameEn: "Good",
+    fictional: false,
+    source: "https://example.com",
+  };
+
+  const rows = sanitizeSystems([
+    clean,
+    { ...clean, id: "bad-kind", kind: "asteroid" },
+    { ...clean, id: "no-name", nameZh: "" },
+    { ...clean, id: "no-source", source: undefined },
+    { ...clean, id: "bad-fiction", fictional: "yes" },
+    { ...clean, id: "ok" },
+    null,
+    "nope",
+  ]);
+
+  assert.deepEqual(rows.map((row) => row.id), ["ok"]);
+  assert.deepEqual(sanitizeSystems(null), []);
+  assert.deepEqual(sanitizeSystems({}), []);
+  assert.deepEqual(sanitizeSystems("nope"), []);
 });
