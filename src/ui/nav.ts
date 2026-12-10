@@ -54,7 +54,7 @@ export function initNav(hooks: NavHooks): void {
 
   // 右栏那排占位按钮：点一下高亮。#more 是「展开/收起」本身，不参与高亮，
   // 否则收起后 ⋮ 还亮着，看着像还有一页没关。
-  document.querySelectorAll<HTMLButtonElement>("aside .b:not(#more):not(#wallet-open)").forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>("#rail .b:not(#more):not(#wallet-open)").forEach((button) => {
     button.addEventListener("click", () => button.classList.toggle("on"));
   });
 
@@ -68,11 +68,11 @@ export function initNav(hooks: NavHooks): void {
 
   // 右栏本身默认收起，点最上面那个展开；⋮ 只表示展开状态
   const more = document.querySelector<HTMLButtonElement>("#more");
+  const rail = document.querySelector<HTMLElement>("#rail");
   more?.addEventListener("click", () => {
-    const aside = document.querySelector("aside");
-    if (!aside) return;
-    aside.classList.toggle("shut");
-    const open = !aside.classList.contains("shut");
+    if (!rail) return;
+    rail.classList.toggle("shut");
+    const open = !rail.classList.contains("shut");
     more.classList.remove("on");
     more.setAttribute("aria-expanded", open ? "true" : "false");
   });
