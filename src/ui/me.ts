@@ -8,7 +8,7 @@ import { clearPasscode } from "../core/passcode.ts";
 import { onLangChange, t } from "./lang.ts";
 import { openIdentity } from "./identity.ts";
 import { refreshQualifications } from "./qualification.ts";
-import { refreshSubscribe } from "./subscribe.ts";
+import { clearSubscribeLog, refreshSubscribe } from "./subscribe.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -66,6 +66,7 @@ function renderAccount(): void {
     clearPasscode();
     resetCredentials();
     resetDemo();
+    clearSubscribeLog();
     refreshAll();
   });
   children.push(reset);

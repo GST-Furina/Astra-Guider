@@ -32,6 +32,8 @@ export interface PayOrder {
   amount: number | null;
   currency: CurrencyCode;
   planId?: string;
+  /** 由支付页生成，回传给调用方写订阅记录 */
+  orderNo?: string;
 }
 
 export interface PayOptions {
@@ -110,6 +112,7 @@ export function startPayment(next: PayOrder, nextOptions: PayOptions): void {
   result = null;
   changing = false;
   orderNo = `DEMO-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+  order.orderNo = orderNo;
   showPage("pay");
   render();
 }
