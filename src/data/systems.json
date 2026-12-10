@@ -1,0 +1,299 @@
+[
+  {
+    "id": "mercury",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "水星",
+    "nameEn": "Mercury",
+    "fictional": false,
+    "source": "https://science.nasa.gov/mercury/"
+  },
+  {
+    "id": "venus",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "金星",
+    "nameEn": "Venus",
+    "fictional": false,
+    "source": "https://science.nasa.gov/venus/"
+  },
+  {
+    "id": "earth",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "地球",
+    "nameEn": "Earth",
+    "fictional": false,
+    "source": "https://science.nasa.gov/earth/"
+  },
+  {
+    "id": "mars",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "火星",
+    "nameEn": "Mars",
+    "fictional": false,
+    "source": "https://science.nasa.gov/mars/"
+  },
+  {
+    "id": "jupiter",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "木星",
+    "nameEn": "Jupiter",
+    "fictional": false,
+    "source": "https://science.nasa.gov/jupiter/"
+  },
+  {
+    "id": "saturn",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "土星",
+    "nameEn": "Saturn",
+    "fictional": false,
+    "source": "https://science.nasa.gov/saturn/"
+  },
+  {
+    "id": "uranus",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "天王星",
+    "nameEn": "Uranus",
+    "fictional": false,
+    "source": "https://science.nasa.gov/uranus/"
+  },
+  {
+    "id": "neptune",
+    "starId": "sun",
+    "kind": "planet",
+    "nameZh": "海王星",
+    "nameEn": "Neptune",
+    "fictional": false,
+    "source": "https://science.nasa.gov/neptune/"
+  },
+  {
+    "id": "moon",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "月球",
+    "nameEn": "Moon",
+    "fictional": false,
+    "source": "https://science.nasa.gov/moon/"
+  },
+  {
+    "id": "io",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "木卫一",
+    "nameEn": "Io",
+    "fictional": false,
+    "source": "https://science.nasa.gov/jupiter/moons/io/"
+  },
+  {
+    "id": "europa",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "木卫二",
+    "nameEn": "Europa",
+    "fictional": false,
+    "source": "https://science.nasa.gov/jupiter/moons/europa/"
+  },
+  {
+    "id": "ganymede",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "木卫三",
+    "nameEn": "Ganymede",
+    "fictional": false,
+    "source": "https://science.nasa.gov/jupiter/moons/ganymede/"
+  },
+  {
+    "id": "callisto",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "木卫四",
+    "nameEn": "Callisto",
+    "fictional": false,
+    "source": "https://science.nasa.gov/jupiter/moons/callisto/"
+  },
+  {
+    "id": "titan",
+    "starId": "sun",
+    "kind": "moon",
+    "nameZh": "土卫六",
+    "nameEn": "Titan",
+    "fictional": false,
+    "source": "https://science.nasa.gov/saturn/moons/titan/"
+  },
+  {
+    "id": "station-tianshu",
+    "starId": "sun",
+    "kind": "station",
+    "nameZh": "天枢中转站",
+    "nameEn": "Tianshu Transit Station",
+    "fictional": true,
+    "source": "虚构设定（本作）"
+  },
+  {
+    "id": "supply-yuanxing",
+    "starId": "sun",
+    "kind": "supply",
+    "nameZh": "远星补给站",
+    "nameEn": "Farside Supply Depot",
+    "fictional": true,
+    "source": "虚构设定（本作）"
+  },
+  {
+    "id": "mothership-ark",
+    "starId": "sun",
+    "kind": "mothership",
+    "nameZh": "方舟号民用母舰",
+    "nameEn": "Ark Civilian Mothership",
+    "fictional": true,
+    "source": "虚构设定（本作）"
+  },
+  {
+    "id": "proxima-b",
+    "starId": "proxima",
+    "kind": "planet",
+    "nameZh": "比邻星 b",
+    "nameEn": "Proxima Centauri b",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Proxima_Centauri_b"
+  },
+  {
+    "id": "proxima-d",
+    "starId": "proxima",
+    "kind": "planet",
+    "nameZh": "比邻星 d",
+    "nameEn": "Proxima Centauri d",
+    "fictional": false,
+    "source": "https://science.nasa.gov/exoplanet-catalog/proxima-centauri-d/"
+  },
+  {
+    "id": "barnard-b",
+    "starId": "barnard",
+    "kind": "planet",
+    "nameZh": "巴纳德星 b",
+    "nameEn": "Barnard's Star b",
+    "fictional": false,
+    "source": "https://science.nasa.gov/exoplanet-catalog/barnard-b/"
+  },
+  {
+    "id": "epseri-b",
+    "starId": "epseri",
+    "kind": "planet",
+    "nameZh": "天苑四 b",
+    "nameEn": "Epsilon Eridani b",
+    "fictional": false,
+    "source": "https://exoplanet.eu/catalog/eps_eridani_b--73/"
+  },
+  {
+    "id": "lalande-b",
+    "starId": "lalande",
+    "kind": "planet",
+    "nameZh": "拉朗德 21185 b",
+    "nameEn": "Lalande 21185 b",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Lalande_21185"
+  },
+  {
+    "id": "lalande-c",
+    "starId": "lalande",
+    "kind": "planet",
+    "nameZh": "拉朗德 21185 c",
+    "nameEn": "Lalande 21185 c",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Lalande_21185"
+  },
+  {
+    "id": "ross128-b",
+    "starId": "ross128",
+    "kind": "planet",
+    "nameZh": "罗斯 128 b",
+    "nameEn": "Ross 128 b",
+    "fictional": false,
+    "source": "https://science.nasa.gov/exoplanet-catalog/ross-128-b/"
+  },
+  {
+    "id": "gj1061-b",
+    "starId": "gj1061",
+    "kind": "planet",
+    "nameZh": "格利泽 1061 b",
+    "nameEn": "Gliese 1061 b",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+  },
+  {
+    "id": "gj1061-c",
+    "starId": "gj1061",
+    "kind": "planet",
+    "nameZh": "格利泽 1061 c",
+    "nameEn": "Gliese 1061 c",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+  },
+  {
+    "id": "gj1061-d",
+    "starId": "gj1061",
+    "kind": "planet",
+    "nameZh": "格利泽 1061 d",
+    "nameEn": "Gliese 1061 d",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+  },
+  {
+    "id": "teegarden-b",
+    "starId": "teegarden",
+    "kind": "planet",
+    "nameZh": "蒂加登星 b",
+    "nameEn": "Teegarden's Star b",
+    "fictional": false,
+    "source": "https://en.wikipedia.org/wiki/Teegarden%27s_Star"
+  },
+  {
+    "id": "teegarden-c",
+    "starId": "teegarden",
+    "kind": "planet",
+    "nameZh": "蒂加登星 c",
+    "nameEn": "Teegarden's Star c",
+    "fictional": false,
+    "source": "https://science.nasa.gov/exoplanet-catalog/teegardens-star-c/"
+  },
+  {
+    "id": "yzcet-b",
+    "starId": "yzcet",
+    "kind": "planet",
+    "nameZh": "鲸鱼座 YZ b",
+    "nameEn": "YZ Ceti b",
+    "fictional": false,
+    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+  },
+  {
+    "id": "yzcet-c",
+    "starId": "yzcet",
+    "kind": "planet",
+    "nameZh": "鲸鱼座 YZ c",
+    "nameEn": "YZ Ceti c",
+    "fictional": false,
+    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+  },
+  {
+    "id": "yzcet-d",
+    "starId": "yzcet",
+    "kind": "planet",
+    "nameZh": "鲸鱼座 YZ d",
+    "nameEn": "YZ Ceti d",
+    "fictional": false,
+    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+  },
+  {
+    "id": "luytens-b",
+    "starId": "luytens",
+    "kind": "planet",
+    "nameZh": "吕坦星 b",
+    "nameEn": "Luyten's Star b",
+    "fictional": false,
+    "source": "https://science.nasa.gov/exoplanet-catalog/gj-273-b/"
+  }
+]
