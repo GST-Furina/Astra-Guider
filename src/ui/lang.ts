@@ -3,11 +3,14 @@
    之后在两者之间来回替换 textContent。业务侧要跟随语言刷新的文案（如路线页状态行）
    通过 onLangChange 注册回调，避免模块之间互相引用。 */
 
+import { readStoredChoice, writeStored } from "../core/store.ts";
 import type { Bilingual } from "../data/sample";
 
 export type Lang = "zh" | "en";
 
-let current: Lang = "zh";
+const LANG_KEY = "lang";
+
+let current: Lang = readStoredChoice(LANG_KEY, ["zh", "en"] as const, "zh");
 
 const listeners: Array<() => void> = [];
 
@@ -35,21 +38,30 @@ function applyToDom(): void {
   });
 }
 
-/** 绑定语言按钮。 */
+/** 应用语言并持久化；初始化与点击共用。 */
+function applyLang(next: Lang): void {
+  current = next;
+  applyToDom();
+
+  // 屏幕阅读器与浏览器依赖 html[lang]，跟界面语言保持一致
+  document.documentElement.lang = current === "en" ? "en" : "zh-CN";
+
+  const label = document.querySelector<HTMLElement>("#lang span");
+  if (label) label.textContent = current === "en" ? "中文" : "EN";
+
+  writeStored(LANG_KEY, current);
+  listeners.forEach((listener) => listener());
+}
+
+/** 绑定语言按钮，并恢复上次选择的语言。 */
 export function initLang(): void {
   const button = document.querySelector<HTMLButtonElement>("#lang");
   if (!button) return;
 
   button.addEventListener("click", () => {
-    current = current === "en" ? "zh" : "en";
-    applyToDom();
-
-    // 屏幕阅读器与浏览器依赖 html[lang]，跟界面语言保持一致
-    document.documentElement.lang = current === "en" ? "en" : "zh-CN";
-
-    const label = button.querySelector("span");
-    if (label) label.textContent = current === "en" ? "中文" : "EN";
-
-    listeners.forEach((listener) => listener());
+    applyLang(current === "en" ? "zh" : "en");
   });
+
+  // 首次进入也走同一条路径，保证 html[lang]、按钮文案与页面一致。
+  applyLang(current);
 }

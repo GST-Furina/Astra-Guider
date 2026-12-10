@@ -22,7 +22,8 @@ export type PlanKind =
   | "fewest"
   | "fold"
   | "supply"
-  | "sightseeing";
+  | "sightseeing"
+  | "alternative";
 
 export interface RoutePlan {
   kind: PlanKind;
@@ -47,7 +48,7 @@ export interface PlannerOptions {
 }
 
 const MAX_PLANS = 7;
-/** 与「巡航距离最短」等标签对应的权重：把折跃/虫洞抬到不可用，只留巡航。 */
+/** 与「纯巡航最短」标签对应的权重：把折跃/虫洞抬到不可用，只留巡航。 */
 const CRUISE_ONLY: RouteWeights = {
   ...TRAVEL_COST,
   foldPerLy: 1e6,
@@ -97,12 +98,11 @@ function toPlan(kind: PlanKind, route: RouteResult): RoutePlan {
 }
 
 /** 一条方案里同一颗星不能重复出现（否则就是绕圈）。 */
-function hasLoop(plan: RoutePlan, fromId: string, toId: string): boolean {
+function hasLoop(plan: RoutePlan, fromId: string): boolean {
   if (plan.segments.length === 0) return false;
 
   const seen = new Set<string>([fromId]);
   for (const segment of plan.segments) {
-    if (segment.to === toId) continue;
     if (seen.has(segment.to)) return true;
     seen.add(segment.to);
   }
@@ -144,7 +144,7 @@ function joinAt(
   const segments = [...first.segments, ...second.segments];
   const seen = new Set<string>([fromId]);
   for (const segment of segments) {
-    if (seen.has(segment.to) && segment.to !== toId) return null;
+    if (seen.has(segment.to)) return null;
     seen.add(segment.to);
   }
 
@@ -189,7 +189,7 @@ export function planRoutes(
   const push = (plan: RoutePlan | null, require?: (plan: RoutePlan) => boolean): void => {
     if (!plan || plans.length >= MAX_PLANS) return;
     if (plan.segments.length === 0) return;
-    if (hasLoop(plan, fromId, toId)) return;
+    if (hasLoop(plan, fromId)) return;
     if (require && !require(plan)) return;
 
     const signature = edgeSet(plan);
@@ -238,20 +238,22 @@ export function planRoutes(
   push(bestSight ? toPlan("sightseeing", bestSight) : null, (plan) =>
     plan.via.some((id) => planets.includes(id)));
 
-  // 备选：把已用过的边加惩罚再跑，直到 3 条或不再产生新路线
+  // 备选：把已用过的边加惩罚再跑，最多 12 轮，够 3 条即停。
+  // 被去重或绕圈拒绝也照样加惩罚，否则会在同一条路线上反复打转。
+  if (plans.length === 0) return plans;
+
   const penalties = new Map<string, number>();
   for (const signature of signatures) {
     for (const key of signature) penalties.set(key, (penalties.get(key) ?? 0) + 4);
   }
 
-  while (plans.length < 3 && penalties.size > 0) {
+  let rounds = 0;
+  while (plans.length < 3 && rounds < 12) {
+    rounds += 1;
     const alternative = findRoute(stars, fromId, toId, options, TRAVEL_COST, penalties);
     if (!alternative) break;
 
-    const next = toPlan("recommended", alternative);
-    const before = plans.length;
-    push(next);
-    if (plans.length === before) break;
+    push(toPlan("alternative", alternative));
 
     for (const segment of alternative.segments) {
       const key = edgeKey({ to: segment.to, type: segment.type }, segment.from);

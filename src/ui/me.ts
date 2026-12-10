@@ -58,6 +58,16 @@ function renderAccount(): void {
     children.push(line, go);
   }
 
+  // 窄屏下右栏（#rail）会被 CSS 隐藏，钱包入口不能只留在那里。
+  // 直接点现有按钮，复用 nav 里的打开/高亮逻辑，不碰钱包模块内部。
+  const wallet = el("button", "pick");
+  wallet.type = "button";
+  wallet.textContent = t({ zh: "钱包", en: "Wallet" });
+  wallet.addEventListener("click", () => {
+    document.querySelector<HTMLButtonElement>("#wallet-open")?.click();
+  });
+  children.push(wallet);
+
   const reset = el("button", "pick");
   reset.type = "button";
   reset.textContent = t({ zh: "重置演示数据", en: "Reset demo data" });

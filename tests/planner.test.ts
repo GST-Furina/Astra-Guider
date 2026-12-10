@@ -62,6 +62,13 @@ test("标签与结果相符：巡航最短全是巡航，虫洞/折跃方案真�
   if (sight) assert.ok(sight.via.some((id) => PLANETS.has(id)));
 });
 
+test("推荐只有一张；补足的方案标为备选（alternative）", () => {
+  const plans = planRoutes(STARS, "barnard", "sirius", options(9, false));
+  assert.equal(plans.filter((plan) => plan.kind === "recommended").length, 1);
+  for (const plan of plans.slice(1)) assert.notEqual(plan.kind, "recommended");
+  assert.ok(plans.some((plan) => plan.kind === "alternative"), "没有生成备选方案");
+});
+
 test("去重：任意两条方案的边重合不超过 70%", () => {
   for (const [from, to] of [["sun", "sirius"], ["sun", "procyon"], ["altair", "barnard"], ["sun", "altair"]] as const) {
     const plans = planRoutes(STARS, from, to, options(9));
@@ -75,14 +82,26 @@ test("去重：任意两条方案的边重合不超过 70%", () => {
   }
 });
 
-test("不绕圈：每条方案里同一颗星只出现一次", () => {
-  for (const [from, to] of [["sun", "sirius"], ["sun", "altair"], ["procyon", "barnard"]] as const) {
-    for (const plan of planRoutes(STARS, from, to, options(9))) {
-      const seen = new Set([from]);
-      for (const segment of plan.segments) {
-        if (segment.to === to) continue;
-        assert.ok(!seen.has(segment.to), `${from}→${to} 绕圈重复 ${segment.to}`);
-        seen.add(segment.to);
+test("不绕圈：全部 650 个起终点、虫洞开/关，节点序列都不重复（终点不例外）", () => {
+  for (const wormholes of [false, true]) {
+    for (const from of STARS) {
+      for (const to of STARS) {
+        if (from.id === to.id) continue;
+        const plans = planRoutes(STARS, from.id, to.id, options(9, wormholes));
+        assert.ok(
+          plans.filter((plan) => plan.kind === "recommended").length <= 1,
+          `${from.id}→${to.id} 出现多张推荐`,
+        );
+        for (const plan of plans) {
+          const nodes = [from.id, ...plan.segments.map((segment) => segment.to)];
+          assert.equal(
+            new Set(nodes).size,
+            nodes.length,
+            `${from.id}→${to.id}（虫洞${wormholes ? "开" : "关"}）绕圈：${nodes.join(">")}`,
+          );
+          assert.equal(nodes[0], from.id);
+          assert.equal(nodes.at(-1), to.id);
+        }
       }
     }
   }
@@ -108,8 +127,9 @@ test("全部方案都守住单段半径与折跃上限，且没有连续折跃",
   }
 });
 
-test("关闭虫洞：所有方案都没有虫洞段", () => {
+test("回归：太阳→天狼星、虫洞关，方案非空且都没有虫洞段", () => {
   const plans = planRoutes(STARS, "sun", "sirius", options(9, false));
+  assert.ok(plans.length > 0);
   assert.ok(plans.every((plan) => plan.wormholeCount === 0));
 });
 

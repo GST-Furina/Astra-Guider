@@ -30,12 +30,13 @@ const SUPPLY_STARS = new Set<string>(
 
 const PLAN_LABELS: Record<PlanKind, Bilingual> = {
   recommended: { zh: "推荐", en: "Recommended" },
-  "cruise-shortest": { zh: "巡航距离最短", en: "Shortest cruise" },
+  "cruise-shortest": { zh: "纯巡航最短", en: "Shortest cruise-only" },
   wormhole: { zh: "虫洞优先", en: "Wormhole first" },
   fewest: { zh: "航段最少", en: "Fewest legs" },
   fold: { zh: "折跃优先", en: "Fold first" },
   supply: { zh: "经补给站", en: "Via a depot" },
   sightseeing: { zh: "观光", en: "Sightseeing" },
+  alternative: { zh: "备选", en: "Alternative" },
 };
 
 const TYPE_LABELS: Record<SegmentType, Bilingual> = {
@@ -135,6 +136,18 @@ function applyMap(): void {
 function solve(reset: boolean): void {
   if (!ui) return;
 
+  // 起终点相同：没有“航线”可规划，清空方案并回到起点，不弹“无可用方案”。
+  if (fromId === toId) {
+    stopTimer();
+    progress = 0;
+    plans = [];
+    selected = 0;
+    message = null;
+    setGoLabel();
+    applyMap();
+    return;
+  }
+
   plans = planRoutes(STARS, fromId, toId, {
     radiusLy,
     wormholes: wormholeOn ? WORMHOLES : null,
@@ -164,7 +177,7 @@ function renderPlans(): void {
   const shown = expanded ? plans : plans.slice(0, 5);
   const cards: HTMLElement[] = [];
 
-  if (plans.length === 0) {
+  if (plans.length === 0 && fromId !== toId) {
     const empty = document.createElement("div");
     empty.className = "plan-empty";
     empty.textContent = t(ROUTE_MESSAGES.noPlans);
@@ -458,6 +471,8 @@ function restartRoute(): void {
   renderSegments();
   renderInfo();
   renderLegend();
+  // solve(true) 会停表并清零进度，按钮文案要跟着回到“开始”。
+  setGoLabel();
 }
 
 function choosePlan(index: number): void {
@@ -472,6 +487,8 @@ function choosePlan(index: number): void {
   if (index === selected) return;
   selected = index;
   message = null;
+  // 已到站时切换方案：先回到起点，避免飞船直接出现在新方案终点。
+  if (progress >= 1) progress = 0;
   applyMap();
   renderPlans();
   renderSegments();
