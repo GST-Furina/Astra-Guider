@@ -6,6 +6,7 @@
 import { RANK_ROWS } from "./data/sample";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
+import { initPay } from "./ui/pay";
 import { initQualifications } from "./ui/qualification";
 import { initRoute, place, refreshText } from "./ui/route";
 import { initSettings } from "./ui/settings";
@@ -37,6 +38,7 @@ initShipPicker();
 initSubscribe();
 initQualifications();
 initWallet();
+initPay();
 
 initRoute();
 initSettings({ onUnitChange: () => refreshText() });

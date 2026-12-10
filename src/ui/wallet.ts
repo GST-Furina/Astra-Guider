@@ -14,7 +14,16 @@ import {
 import { convert, formatAmount, usdPerUnit } from "../core/fx.ts";
 import { RATES_META } from "../data/rates.ts";
 import { readStoredChoice, writeStored } from "../core/store.ts";
+import {
+  METHODS,
+  NETWORKS,
+  type PaymentMethodId,
+  type PaymentNetworkId,
+} from "../data/payments.ts";
+import { iconSvg } from "./icons.ts";
 import { onLangChange, t } from "./lang.ts";
+import { showPage } from "./nav.ts";
+import { passcodePanel, startPayment } from "./pay.ts";
 
 type WalletView = "list" | "currency" | "rates" | "topup";
 
@@ -225,13 +234,106 @@ function renderRates(): HTMLElement[] {
   return [note, box, table];
 }
 
+let topupAmount = "100";
+let topupNetwork: PaymentNetworkId | null = null;
+let topupMethod: PaymentMethodId | null = null;
+let topupNotice: string | null = null;
+
 function renderTopup(): HTMLElement[] {
   const box = el("div", "box");
-  box.append(
+  const head = el("div", "section-head");
+  head.append(
     el("h2", undefined, t({ zh: "充值", en: "Top up" })),
-    el("p", "mute", t({ zh: "充值表单与模拟支付在下一步接入。", en: "The top-up form and mock payment arrive in the next step." })),
+    el("p", "mute", t({ zh: "演示充值，不产生真实交易", en: "Mock top-up, no real transaction" })),
   );
-  return [box];
+
+  const amountRow = el("div", "row");
+  const amountLabel = el("label", "pay-field");
+  amountLabel.append(el("span", "pay-field-label", t({ zh: "金额", en: "Amount" })));
+  const amount = el("input", "pay-input");
+  amount.id = "topup-amount";
+  amount.type = "number";
+  amount.inputMode = "decimal";
+  amount.min = "0";
+  amount.step = "any";
+  amount.value = topupAmount;
+  amount.addEventListener("input", () => {
+    topupAmount = amount.value;
+  });
+  amountLabel.append(amount);
+  const currencyLabel = el("label", "pay-field");
+  currencyLabel.append(el("span", "pay-field-label", t({ zh: "币种", en: "Currency" })));
+  currencyLabel.append(currencySelect("topup-currency", currency, (code) => {
+    setCurrency(code);
+    render();
+  }));
+  amountRow.append(amountLabel, currencyLabel);
+
+  const netTitle = el("h3", "pay-sub", t({ zh: "支付网络", en: "Payment network" }));
+  const netGrid = el("div", "pay-grid");
+  for (const item of NETWORKS) {
+    const btn = el("button", "pay-option");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(topupNetwork === item.id));
+    btn.classList.toggle("on", topupNetwork === item.id);
+    btn.innerHTML = `<span class="pay-option-icon">${iconSvg(item.icon, 24)}</span><span class="pay-option-name"></span>`;
+    (btn.querySelector(".pay-option-name") as HTMLElement).textContent = t(item.name);
+    btn.addEventListener("click", () => {
+      topupNetwork = item.id;
+      render();
+    });
+    netGrid.append(btn);
+  }
+
+  const methodTitle = el("h3", "pay-sub", t({ zh: "支付方式", en: "Payment method" }));
+  const methods = el("div", "pay-methods");
+  for (const item of METHODS) {
+    const btn = el("button", "pay-method");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(topupMethod === item.id));
+    btn.classList.toggle("on", topupMethod === item.id);
+    btn.innerHTML = `<span class="pay-option-icon">${iconSvg(item.icon, 22)}</span><span class="pay-option-name"></span><span class="pay-channel"></span>`;
+    (btn.querySelector(".pay-option-name") as HTMLElement).textContent = t(item.name);
+    (btn.querySelector(".pay-channel") as HTMLElement).textContent = t(item.hint);
+    btn.addEventListener("click", () => {
+      topupMethod = item.id;
+      render();
+    });
+    methods.append(btn);
+  }
+
+  const go = el("button", "pick on pay-primary");
+  go.type = "button";
+  go.textContent = t({ zh: "去支付", en: "Go to payment" });
+  go.disabled = !(Number(topupAmount) > 0) || !topupNetwork || !topupMethod;
+  go.addEventListener("click", () => {
+    const value = Number(topupAmount);
+    if (!(value > 0) || !topupNetwork || !topupMethod) return;
+    topupNotice = null;
+    startPayment(
+      {
+        kind: "topup",
+        title: { zh: "钱包充值", en: "Wallet top-up" },
+        detail: { zh: `网络 ${NETWORKS.find((n) => n.id === topupNetwork)?.name.zh ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.zh ?? ""}`, en: `Network ${NETWORKS.find((n) => n.id === topupNetwork)?.name.en ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.en ?? ""}` },
+        amount: value,
+        currency,
+      },
+      {
+        backTo: () => {
+          showPage("wallet");
+          showWallet("topup");
+        },
+        onResult: (result) => {
+          topupNotice = result === "success" ? t({ zh: "充值成功（模拟）", en: "Top-up succeeded (mock)" }) : null;
+        },
+      },
+    );
+  });
+
+  box.append(head, amountRow, netTitle, netGrid, methodTitle, methods);
+  if (topupNotice) box.append(el("p", "pay-result success", topupNotice));
+  box.append(go);
+  return [box, passcodePanel(render)];
 }
 
 let from: CurrencyCode = DEFAULT_CURRENCY;
