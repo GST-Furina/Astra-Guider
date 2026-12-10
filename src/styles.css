@@ -788,3 +788,145 @@ path.r.warp.on {
   opacity: 0.6;
   cursor: default;
 }
+
+/* ---------- 钱包 ---------- */
+#wallet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.pick.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wallet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.wallet-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 16px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.wallet-card:hover {
+  border-color: var(--go);
+  box-shadow: 0 1px 6px #0002;
+}
+
+.wallet-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--go);
+}
+
+.wallet-icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wallet-card strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* ---------- 汇率换算 ---------- */
+.fx-amount {
+  width: 140px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+.fx-result {
+  margin-top: 10px;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-table {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.rate-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.rate-row:first-child {
+  border-top: 0;
+}
+
+.rate-value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.rate-value.mute {
+  color: var(--mute);
+}
+
+.rate-note {
+  grid-column: 1 / -1;
+  color: var(--mute);
+  font-size: 11px;
+}
+
+@media (max-width: 640px) {
+  .rate-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .rate-name {
+    grid-column: 1 / -1;
+  }
+}
+
+/* [hidden] 要压过 .pick.back 的 display，否则返回按钮一直显示 */
+.pick.back[hidden] {
+  display: none;
+}

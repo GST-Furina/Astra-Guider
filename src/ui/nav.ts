@@ -1,10 +1,23 @@
-/* 导航：左栏分页、左栏收起、右栏展开收起、首页搜索框跳转。
-   这里只管「切哪一页」，页面内部的逻辑由各自的模块负责——
-   进入路线页时通过 hooks.onShowRoute 通知路线页重新摆一次飞船位置。 */
+/* 导航：左栏分页、左栏收起、右栏展开收起、首页搜索框跳转、钱包入口。
+ * 这里只管「切哪一页」，页面内部的逻辑由各自的模块负责——
+ * 进入路线页时通过 hooks.onShowRoute 通知路线页重新摆一次飞船位置。 */
 
 export interface NavHooks {
   /** 切到路线页之后调用（星图隐藏时算出的坐标需要重算）。 */
   onShowRoute: () => void;
+  /** 点右栏硬币按钮：切到钱包页，并让钱包自己回到入口视图。 */
+  onOpenWallet: () => void;
+}
+
+/** 切页：只认 main 里的 section id；有同名侧栏项就一起高亮 */
+export function showPage(id: string): void {
+  document
+    .querySelectorAll<HTMLElement>("main section")
+    .forEach((section) => section.classList.toggle("on", section.id === id));
+
+  document.querySelectorAll<HTMLButtonElement>("[data-p]").forEach((tab) => {
+    tab.classList.toggle("on", tab.dataset.p === id);
+  });
 }
 
 export function initNav(hooks: NavHooks): void {
@@ -14,10 +27,9 @@ export function initNav(hooks: NavHooks): void {
     tab.addEventListener("click", () => {
       const target = tab.dataset.p ?? "";
 
-      tabs.forEach((other) => other.classList.toggle("on", other === tab));
-      document
-        .querySelectorAll<HTMLElement>("main section")
-        .forEach((section) => section.classList.toggle("on", section.id === target));
+      showPage(target);
+      // 左栏切页后，右栏的钱包高亮要撤掉
+      document.querySelector("#wallet-open")?.classList.remove("on");
 
       if (target === "route") hooks.onShowRoute();
     });
@@ -35,8 +47,16 @@ export function initNav(hooks: NavHooks): void {
 
   // 右栏那排占位按钮：点一下高亮。#more 是「展开/收起」本身，不参与高亮，
   // 否则收起后 ⋮ 还亮着，看着像还有一页没关。
-  document.querySelectorAll<HTMLButtonElement>("aside .b:not(#more)").forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>("aside .b:not(#more):not(#wallet-open)").forEach((button) => {
     button.addEventListener("click", () => button.classList.toggle("on"));
+  });
+
+  // 钱包：切页 + 高亮，并通知钱包回到入口视图
+  const walletButton = document.querySelector<HTMLButtonElement>("#wallet-open");
+  walletButton?.addEventListener("click", () => {
+    showPage("wallet");
+    walletButton.classList.add("on");
+    hooks.onOpenWallet();
   });
 
   // 右栏本身默认收起，点最上面那个展开；⋮ 只表示展开状态

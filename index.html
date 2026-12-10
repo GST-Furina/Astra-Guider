@@ -106,7 +106,7 @@
       <section id="me">
         <h1 data-en="Me">我的</h1>
 
-        <!-- 顺序固定：账户、设置、订阅、资格、币种与汇率 -->
+        <!-- 顺序固定：账户、设置、订阅、资格 -->
         <div class="box">
           <div class="ship-head">
             <h2 data-en="Account">账户</h2>
@@ -131,7 +131,16 @@
 
         <div class="box" id="subscribe"></div>
         <div class="box" id="qualification"></div>
-        <div class="box" id="currency"></div>
+      </section>
+
+      <section id="wallet">
+        <div class="page-head">
+          <button class="pick back" id="wallet-back" type="button" hidden>
+            <span aria-hidden="true">←</span> <span data-en="Back">返回</span>
+          </button>
+          <h1 id="wallet-title" data-en="Wallet">钱包</h1>
+        </div>
+        <div id="wallet-body"></div>
       </section>
     </main>
 
@@ -145,6 +154,9 @@
       </button>
       <button class="b" type="button" aria-label="新建（预留）" title="新建（预留）">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></i>
+      </button>
+      <button class="b" id="wallet-open" type="button" aria-label="钱包" title="钱包">
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3" /></svg></i>
       </button>
     </aside>
   </body>

@@ -1,6 +1,27 @@
 # tools
 
-素材脚本，只在需要重新生成星舰贴图时手动跑一次；正常开发与构建都不依赖它。
+素材与数据脚本，只在需要重新生成资源时手动跑一次；正常开发与构建都不依赖它们。
+
+## fetch-rates.mjs
+
+生成 `src/data/rates.json`：2024-01-01 至 2026-11-30 的日均汇率，统一换算成
+「1 单位该币种 = 多少 USD」，供应用离线换算使用。应用运行时不联网。
+
+- **依赖**：Node.js 18+（用内置 `fetch`），不需要额外依赖。
+- **数据源**：
+  - 法币：Frankfurter API（`api.frankfurter.dev`）的 ECB 每日参考价，按日取 `1/rate` 再求平均；
+  - 加密：Binance Vision（`data-api.binance.vision`）日 K 收盘价，1000 根/页向前翻页；
+  - USDT / USDC 按 ≈1 USD 处理并写进 `meta.notes`，不取行情。
+- **运行**（仓库根目录）：
+
+  ```
+  node tools/fetch-rates.mjs
+  ```
+
+- **输出**：覆盖写入 `src/data/rates.json`，含 `meta`（区间、生成日期、来源、实际样本天数、说明）、
+  `usdPerUnit`、`missing`。取不到的币种只进 `missing`，不估算、不插值；界面显示「待补充」。
+- **参数**：`--out <路径>` 可改输出位置。
+- 自设币种（IUC）不在这个文件里，用 `src/data/currencies.ts` 的 `fixedUsdPerUnit`。
 
 ## build-ship-sprites.py
 

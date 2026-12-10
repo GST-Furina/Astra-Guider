@@ -4,7 +4,6 @@
    语音播报与航线存档尚未实现。 */
 
 import { RANK_ROWS } from "./data/sample";
-import { initCurrency } from "./ui/currency";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
 import { initQualifications } from "./ui/qualification";
@@ -12,6 +11,7 @@ import { initRoute, place, refreshText } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initShipPicker } from "./ui/ships";
 import { initSubscribe } from "./ui/subscribe";
+import { initWallet, showWallet } from "./ui/wallet";
 
 /** 扫星榜的示例行由数据生成，避免示例数字散落在 HTML 里。 */
 function renderRanks(): void {
@@ -33,12 +33,12 @@ renderRanks();
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
 initShipPicker();
 
-// 「我的」页：订阅、资格、币种都只搭结构，不联网
+// 「我的」页：订阅、资格只搭结构，不联网；钱包（币种/汇率/充值）单独一页
 initSubscribe();
 initQualifications();
-initCurrency();
+initWallet();
 
 initRoute();
 initSettings({ onUnitChange: () => refreshText() });
-initNav({ onShowRoute: place });
+initNav({ onShowRoute: place, onOpenWallet: () => showWallet() });
 initLang();
