@@ -1,74 +1,99 @@
-/* 星图渲染：把星表投影成俯视平面图，画出航线与星舰。
-   这里只关心「怎么画」，寻路结果由 route.ts 传进来。
+/* 全屏星图：首页与路线页共用同一个实例。
+   世界坐标（光年）由 core/camera 换算成屏幕坐标，缩放/拖动只改相机，不动几何。
+   星点、文字、星舰都是固定像素尺寸，不随缩放变大。
+   这里不跑定时器或 requestAnimationFrame 循环：每次交互重画一次。 */
 
-   星舰的位置与朝向都从 core/track.ts 的轨迹采样里来：
-   - 位置：舰身中心落在航线插值点上（不是整张贴图的矩形中心）；
-   - 朝向：舰头（贴图上方）对准当前航段的走向；
-   - 贴图锚点与缩放集中在 spriteOf + geometryOf 里，UI 其他地方不出现魔法数字。 */
-
-import { projectTopDown, type Star } from "../core/coords.ts";
-import type { Segment } from "../core/router.ts";
-import { buildTrack, easeAngleDeg, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
+import {
+  fitPoints,
+  panBy,
+  screenToWorld,
+  worldToScreen,
+  zoomAt,
+  zoomLimits,
+  type Camera,
+  type ViewSize,
+  type ZoomLimits,
+} from "../core/camera.ts";
+import { projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
+import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
+import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
+import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
+import { isEnglish, onLangChange } from "./lang.ts";
+import { getUnit } from "./settings.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 
-/** viewBox 尺寸，与 index.html 里 #map 的 viewBox 保持一致 */
-export const VIEW_W = 600;
-export const VIEW_H = 340;
+/** 全图适配时的留白，给边缘恒星的名字用 */
+const PADDING = 64;
+/** 点选星点的命中半径（屏幕像素） */
+const HIT_RADIUS = 13;
+/** 移动超过这个距离算拖动，不触发点击 */
+const DRAG_THRESHOLD = 4;
+/** 星舰最长边的目标像素（贴图按 hullLen 缩放到这个尺寸） */
+const SHIP_LENGTH = 26;
+/** 标签避让的外扩距离 */
+const LABEL_GAP = 2;
 
-/** 边缘留白，给恒星名字用 */
-const PADDING = 38;
-
-/** 星图上星舰最长边的目标像素（贴图按 hullLen 缩放到这个尺寸） */
-export const SHIP_LENGTH = 26;
-
-/** 转向平滑：每帧朝目标角度靠拢的比例。0 表示不转，1 表示瞬间对齐。 */
-const HEADING_EASE = 0.35;
-
-export interface MapPoint {
-  x: number;
-  y: number;
+export interface SceneSegment {
+  from: string;
+  to: string;
+  type: string;
 }
 
-export interface MapModel {
-  /** 星舰所在的 <g>；没有航线时为 null */
-  group: SVGGElement | null;
-  /** 舰身贴图节点 */
-  art: SVGImageElement | null;
-  /** 当前显示的贴图几何 */
-  sprite: ShipSprite | null;
-  /** 已写入的贴图键（舰船 id + 状态），避免每帧重复写属性 */
-  artKey: string;
-  /** 航线轨迹（采样位置与朝向） */
-  track: Track | null;
-  /** 航线在屏幕上的折线点 */
-  points: MapPoint[];
-  /** 当前朝向（度），转角处用来平滑 */
-  heading: number;
-  /** 是否已经摆放过（第一帧直接对齐，不插值） */
-  placed: boolean;
+export interface StarMapHooks {
+  getFrom(): string;
+  getTo(): string;
+  setFrom(id: string): void;
+  setTo(id: string): void;
 }
 
-/** 把所有星投到画布坐标：太阳在正中，赤道面俯视。 */
-function layout(stars: Star[]): Map<string, MapPoint> {
-  const raw = stars.map((star) => {
-    const { x, y } = projectTopDown(star);
-    return { id: star.id, x, y };
-  });
-
-  const farthest = raw.reduce((max, point) => Math.max(max, Math.hypot(point.x, point.y)), 0);
-  const scale = (Math.min(VIEW_W, VIEW_H) / 2 - PADDING) / Math.max(farthest, 1);
-  const cx = VIEW_W / 2;
-  const cy = VIEW_H / 2;
-
-  return new Map(
-    raw.map((point) => [point.id, { x: cx + point.x * scale, y: cy - point.y * scale }]),
-  );
+export interface StarMapHandle {
+  /** 更新航线与需要常显标签的星，随后重画 */
+  setScene(segments: SceneSegment[], labels: Iterable<string>): void;
+  /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null） */
+  place(progress: number): TrackSample | null;
+  /** 换星舰贴图或待机/启动态 */
+  setShip(ship: Ship, state: ShipState): void;
+  /** 语言、单位变化后重刷文案（卡片打开时也一起更新） */
+  refresh(): void;
 }
 
-/** 贴图在画布上的尺寸与偏移：让 sprite.anchor 那个像素正好落在原点。 */
+interface StarNode {
+  star: Star;
+  /** 世界坐标（光年） */
+  world: Vec2;
+  /** 当前屏幕坐标 */
+  screen: Vec2;
+  circle: SVGCircleElement;
+  label: SVGTextElement;
+  labelWidth: number;
+}
+
+interface Box {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+type Selection = { kind: "star"; id: string } | { kind: "pin"; id: string } | null;
+
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K): SVGElementTagNameMap[K] {
+  return document.createElementNS(SVG_NS, tag);
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+function overlap(a: Box, b: Box): boolean {
+  return a.x1 < b.x2 + LABEL_GAP && a.x2 + LABEL_GAP > b.x1
+    && a.y1 < b.y2 + LABEL_GAP && a.y2 + LABEL_GAP > b.y1;
+}
+
+/** 贴图在屏幕上的尺寸与偏移：让 sprite.anchor 那个像素正好落在原点。 */
 function geometryOf(sprite: ShipSprite) {
   const scale = SHIP_LENGTH / Math.max(sprite.hullLen, 1);
   const width = sprite.w * scale;
@@ -81,7 +106,6 @@ function geometryOf(sprite: ShipSprite) {
   };
 }
 
-/** 把贴图几何写进 <image>。切换舰船或待机/启动态都走这里。 */
 function applySprite(art: SVGImageElement, sprite: ShipSprite): void {
   const geometry = geometryOf(sprite);
   art.setAttribute("href", sprite.url);
@@ -92,128 +116,730 @@ function applySprite(art: SVGImageElement, sprite: ShipSprite): void {
   art.setAttribute("height", geometry.height.toFixed(2));
 }
 
-/**
- * 重画整张星图。
- * @param labelIds 需要标名字的星（太阳 + 航线上的星）
- * @param ship 星图上要显示哪一艘（默认移动星舰或用户选中的那艘）
- */
-export function drawMap(
+function raText(deg: number): string {
+  const total = (deg / 15) * 3600;
+  const hours = Math.floor(total / 3600) % 24;
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return `${hours}h ${String(minutes).padStart(2, "0")}m ${seconds.toFixed(1)}s`;
+}
+
+function decText(deg: number): string {
+  const sign = deg < 0 ? "−" : "+";
+  const abs = Math.abs(deg);
+  const whole = Math.floor(abs);
+  const minutes = Math.floor((abs - whole) * 60);
+  return `${sign}${whole}° ${String(minutes).padStart(2, "0")}′`;
+}
+
+export function initStarMap(
   svg: SVGSVGElement,
   stars: Star[],
-  segments: Segment[],
   nameOf: (star: Star) => string,
-  labelIds: ReadonlySet<string>,
+  hooks: StarMapHooks,
   ship: Ship,
-): MapModel {
-  const positions = layout(stars);
-  svg.replaceChildren();
+): StarMapHandle {
+  const stage = svg.parentElement ?? svg;
+  const main = svg.closest("main");
 
-  const points: MapPoint[] = [];
-  for (const segment of segments) {
-    const from = positions.get(segment.from);
-    const to = positions.get(segment.to);
-    if (!from || !to) continue;
-
-    if (points.length === 0) points.push(from);
-    points.push(to);
-
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", `M${from.x.toFixed(1)} ${from.y.toFixed(1)}L${to.x.toFixed(1)} ${to.y.toFixed(1)}`);
-    path.setAttribute("class", segment.type === "wormhole" ? "r warp on" : "r on");
-    svg.append(path);
-  }
-
-  for (const star of stars) {
-    const point = positions.get(star.id);
-    if (!point) continue;
-
-    const labeled = labelIds.has(star.id);
-    const dot = document.createElementNS(SVG_NS, "circle");
-    dot.setAttribute("cx", point.x.toFixed(1));
-    dot.setAttribute("cy", point.y.toFixed(1));
-    dot.setAttribute("r", labeled ? "5" : "2.5");
-    if (!labeled) dot.setAttribute("class", "dim");
-    svg.append(dot);
-
-    if (!labeled) continue;
-
-    const text = document.createElementNS(SVG_NS, "text");
-    text.setAttribute("x", (point.x + 9).toFixed(1));
-    text.setAttribute("y", (point.y + 4).toFixed(1));
-    text.textContent = nameOf(star);
-    svg.append(text);
-  }
-
-  if (points.length < 2) {
-    return {
-      group: null,
-      art: null,
-      sprite: null,
-      artKey: "",
-      track: null,
-      points,
-      heading: 0,
-      placed: false,
-    };
-  }
-
-  const sprite = spriteOf(ship.id, "idle");
-  const group = document.createElementNS(SVG_NS, "g");
-  group.setAttribute("id", "ship");
-
-  const art = document.createElementNS(SVG_NS, "image");
-  art.setAttribute("id", "ship-art");
-  art.setAttribute("preserveAspectRatio", "none");
-  applySprite(art, sprite);
-  group.append(art);
-  svg.append(group);
-
-  return {
-    group,
-    art,
-    sprite,
-    artKey: `${ship.id}:idle`,
-    track: buildTrack(points),
-    points,
-    heading: 0,
-    placed: false,
-  };
-}
-
-/** 换舰船或换待机/启动态。只换图，锚点与尺寸跟着新贴图走，舰身不会平移。 */
-export function setShipArt(model: MapModel, ship: Ship, state: ShipState): void {
-  if (!model.art) return;
-
-  const key = `${ship.id}:${state}`;
-  if (model.artKey === key) return; // 每帧调用，没变就别反复写属性
-
-  model.artKey = key;
-  const sprite = spriteOf(ship.id, state);
-  model.sprite = sprite;
-  applySprite(model.art, sprite);
-}
-
-/**
- * 按进度 0→1 把星舰摆到航线上：舰身中心落在插值点，舰头指向航段走向。
- * 转角处对角度做平滑，跨航段时不会突然翻转。
- * @returns 本次采样（含所在航段），调用方据此决定待机/启动态
- */
-export function placeShip(model: MapModel, progress: number): TrackSample | null {
-  const { group, track } = model;
-  if (!group || !track) return null;
-
-  const sample = sampleTrack(track, progress);
-  if (!sample) return null;
-
-  model.heading = model.placed
-    ? easeAngleDeg(model.heading, sample.headingDeg, HEADING_EASE)
-    : sample.headingDeg;
-  model.placed = true;
-
-  group.setAttribute(
-    "transform",
-    `translate(${sample.x.toFixed(2)} ${sample.y.toFixed(2)}) rotate(${model.heading.toFixed(2)})`,
+  const worldPoints = new Map<string, Vec2>(
+    stars.map((star) => [star.id, projectTopDown(star)]),
   );
 
-  return sample;
+  let view: ViewSize = { w: 1, h: 1 };
+  let fitCamera: Camera = { cx: 0, cy: 0, scale: 1 };
+  let limits: ZoomLimits = { min: 1, max: 1 };
+  let camera: Camera = { cx: 0, cy: 0, scale: 1 };
+  let fitted = false;
+
+  let scene: SceneSegment[] = [];
+  let sceneLabels = new Set<string>();
+  let track: Track | null = null;
+  let progress = 0;
+  let currentShip = ship;
+  let shipState: ShipState = "idle";
+  let artKey = "";
+  let selection: Selection = null;
+  let page = "home";
+  let pins: Pin[] = loadPins();
+  let pending: { id: number; x: number; y: number; dragged: boolean } | null = null;
+  let suppressPointer = false;
+
+  svg.replaceChildren();
+
+  const pinLayer = svgEl("g");
+  const routeLayer = svgEl("g");
+  const starLayer = svgEl("g");
+  const shipGroup = svgEl("g");
+  const shipArt = svgEl("image");
+
+  shipGroup.setAttribute("id", "ship");
+  shipArt.setAttribute("id", "ship-art");
+  shipGroup.append(shipArt);
+  svg.append(pinLayer, routeLayer, starLayer, shipGroup);
+
+  const nodes: StarNode[] = stars.map((star) => {
+    const world = worldPoints.get(star.id) ?? { x: 0, y: 0 };
+    const circle = svgEl("circle");
+    const label = svgEl("text");
+    label.setAttribute("class", "map-label");
+    circle.setAttribute("r", star.id === "sun" ? "5.5" : "4.5");
+    starLayer.append(circle, label);
+    return { star, world, screen: { x: 0, y: 0 }, circle, label, labelWidth: 0 };
+  });
+
+  // —— 卡片与右键菜单，挂在 stage 上，和 SVG 同级 ——
+  const card = document.createElement("div");
+  card.className = "map-card";
+  card.hidden = true;
+
+  const menu = document.createElement("div");
+  menu.className = "map-menu";
+  menu.hidden = true;
+
+  stage.append(card, menu);
+
+  /** 页面隐藏时尺寸为 0，此时不能把视口压成 1×1，否则回来会丢失缩放。 */
+  function measure(): ViewSize | null {
+    const rect = svg.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    return { w: rect.width, h: rect.height };
+  }
+
+  function syncView(): void {
+    const next = measure();
+    if (!next) return;
+    if (next.w === view.w && next.h === view.h) return;
+
+    view = next;
+    fitCamera = fitPoints([...worldPoints.values()], view, PADDING);
+    limits = zoomLimits(fitCamera);
+
+    if (!fitted) {
+      camera = { ...fitCamera };
+      fitted = true;
+    } else {
+      camera = { ...camera, scale: clamp(camera.scale, limits.min, limits.max) };
+    }
+
+    svg.setAttribute("viewBox", `0 0 ${view.w} ${view.h}`);
+    render();
+  }
+
+  function closeOverlays(): void {
+    selection = null;
+    card.hidden = true;
+    menu.hidden = true;
+    render();
+  }
+
+  function setPage(next: string): void {
+    page = next;
+    if (main) main.dataset.page = next;
+    closeOverlays();
+
+    const mapPage = next === "home" || next === "route";
+    routeLayer.style.display = next === "route" ? "" : "none";
+    shipGroup.style.display = next === "route" ? "" : "none";
+    pinLayer.style.display = mapPage ? "" : "none";
+    starLayer.style.display = mapPage ? "" : "none";
+
+    if (mapPage) syncView();
+    render();
+  }
+
+  /** 标签位置与避让：先放常显的，再放次要的，撞上就隐藏。 */
+  function layoutLabels(forced: Set<string>): void {
+    const boxes: Box[] = [];
+    const ordered = [...nodes].sort((a, b) => {
+      const aForced = forced.has(a.star.id) ? 0 : 1;
+      const bForced = forced.has(b.star.id) ? 0 : 1;
+      return aForced - bForced;
+    });
+
+    for (const node of ordered) {
+      const text = nameOf(node.star);
+      if (node.label.textContent !== text) {
+        node.label.textContent = text;
+        node.labelWidth = 0;
+      }
+
+      node.label.style.display = "";
+      if (node.labelWidth === 0) {
+        let width = 0;
+        try {
+          width = node.label.getComputedTextLength();
+        } catch {
+          width = 0;
+        }
+        node.labelWidth = width > 0 ? width : text.length * 12 + 6;
+      }
+
+      const width = node.labelWidth;
+      const flip = node.screen.x + 8 + width > view.w - 6;
+      const x = flip ? node.screen.x - 8 : node.screen.x + 8;
+      const y = node.screen.y + 4;
+
+      node.label.setAttribute("x", x.toFixed(2));
+      node.label.setAttribute("y", y.toFixed(2));
+      node.label.setAttribute("text-anchor", flip ? "end" : "start");
+
+      const box: Box = {
+        x1: flip ? x - width : x,
+        y1: y - 12,
+        x2: flip ? x : x + width,
+        y2: y + 4,
+      };
+
+      const isForced = forced.has(node.star.id);
+      if (!isForced && boxes.some((placed) => overlap(placed, box))) {
+        node.label.style.display = "none";
+        continue;
+      }
+
+      boxes.push(box);
+    }
+  }
+
+  function paintRoute(): void {
+    const from = hooks.getFrom();
+    const to = hooks.getTo();
+    const forced = new Set<string>([from, to, "sun", ...sceneLabels]);
+    if (selection?.kind === "star") forced.add(selection.id);
+
+    const points: Vec2[] = [];
+
+    routeLayer.replaceChildren();
+    if (page === "route") {
+      for (const segment of scene) {
+        const a = worldPoints.get(segment.from);
+        const b = worldPoints.get(segment.to);
+        if (!a || !b) continue;
+
+        const p1 = worldToScreen(camera, view, a);
+        const p2 = worldToScreen(camera, view, b);
+        if (points.length === 0) points.push(p1);
+        points.push(p2);
+
+        const path = svgEl("path");
+        path.setAttribute("d", `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
+        path.setAttribute("class", segment.type === "wormhole" ? "r warp on" : "r on");
+        routeLayer.append(path);
+      }
+    }
+
+    track = points.length >= 2 ? buildTrack(points) : null;
+
+    for (const node of nodes) {
+      node.circle.setAttribute("cx", node.screen.x.toFixed(2));
+      node.circle.setAttribute("cy", node.screen.y.toFixed(2));
+      node.circle.setAttribute("class", [
+        node.star.id === from || node.star.id === to ? "end" : "",
+        selection?.kind === "star" && selection.id === node.star.id ? "sel" : "",
+      ].filter(Boolean).join(" "));
+    }
+
+    layoutLabels(forced);
+    placeShip();
+    positionCard();
+  }
+
+  function paintPins(): void {
+    pinLayer.replaceChildren();
+    if (page !== "home" && page !== "route") return;
+
+    for (const pin of pins) {
+      const screen = worldToScreen(camera, view, { x: pin.x, y: pin.y });
+      const halo = svgEl("circle");
+      halo.setAttribute("cx", screen.x.toFixed(2));
+      halo.setAttribute("cy", screen.y.toFixed(2));
+      halo.setAttribute("r", "8");
+      halo.setAttribute("class", selection?.kind === "pin" && selection.id === pin.id ? "pin-halo sel" : "pin-halo");
+
+      const dot = svgEl("circle");
+      dot.setAttribute("cx", screen.x.toFixed(2));
+      dot.setAttribute("cy", screen.y.toFixed(2));
+      dot.setAttribute("r", "3");
+      dot.setAttribute("class", "pin-dot");
+
+      pinLayer.append(halo, dot);
+    }
+  }
+
+  function syncArt(): void {
+    const key = `${currentShip.id}:${shipState}`;
+    if (key === artKey) return;
+
+    const sprite = spriteOf(currentShip.id, shipState);
+    applySprite(shipArt, sprite);
+    artKey = key;
+  }
+
+  function placeShip(): TrackSample | null {
+    if (page !== "route") {
+      shipGroup.style.display = "none";
+      return null;
+    }
+
+    const sample = track ? sampleTrack(track, progress) : null;
+    if (!sample) {
+      shipGroup.style.display = "none";
+      return null;
+    }
+
+    shipGroup.style.display = "";
+    syncArt();
+    shipGroup.setAttribute(
+      "transform",
+      `translate(${sample.x.toFixed(2)} ${sample.y.toFixed(2)}) rotate(${sample.headingDeg.toFixed(2)})`,
+    );
+    return sample;
+  }
+
+  function nearestPin(screen: Vec2): Pin | null {
+    let best: Pin | null = null;
+    let bestDistance = HIT_RADIUS;
+
+    for (const pin of pins) {
+      const point = worldToScreen(camera, view, { x: pin.x, y: pin.y });
+      const distance = Math.hypot(point.x - screen.x, point.y - screen.y);
+      if (distance <= bestDistance) {
+        best = pin;
+        bestDistance = distance;
+      }
+    }
+
+    return best;
+  }
+
+  function starAt(screen: Vec2): Star | null {
+    let best: Star | null = null;
+    let bestDistance = HIT_RADIUS;
+
+    for (const node of nodes) {
+      const distance = Math.hypot(node.screen.x - screen.x, node.screen.y - screen.y);
+      if (distance <= bestDistance) {
+        best = node.star;
+        bestDistance = distance;
+      }
+    }
+
+    return best;
+  }
+
+  function selectedStar(): Star | null {
+    if (selection?.kind !== "star") return null;
+    return stars.find((star) => star.id === selection?.id) ?? null;
+  }
+
+  function selectedPin(): Pin | null {
+    if (selection?.kind !== "pin") return null;
+    return pins.find((pin) => pin.id === selection?.id) ?? null;
+  }
+
+  function cardButton(label: string, action: () => void, danger = false): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    if (danger) button.className = "danger";
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  function buildStarCard(star: Star): void {
+    card.replaceChildren();
+
+    const head = document.createElement("div");
+    head.className = "head";
+
+    const name = document.createElement("strong");
+    name.className = "name";
+    name.textContent = nameOf(star);
+
+    const close = cardButton("×", () => closeOverlays());
+    close.className = "close";
+    close.setAttribute("aria-label", isEnglish() ? "Close" : "关闭");
+    head.append(name, close);
+
+    const distance = document.createElement("div");
+    distance.className = "meta";
+    const distanceLabel = document.createElement("span");
+    distanceLabel.textContent = isEnglish() ? "From the Sun" : "距太阳";
+    const distanceValue = document.createElement("span");
+    distanceValue.textContent = formatDistance(star.distanceLy, getUnit());
+    distance.append(distanceLabel, distanceValue);
+
+    const coords = document.createElement("div");
+    coords.className = "meta";
+    const coordsLabel = document.createElement("span");
+    coordsLabel.textContent = isEnglish() ? "RA / Dec" : "赤经 / 赤纬";
+    const coordsValue = document.createElement("span");
+    coordsValue.textContent = `${raText(star.raDeg)} · ${decText(star.decDeg)}`;
+    coords.append(coordsLabel, coordsValue);
+
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    acts.append(
+      cardButton(isEnglish() ? "Set as origin" : "设为起点", () => {
+        hooks.setFrom(star.id);
+        closeOverlays();
+      }),
+      cardButton(isEnglish() ? "Set as destination" : "设为终点", () => {
+        hooks.setTo(star.id);
+        closeOverlays();
+      }),
+    );
+
+    card.append(head, distance, coords, acts);
+    card.hidden = false;
+  }
+
+  function buildPinCard(pin: Pin): void {
+    card.replaceChildren();
+
+    const head = document.createElement("div");
+    head.className = "head";
+
+    const name = document.createElement("strong");
+    name.className = "name";
+    name.textContent = isEnglish() ? "Saved pin" : "收藏点";
+
+    const close = cardButton("×", () => closeOverlays());
+    close.className = "close";
+    close.setAttribute("aria-label", isEnglish() ? "Close" : "关闭");
+    head.append(name, close);
+
+    const nearest = nearestStar({ x: pin.x, y: pin.y }, stars);
+
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = isEnglish()
+      ? "A pin has no depth coordinate. Navigating here sets the destination to the nearest star on the top-down map."
+      : "收藏点没有深度坐标，「导航到这里」会把终点设为俯视图上最近的那颗星。";
+
+    const target = document.createElement("div");
+    target.className = "meta";
+    const targetLabel = document.createElement("span");
+    targetLabel.textContent = isEnglish() ? "Nearest star" : "最近的星";
+    const targetValue = document.createElement("span");
+    targetValue.textContent = nearest ? nameOf(nearest) : "—";
+    target.append(targetLabel, targetValue);
+
+    const acts = document.createElement("div");
+    acts.className = "acts";
+
+    if (nearest) {
+      acts.append(cardButton(isEnglish() ? "Navigate here" : "导航到这里", () => {
+        hooks.setTo(nearest.id);
+        closeOverlays();
+      }));
+    }
+
+    acts.append(cardButton(isEnglish() ? "Delete pin" : "删除标记", () => {
+      pins = pins.filter((entry) => entry.id !== pin.id);
+      savePins(pins);
+      closeOverlays();
+    }, true));
+
+    card.append(head, note, target, acts);
+    card.hidden = false;
+  }
+
+  function buildCard(): void {
+    const star = selectedStar();
+    if (star) {
+      card.dataset.key = `star:${star.id}`;
+      buildStarCard(star);
+      return;
+    }
+
+    const pin = selectedPin();
+    if (pin) {
+      card.dataset.key = `pin:${pin.id}`;
+      buildPinCard(pin);
+      return;
+    }
+
+    card.hidden = true;
+  }
+
+  function positionCard(): void {
+    if (card.hidden) return;
+
+    const anchor = cardAnchor();
+    if (!anchor) return;
+
+    const width = card.offsetWidth;
+    const height = card.offsetHeight;
+    const rect = stage.getBoundingClientRect();
+
+    let left = anchor.x + 16;
+    if (left + width > rect.width - 8) left = anchor.x - 16 - width;
+    left = clamp(left, 8, Math.max(8, rect.width - width - 8));
+
+    let top = anchor.y - height / 2;
+    top = clamp(top, 8, Math.max(8, rect.height - height - 8));
+
+    card.style.left = `${left.toFixed(1)}px`;
+    card.style.top = `${top.toFixed(1)}px`;
+  }
+
+  function cardAnchor(): Vec2 | null {
+    if (selection?.kind === "star") {
+      const node = nodes.find((entry) => entry.star.id === selection?.id);
+      return node ? node.screen : null;
+    }
+
+    if (selection?.kind === "pin") {
+      const pin = pins.find((entry) => entry.id === selection?.id);
+      return pin ? worldToScreen(camera, view, { x: pin.x, y: pin.y }) : null;
+    }
+
+    return null;
+  }
+
+  function showMenu(point: Vec2, star: Star | null, pin: Pin | null, world: Vec2): void {
+    menu.replaceChildren();
+
+    if (star) {
+      const from = document.createElement("button");
+      from.type = "button";
+      from.textContent = isEnglish() ? "Set as origin" : "设为起点";
+      from.addEventListener("click", () => {
+        hooks.setFrom(star.id);
+        menu.hidden = true;
+      });
+
+      const to = document.createElement("button");
+      to.type = "button";
+      to.textContent = isEnglish() ? "Set as destination" : "设为终点";
+      to.addEventListener("click", () => {
+        hooks.setTo(star.id);
+        menu.hidden = true;
+      });
+
+      menu.append(from, to);
+    }
+
+    if (pin) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "danger";
+      remove.textContent = isEnglish() ? "Delete pin" : "删除此标记";
+      remove.addEventListener("click", () => {
+        pins = pins.filter((entry) => entry.id !== pin.id);
+        savePins(pins);
+        menu.hidden = true;
+        render();
+      });
+      menu.append(remove);
+    }
+
+    const add = document.createElement("button");
+    add.type = "button";
+    add.textContent = isEnglish() ? "Mark this spot" : "在此标记";
+    add.addEventListener("click", () => {
+      const created: Pin = {
+        id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        x: world.x,
+        y: world.y,
+      };
+      pins = addPin(pins, created);
+      savePins(pins);
+      selection = { kind: "pin", id: created.id };
+      menu.hidden = true;
+      buildCard();
+      render();
+    });
+    menu.append(add);
+
+    menu.hidden = false;
+
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const rect = stage.getBoundingClientRect();
+    const left = clamp(point.x, 4, Math.max(4, rect.width - width - 4));
+    const top = clamp(point.y, 4, Math.max(4, rect.height - height - 4));
+
+    menu.style.left = `${left.toFixed(1)}px`;
+    menu.style.top = `${top.toFixed(1)}px`;
+  }
+
+  function localPoint(event: PointerEvent | WheelEvent | MouseEvent): Vec2 {
+    const rect = svg.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  function render(): void {
+    svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
+
+    for (const node of nodes) {
+      node.screen = worldToScreen(camera, view, node.world);
+    }
+
+    paintPins();
+    if (selection) {
+      const key = `${selection.kind}:${selection.id}`;
+      if (card.hidden || card.dataset.key !== key) buildCard();
+    } else {
+      card.hidden = true;
+    }
+    paintRoute();
+  }
+
+  // —— 页面切换：只有首页与路线页显示星图 ——
+  const initialPage = main?.dataset.page === "route" ? "route" : "home";
+  setPage(initialPage);
+  document.addEventListener("astra:page", (event) => {
+    const detail = (event as CustomEvent<string>).detail;
+    if (typeof detail === "string") setPage(detail);
+  });
+
+  // —— 尺寸：viewBox 跟随元素实际像素，窗口变化不重置相机 ——
+  const observer = new ResizeObserver(() => syncView());
+  observer.observe(svg);
+  syncView();
+
+  // —— 缩放：以鼠标位置为中心 ——
+  svg.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    menu.hidden = true;
+
+    const raw = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    const factor = Math.exp(-clamp(raw, -300, 300) * 0.0016);
+    camera = zoomAt(camera, view, localPoint(event), factor, limits);
+    fitted = true;
+    render();
+  }, { passive: false });
+
+  // —— 拖动与点选 ——
+  svg.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+
+    svg.setPointerCapture(event.pointerId);
+    const point = localPoint(event);
+    pending = { id: event.pointerId, x: point.x, y: point.y, dragged: false };
+    suppressPointer = false;
+    svg.classList.add("dragging");
+  });
+
+  svg.addEventListener("pointermove", (event) => {
+    if (!pending || pending.id !== event.pointerId) return;
+
+    const point = localPoint(event);
+    const dx = point.x - pending.x;
+    const dy = point.y - pending.y;
+
+    if (!pending.dragged && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+      pending.dragged = true;
+      suppressPointer = true;
+      menu.hidden = true;
+    }
+
+    if (!pending.dragged) return;
+
+    camera = panBy(camera, dx, dy);
+    fitted = true;
+    pending.x = point.x;
+    pending.y = point.y;
+    render();
+  });
+
+  const finishPointer = (event: PointerEvent): void => {
+    if (!pending || pending.id !== event.pointerId) return;
+
+    const dragged = pending.dragged;
+    pending = null;
+    svg.classList.remove("dragging");
+
+    if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
+
+    if (dragged || suppressPointer) {
+      suppressPointer = false;
+      return;
+    }
+
+    const point = localPoint(event);
+    const star = starAt(point);
+    const pin = star ? null : nearestPin(point);
+
+    if (star) {
+      selection = { kind: "star", id: star.id };
+      menu.hidden = true;
+      render();
+      return;
+    }
+
+    if (pin) {
+      selection = { kind: "pin", id: pin.id };
+      menu.hidden = true;
+      render();
+      return;
+    }
+
+    closeOverlays();
+  };
+
+  svg.addEventListener("pointerup", finishPointer);
+  svg.addEventListener("pointercancel", () => {
+    pending = null;
+    suppressPointer = false;
+    svg.classList.remove("dragging");
+  });
+
+  // —— 右键菜单 ——
+  svg.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+
+    const point = localPoint(event);
+    const star = starAt(point);
+    const pin = star ? null : nearestPin(point);
+    const world = screenToWorld(camera, view, point);
+
+    selection = null;
+    card.hidden = true;
+    showMenu(point, star, pin, world);
+  });
+
+  // —— Esc 关闭卡片与菜单 ——
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeOverlays();
+  });
+
+  // —— 回到全图 ——
+  const fitButton = document.getElementById("fit");
+  fitButton?.addEventListener("click", () => {
+    camera = fitPoints([...worldPoints.values()], view, PADDING);
+    fitted = true;
+    render();
+  });
+
+  onLangChange(() => {
+    render();
+    if (!card.hidden) buildCard();
+  });
+
+  function setScene(segments: SceneSegment[], labels: Iterable<string>): void {
+    scene = segments;
+    sceneLabels = new Set(labels);
+    render();
+  }
+
+  function place(next: number): TrackSample | null {
+    progress = clamp(next, 0, 1);
+    return placeShip();
+  }
+
+  function setShip(next: Ship, state: ShipState): void {
+    currentShip = next;
+    shipState = state;
+    syncArt();
+  }
+
+  function refresh(): void {
+    render();
+    if (!card.hidden) buildCard();
+  }
+
+  return { setScene, place, setShip, refresh };
 }

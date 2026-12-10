@@ -15,6 +15,10 @@ export function showPage(id: string): void {
     .querySelectorAll<HTMLElement>("main section")
     .forEach((section) => section.classList.toggle("on", section.id === id));
 
+  // 布局按当前页面切换：首页与路线页显示全屏星图，其他页照旧滚动
+  const main = document.querySelector<HTMLElement>("main");
+  if (main) main.dataset.page = id;
+
   document.querySelectorAll<HTMLButtonElement>("[data-p]").forEach((tab) => {
     tab.classList.toggle("on", tab.dataset.p === id);
   });

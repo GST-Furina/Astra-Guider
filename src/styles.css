@@ -1266,3 +1266,415 @@ path.r.warp.on {
     grid-column: 1 / -1;
   }
 }
+/* ---------- 第八步A：全屏星图 ---------- */
+
+main {
+  position: relative;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+main[data-page="home"],
+main[data-page="route"] {
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: none;
+}
+
+main[data-page="home"] #stage,
+main[data-page="route"] #stage {
+  display: block;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: block;
+  background: var(--bg);
+  border-radius: 0;
+  box-shadow: none;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#map.dragging {
+  cursor: grabbing;
+}
+
+#map .map-label {
+  fill: var(--mute);
+  font-size: 13px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+#map circle {
+  fill: var(--ink);
+}
+
+#map circle.end {
+  fill: var(--go);
+}
+
+#map circle.sel {
+  fill: var(--go);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+#map path.r {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+#map path.r.on {
+  stroke: var(--go);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 6;
+}
+
+#map path.r.warp.on {
+  stroke: var(--warp);
+}
+
+#map .pin-halo {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+
+#map .pin-halo.sel {
+  stroke-width: 2.5;
+}
+
+#map .pin-dot {
+  fill: var(--warp);
+}
+
+#fit {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 6;
+  pointer-events: auto;
+  background: var(--panel);
+  box-shadow: 0 2px 10px #0002;
+}
+
+/* 首页浮层：标题、搜索与两个订单框暂时压在星图上，8D 再重做 */
+main[data-page="home"] > #home.on,
+main[data-page="route"] > #route.on {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  max-width: none;
+  margin: 0;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#home .hero {
+  margin: 8vh auto 18px;
+  pointer-events: auto;
+}
+
+#home > .box {
+  width: min(560px, 100%);
+  align-self: center;
+  padding: 12px 16px;
+}
+
+/* 路线页：控件收进右侧面板，地图占满整页 */
+#route-panel {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 308px;
+  max-height: calc(100% - 36px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 10px 30px #0002;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+#route-panel .panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#route-panel .panel-head strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#route-panel .panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding-right: 2px;
+  overflow: auto;
+}
+
+#route-panel.folded .panel-body {
+  display: none;
+}
+
+#route-panel .panel-body > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+#route-panel .ctl {
+  flex: initial;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+#route-panel .ctl > span {
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--mute);
+}
+
+#route-panel .ctl select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#route-panel .ctl input[type="range"] {
+  width: 100%;
+  min-width: 0;
+}
+
+#route-panel .ctl output {
+  min-width: 0;
+  align-self: flex-end;
+  font-size: 12px;
+}
+
+#route-panel .ctl.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+#route-panel .ctl.check > span {
+  font-size: 13px;
+}
+
+#route-panel .panel-body > .row.actions {
+  display: flex;
+}
+
+#route-panel .panel-body > .row .pick {
+  flex: 1 1 0;
+}
+
+#route-panel .sub {
+  flex-wrap: wrap;
+}
+
+#route-panel .sub select {
+  flex: 1 1 100%;
+}
+
+#route-panel .box {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.pick.small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+/* 点选信息卡与右键菜单 */
+.map-card {
+  position: absolute;
+  z-index: 7;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px #0003;
+}
+
+.map-card .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-card .name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.map-card .close {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--mute);
+  cursor: pointer;
+}
+
+.map-card .meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-card .note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mute);
+}
+
+.map-card .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.map-card .acts button {
+  flex: 1 1 auto;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.map-card .acts button:hover {
+  border-color: var(--go);
+  color: var(--go);
+  background: var(--tint);
+}
+
+.map-card .acts button.danger {
+  color: #d93025;
+}
+
+.map-menu {
+  position: absolute;
+  z-index: 7;
+  min-width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px #0003;
+}
+
+.map-menu button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-menu button:hover {
+  background: var(--tint);
+}
+
+.map-menu button.danger {
+  color: #d93025;
+}
+
+@media (max-width: 640px) {
+  main[data-page="home"] > #home.on,
+  main[data-page="route"] > #route.on {
+    padding: 10px;
+  }
+
+  #fit {
+    top: 10px;
+    left: 10px;
+  }
+
+  #route-panel {
+    top: auto;
+    right: 10px;
+    bottom: 10px;
+    left: 10px;
+    width: auto;
+    max-height: 56%;
+  }
+
+  #home .hero {
+    margin: 4vh auto 12px;
+  }
+
+  #home > .box {
+    width: 100%;
+    font-size: 13px;
+  }
+
+  .map-card {
+    width: min(240px, calc(100vw - 40px));
+  }
+}
