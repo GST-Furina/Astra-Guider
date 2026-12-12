@@ -43,6 +43,8 @@ const LABEL_GAP = 2;
 
 /** 虫洞口的实际尺度（光年）：图标外那圈虚线范围环按它换算像素 */
 export const WORMHOLE_RANGE_LY = 0.3;
+/** 虫洞进出的屏幕位移：从口前 48px 漂进、从口中心漂出 48px */
+export const WORMHOLE_MOUTH_PX = 48;
 /** 范围环小于这个像素数就不画，免得一屏全是碎点 */
 const WORMHOLE_RING_MIN_PX = 10;
 
@@ -341,12 +343,13 @@ export function initStarMap(
   let flightFrame: FlightFrame | null = null;
   let flightHeading = 0;
   let following = true;
-  let effectKey = "";
-  let ring: SVGCircleElement | null = null;
   let flashKey = "";
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
+  let pulseKey = "";
+  let pulseTimer: number | null = null;
+  let pulsing: string[] = [];
   let bodyScale = "1.000 1.000";
   let chargeOn = false;
   let burstOn = false;
@@ -759,7 +762,9 @@ export function initStarMap(
       if (!world) continue;
       const screen = worldToScreen(camera, view, world);
       node.g.setAttribute("transform", `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)})`);
-      node.g.setAttribute("class", wormActive.has(id) ? "worm-icon on" : "worm-icon dim");
+      // 亮起动画期间不要覆盖掉 pulse 类，否则出来按帧刷新会把绽开效果冲掉
+      const cls = `worm-icon ${wormActive.has(id) ? "on" : "dim"}${pulsing.includes(id) ? " pulse" : ""}`;
+      if (node.g.getAttribute("class") !== cls) node.g.setAttribute("class", cls);
 
       if (ringPx >= WORMHOLE_RING_MIN_PX) {
         node.range.setAttribute("r", ringPx.toFixed(1));
@@ -902,18 +907,94 @@ export function initStarMap(
       return;
     }
 
-    const screen = worldToScreen(camera, view, world);
-    shipGroup.style.display = flightFrame.visible ? "" : "none";
+    const placed = wormholeScreenFx(flightFrame, worldToScreen(camera, view, world));
+    shipGroup.style.display = flightFrame.visible && placed.visible ? "" : "none";
     syncArt();
     applyFoldStretch(flightFrame);
-    shipGroup.setAttribute("opacity", flightFrame.opacity.toFixed(2));
+    shipGroup.setAttribute("opacity", placed.opacity.toFixed(2));
     shipGroup.setAttribute(
       "transform",
-      `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
+      `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${placed.scale.toFixed(3)})`,
     );
 
     placeFoldLine(flightFrame);
     updateEffects();
+  }
+
+  /** 让虫洞图标亮一下：进出时两端同时亮，出洞时只亮出口。 */
+  function pulseWormIcons(ids: readonly string[]): void {
+    for (const id of pulsing) wormNodes.get(id)?.g.classList.remove("pulse");
+    pulsing = [...new Set(ids)];
+    for (const id of pulsing) wormNodes.get(id)?.g.classList.add("pulse");
+    if (pulseTimer !== null) window.clearTimeout(pulseTimer);
+    pulseTimer = window.setTimeout(() => {
+      for (const id of pulsing) wormNodes.get(id)?.g.classList.remove("pulse");
+      pulsing = [];
+      pulseTimer = null;
+    }, 1000);
+  }
+
+  /** 虫洞进出的屏幕空间表现：口在恒星上，星舰从口前 48px 漂进口中心、
+      缩进去，再从出口中心放大漂出 48px。只改画面，不动飞行模型的距离与时长。 */
+  function wormholeScreenFx(
+    frame: FlightFrame,
+    base: Vec2,
+  ): { x: number; y: number; scale: number; opacity: number; visible: boolean } {
+    const plain = { x: base.x, y: base.y, scale: frame.scale, opacity: frame.opacity, visible: true };
+    if (frame.type !== "wormhole") return plain;
+
+    const rad = (flightHeading * Math.PI) / 180;
+    const dx = Math.sin(rad);
+    const dy = -Math.cos(rad);
+    const t = clamp(frame.phaseT, 0, 1);
+    const ease = Math.sin((Math.PI / 2) * Math.min(1, Math.max(0, t)));
+
+    if (frame.phase === "worm-approach") {
+      // 从口前漂进口中心并减速；前三成先缓出，避免离开上一段巡航位置时跳一下
+      const mouth = worldPoints.get(frame.from);
+      if (!mouth) return plain;
+      const center = worldToScreen(camera, view, mouth);
+      const slowIn = Math.min(1, t / 0.16);
+      const offset = WORMHOLE_MOUTH_PX * (1 - ease) * slowIn;
+      return { ...plain, x: center.x - dx * offset, y: center.y - dy * offset };
+    }
+
+    if (frame.phase === "worm-entry") {
+      // 缩进口中心
+      const mouth = worldPoints.get(frame.from);
+      if (!mouth) return plain;
+      const center = worldToScreen(camera, view, mouth);
+      return {
+        x: center.x,
+        y: center.y,
+        scale: Math.max(0.12, frame.scale * (1 - 0.85 * t)),
+        opacity: Math.max(0, frame.opacity * (1 - t)),
+        visible: t < 1,
+      };
+    }
+
+    if (frame.phase === "worm-exit") {
+      // 从出口中心放大浮现，沿朝向漂出约 48px
+      return {
+        ...plain,
+        x: base.x + dx * WORMHOLE_MOUTH_PX * ease,
+        y: base.y + dy * WORMHOLE_MOUTH_PX * ease,
+        scale: Math.max(0.12, frame.scale * (0.2 + 0.8 * Math.min(1, t * 1.6))),
+        opacity: Math.min(1, t * 2),
+      };
+    }
+
+    if (frame.phase === "worm-settle") {
+      // 漂出的位移在稳定段收回来，下一段开始时正好回到航线上，不跳位
+      const back = 1 - ease;
+      return {
+        ...plain,
+        x: base.x + dx * WORMHOLE_MOUTH_PX * back,
+        y: base.y + dy * WORMHOLE_MOUTH_PX * back,
+      };
+    }
+
+    return plain;
   }
 
   /** 折跃的舰上表现：蓄能小环脉动、消失时拉长变细、出现时小环绽开。
@@ -982,40 +1063,32 @@ export function initStarMap(
     const frame = flightFrame;
     if (!frame || page !== "route") {
       effectLayer.replaceChildren();
-      effectKey = "";
-      ring = null;
       return;
     }
 
-    // 折跃是舰载能力：不在恒星上画光环，效果全在舰体上（见 applyFoldStretch）
-    let kind: "worm" | null = null;
-    let at: Vec2 | null = null;
-    if (frame.type === "wormhole" && frame.phase === "worm-entry") {
-      kind = "worm";
-      // 入口出现在星舰当前贴近的位置，而不是恒星中心
-      at = shipWorldOf(frame) ?? worldPoints.get(frame.from) ?? null;
-    } else if (frame.type === "wormhole" && frame.phase === "worm-exit") {
-      kind = "worm";
-      at = worldPoints.get(frame.to) ?? null;
-    }
-
-    const key = kind && at ? `${frame.legIndex}:${kind}:${at.x.toFixed(2)}:${at.y.toFixed(2)}` : "";
-    if (key !== effectKey) {
-      effectLayer.replaceChildren();
-      effectKey = key;
-      ring = null;
-      if (kind) {
-        ring = svgEl("circle");
-        ring.setAttribute("r", (22 + shipLength * 0.12).toFixed(1));
-        ring.setAttribute("class", `fx-ring fx-${kind}`);
-        effectLayer.append(ring);
+    // 虫洞口由常驻图标承担：进出口不再额外画紫色圆环
+    // 进入时两端图标一起亮约 1 秒，出洞时出口图标再绽开一次
+    if (frame.type === "wormhole") {
+      if (frame.phase === "worm-approach") {
+        // 贴近虫洞口时入口图标先绽开一次
+        const key = `${frame.legIndex}:approach`;
+        if (pulseKey !== key) {
+          pulseKey = key;
+          pulseWormIcons([frame.from]);
+        }
+      } else if (frame.phase === "worm-entry") {
+        const key = `${frame.legIndex}:entry`;
+        if (pulseKey !== key) {
+          pulseKey = key;
+          pulseWormIcons([frame.from, frame.to]);
+        }
+      } else if (frame.phase === "worm-exit") {
+        const key = `${frame.legIndex}:exit-bloom`;
+        if (pulseKey !== key) {
+          pulseKey = key;
+          pulseWormIcons([frame.to]);
+        }
       }
-    }
-
-    if (ring && at) {
-      const screen = worldToScreen(camera, view, at);
-      ring.setAttribute("cx", screen.x.toFixed(2));
-      ring.setAttribute("cy", screen.y.toFixed(2));
     }
 
     // 虫洞切换：单次白闪，峰值 0.55、约 0.35 秒；减少动态时直接跳过
@@ -1553,8 +1626,6 @@ export function initStarMap(
 
   function resetFlightFx(): void {
     effectLayer.replaceChildren();
-    effectKey = "";
-    ring = null;
     flash.classList.remove("on");
     flash.hidden = true;
     toast.hidden = true;
@@ -1632,7 +1703,6 @@ export function initStarMap(
     artKey = "";
     applyShipDecor();
     syncArt();
-    if (ring) ring.setAttribute("r", (22 + shipLength * 0.12).toFixed(1));
     if (flightFrame) placeFlightShip();
     else placeShip();
   }

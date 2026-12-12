@@ -1691,6 +1691,27 @@ main[data-page="route"] #stage {
   }
 }
 
+/* 进出虫洞时两端图标亮起并绽开：旋转仍由螺旋自己做，绽开只动它外面的小组 */
+#map .worm-glyph {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+#map .worm-icon.pulse .worm-spiral {
+  stroke-width: 2.6;
+  opacity: 1;
+}
+
+#map .worm-icon.pulse .worm-glyph {
+  animation: worm-bloom 0.9s ease-out both;
+}
+
+@keyframes worm-bloom {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.55); }
+  100% { transform: scale(1); }
+}
+
 @keyframes worm-breath {
   0%,
   100% {
@@ -1706,7 +1727,8 @@ main[data-page="route"] #stage {
 
 @media (prefers-reduced-motion: reduce) {
   #map .worm-spiral,
-  #map .worm-range {
+  #map .worm-range,
+  #map .worm-glyph {
     animation: none;
   }
 }
@@ -2399,3 +2421,4 @@ main[data-page="route"] > #route.on {
 #flight-hud.system .hud-follow {
   display: none;
 }
+
