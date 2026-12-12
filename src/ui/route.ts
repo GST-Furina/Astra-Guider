@@ -72,6 +72,12 @@ const TYPE_LABELS: Record<SegmentType, Bilingual> = {
   wormhole: { zh: "虫洞", en: "wormhole" },
 };
 
+/** HUD 航段字段里注明这类航段的性质：折跃是舰载能力，虫洞是虚构结构。 */
+const LEG_TYPE_LABELS: Record<"fold" | "wormhole", Bilingual> = {
+  fold: { zh: "折跃（舰载）", en: "fold (ship)" },
+  wormhole: { zh: "虫洞（虚构）", en: "wormhole (fiction)" },
+};
+
 /** 系内只有一段巡航，阶段名单独给，不混进星际段的阶段表。 */
 const SYSTEM_PHASE: Bilingual = { zh: "恒星系内", en: "In-system" };
 /** 星际段抵达恒星后淡入系内视图的时长；reduced-motion 下直接切 */
@@ -82,15 +88,15 @@ const NOMINAL_VIEW = { width: 900, height: 620 };
 const PHASE_LABELS: Record<FlightFrame["phase"], Bilingual> = {
   cruise: { zh: "巡航", en: "Cruise" },
   "fold-decel": { zh: "减速待命", en: "Decelerating" },
-  "fold-charge": { zh: "蓄能", en: "Charging" },
-  "fold-vanish": { zh: "折跃", en: "Folding" },
-  "fold-appear": { zh: "抵达", en: "Arriving" },
-  "fold-settle": { zh: "稳定", en: "Settling" },
-  "worm-approach": { zh: "接近虫洞", en: "Approaching" },
-  "worm-entry": { zh: "进入虫洞", en: "Entering" },
-  "worm-switch": { zh: "穿越中", en: "In transit" },
-  "worm-exit": { zh: "出口", en: "Exiting" },
-  "worm-settle": { zh: "稳定", en: "Settling" },
+  "fold-charge": { zh: "折跃蓄能", en: "Charging fold" },
+  "fold-vanish": { zh: "折跃中", en: "Folding" },
+  "fold-appear": { zh: "折跃中", en: "Folding" },
+  "fold-settle": { zh: "折跃完成", en: "Fold done" },
+  "worm-approach": { zh: "接近虫洞", en: "Approaching wormhole" },
+  "worm-entry": { zh: "穿越虫洞", en: "In wormhole" },
+  "worm-switch": { zh: "穿越虫洞", en: "In wormhole" },
+  "worm-exit": { zh: "离开虫洞", en: "Leaving wormhole" },
+  "worm-settle": { zh: "离开虫洞", en: "Leaving wormhole" },
 };
 
 interface Elements {
@@ -405,7 +411,9 @@ function renderHud(frame: FlightFrame, force = false): void {
   ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
   ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
   ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
-  ui.hudLeg.textContent = `${frame.legIndex + 1}/${flight.legs.length}`;
+  const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;
+  const legNote = legType ? ` · ${t(LEG_TYPE_LABELS[legType])}` : "";
+  ui.hudLeg.textContent = `${frame.legIndex + 1}/${flight.legs.length}${legNote}`;
 }
 
 function showHud(frame: FlightFrame): void {
@@ -582,10 +590,15 @@ function renderPlans(): void {
 
     const head = document.createElement("span");
     head.className = "plan-head";
+    const title = document.createElement("span");
+    title.className = "plan-title";
+    if (plan.foldCount > 0) title.append(routeIcon("fold"));
+    if (plan.wormholeCount > 0) title.append(routeIcon("wormhole"));
     const name = document.createElement("span");
     name.className = "plan-name";
     name.textContent = t(PLAN_LABELS[plan.kind]);
-    head.append(name);
+    title.append(name);
+    head.append(title);
 
     const stats = document.createElement("span");
     stats.className = "plan-stats";
@@ -840,6 +853,29 @@ function syncWormholeIcons(): void {
   map.setWormholes(wormholeOn, WORMHOLES, active);
 }
 
+/** 折跃用双箭头、虫洞用螺旋：图例、方案卡、航段行共用同一个 SVG 图标。 */
+function routeIcon(kind: "fold" | "wormhole"): SVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", `route-icon ${kind}`);
+  const folds = kind === "fold"
+    ? ["M4 6 L11 12 L4 18", "M11 6 L18 12 L11 18"]
+    : ["M12 12 a1 1 0 0 1 1 0 a1.6 1.6 0 0 1 -1.6 1.6 a2.2 2.2 0 0 1 -2.2 -2.2 a3 3 0 0 1 3 -3 a3.8 3.8 0 0 1 3.8 3.8"];
+  for (const d of folds) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", kind === "fold" ? "1.8" : "2.1");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+  }
+  return svg;
+}
+
 /** 地图图例：巡航实线、折跃虚线、虫洞弧线、三维直线。 */
 function renderLegend(): void {
   if (!ui) return;
@@ -854,11 +890,16 @@ function renderLegend(): void {
   const nodes = items.map((item) => {
     const span = document.createElement("span");
     span.className = "legend-item";
-    const dash = document.createElement("i");
-    dash.className = `legend-line ${item.cls}`;
+    const marker = item.cls === "fold" || item.cls === "worm"
+      ? routeIcon(item.cls === "fold" ? "fold" : "wormhole")
+      : (() => {
+        const dash = document.createElement("i");
+        dash.className = `legend-line ${item.cls}`;
+        return dash;
+      })();
     const text = document.createElement("span");
     text.textContent = isEnglish() ? item.en : item.zh;
-    span.append(dash, text);
+    span.append(marker, text);
     return span;
   });
 

@@ -2422,3 +2422,20 @@ main[data-page="route"] > #route.on {
   display: none;
 }
 
+/* === 折跃/虫洞的 SVG 小图标（图例、方案卡、航段行共用） === */
+.route-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.route-icon.fold { color: var(--fold); }
+.route-icon.wormhole { color: var(--warp); }
+.legend-item .route-icon { margin-right: 6px; }
+.plan-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.plan-title .route-icon { margin-right: 0; }
