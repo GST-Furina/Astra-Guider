@@ -31,6 +31,8 @@ const FOLD_SETTLE_RAW = 0.4;
 
 /** 虫洞：接近 → 入口缩入 → 切换 → 出口浮现 → 稳定。 */
 const WORM_APPROACH_RAW = 1.2;
+/** 虫洞接近阶段最多走完的弦线比例；入口处仍在起点附近，跳跃在切换瞬间发生。 */
+const WORM_APPROACH_PATH = 0.12;
 const WORM_ENTRY_SECONDS = 1.0;
 const WORM_SWITCH_SECONDS = 0.4;
 const WORM_EXIT_SECONDS = 1.0;
@@ -181,6 +183,9 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
 
   for (const segment of segments) {
     const distance = Math.max(0, num(segment.distanceLy, 0));
+    const visualDistance = segment.type === "wormhole"
+      ? Math.max(0, num(segment.spanLy, 0))
+      : distance;
     if (segment.type === "cruise") {
       travelDistanceLy += distance;
       const cruise = Math.max(CRUISE_MIN_SECONDS, distance / 1.6);
@@ -189,7 +194,8 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
       travelDistanceLy += distance;
       raw.push({ cruise: 0, flex: FOLD_DECEL_RAW + FOLD_SETTLE_RAW, fixed: FOLD_CHARGE_SECONDS + FOLD_VANISH_SECONDS + FOLD_APPEAR_SECONDS, type: segment.type, distanceLy: distance });
     } else {
-      raw.push({ cruise: 0, flex: WORM_APPROACH_RAW + WORM_SETTLE_RAW, fixed: WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS + WORM_EXIT_SECONDS, type: segment.type, distanceLy: 0 });
+      travelDistanceLy += visualDistance;
+      raw.push({ cruise: 0, flex: WORM_APPROACH_RAW + WORM_SETTLE_RAW, fixed: WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS + WORM_EXIT_SECONDS, type: segment.type, distanceLy: visualDistance });
     }
   }
 
@@ -248,7 +254,7 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
       type: segment.type,
       from: segment.from,
       to: segment.to,
-      distanceLy: Math.max(0, num(segment.distanceLy, 0)),
+      distanceLy: entry.distanceLy,
       duration,
       start: cursor,
       phases,
@@ -391,13 +397,20 @@ export function frameOf(state: FlightState): FlightFrame {
     }
   } else {
     const approachEnd = leg.phases.find((entry) => entry.phase === "worm-approach")?.duration ?? 0;
-    const teleportAt = approachEnd + WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS;
+    // 进入“切换”阶段时就已到达出口；切换的 0.4 秒用于隐藏与白闪
+    const teleportAt = approachEnd + WORM_ENTRY_SECONDS;
     atTo = elapsed >= teleportAt;
     pathT = atTo ? 1 : 0;
     if (phase === "worm-approach") {
+      // 缓慢贴近入口：位置平滑减速，入口处速度归零，切换瞬间才跳到出口
+      pathT = WORM_APPROACH_PATH * (1 - (1 - phaseT) * (1 - phaseT));
+      if (approachEnd > 0) {
+        speed = (leg.distanceLy * 2 * WORM_APPROACH_PATH * (1 - phaseT)) / approachEnd;
+      }
       scale = 1 - 0.1 * phaseT;
       opacity = 1;
     } else if (phase === "worm-entry") {
+      pathT = WORM_APPROACH_PATH;
       scale = 1 - 0.9 * phaseT;
       opacity = 1 - 0.85 * phaseT;
     } else if (phase === "worm-switch") {
@@ -418,9 +431,10 @@ export function frameOf(state: FlightState): FlightFrame {
   let traveled = 0;
   for (const entry of flight.legs) {
     if (entry.index < leg.index) {
-      if (entry.type !== "wormhole") before += entry.distanceLy;
+      before += entry.distanceLy;
     } else if (entry.index === leg.index) {
       if (entry.type === "cruise") traveled = entry.distanceLy * pathT;
+      else if (entry.type === "wormhole") traveled = entry.distanceLy * pathT;
       else if (entry.type === "fold") traveled = atTo ? entry.distanceLy : 0;
     }
   }

@@ -560,7 +560,8 @@ export function initStarMap(
       at = worldPoints.get(frame.to) ?? null;
     } else if (frame.type === "wormhole" && frame.phase === "worm-entry") {
       kind = "worm";
-      at = worldPoints.get(frame.from) ?? null;
+      // 入口出现在星舰当前贴近的位置，而不是恒星中心
+      at = shipWorldOf(frame) ?? worldPoints.get(frame.from) ?? null;
     } else if (frame.type === "wormhole" && frame.phase === "worm-exit") {
       kind = "worm";
       at = worldPoints.get(frame.to) ?? null;
@@ -1092,7 +1093,7 @@ export function initStarMap(
     const world = shipWorldOf(frame);
     let moved = false;
     if (following && world) {
-      if (frame.phase === "worm-exit" && previous !== `${frame.legIndex}:worm-exit`) {
+      if (frame.phase === "worm-switch" && previous !== `${frame.legIndex}:worm-switch`) {
         // 虫洞切换：镜头直接跳到出口星，缩放不变
         camera = { ...camera, cx: world.x, cy: world.y };
         moved = true;

@@ -77,6 +77,8 @@ test("纯虫洞方案也至少 15 秒（太阳→牛郎星）", () => {
   const flight = buildFlight(pure.segments, 3);
   assert.ok(flight.duration >= MIN_FLIGHT_SECONDS);
   assert.ok(flight.duration <= MAX_FLIGHT_SECONDS);
+  // 被虫洞跳过的空间仍应计入剩余距离，不能一路显示 0 ly
+  assert.ok(frameOf(initialState(flight)).remainingLy > 0);
 });
 
 test("同一 seed 结果一致，不同 seed 的起伏不同", () => {
@@ -124,19 +126,27 @@ test("巡航：起点/终点速度归零，末端不超过峰值 15%，位置单
   assert.ok(beforeEnd.speedLyPerSec <= peak * 0.15, `末端 ${beforeEnd.speedLyPerSec} > ${peak * 0.15}`);
 });
 
-test("折跃/虫洞：转场中不可见，切换后位置在终点，末端速度为 0", () => {
+test("折跃/虫洞：转场中不可见，切换后位置在终点，入口与末端速度合规", () => {
   for (const type of ["fold", "wormhole"] as const) {
     const flight = buildFlight(segments([type]), 5);
     let state = initialState(flight);
     let sawHidden = false;
     let sawAtTo = false;
+    let peak = 0;
+    let sawApproachMove = false;
 
     for (let i = 0; i < 2000 && !state.arrived; i += 1) {
       state = advance(state, 0.02, 1);
       const frame = frameOf(state);
       if (!frame.visible) sawHidden = true;
       if (frame.atTo) sawAtTo = true;
-      assert.equal(frame.speedLyPerSec, 0);
+      peak = Math.max(peak, frame.speedLyPerSec);
+      if (type === "wormhole" && frame.phase === "worm-approach" && frame.pathT > 0) {
+        sawApproachMove = true;
+      }
+      if (!frame.visible || frame.atTo) {
+        assert.equal(frame.speedLyPerSec, 0, `${type} 隐藏/切换阶段不应有速度`);
+      }
     }
 
     const end = frameOf(state);
@@ -144,6 +154,8 @@ test("折跃/虫洞：转场中不可见，切换后位置在终点，末端速�
     assert.ok(sawAtTo, `${type} 没有切到终点`);
     assert.equal(end.pathT, 1);
     assert.equal(end.remainingLy, 0);
+    assert.ok(end.speedLyPerSec <= peak * 0.15, `${type} 末端速度超限`);
+    if (type === "wormhole") assert.ok(sawApproachMove, "虫洞接近阶段星舰应移动");
   }
 });
 
