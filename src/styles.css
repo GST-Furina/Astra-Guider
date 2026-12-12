@@ -325,6 +325,48 @@ h1 {
   }
 }
 
+/* 护盾：舰体下层的柔边椭圆，淡橙（折跃）/淡紫（虫洞），0.3s 淡入淡出、轻微呼吸。
+   不透明度峰值压在 0.22 以内，压不过舰身贴图本身。 */
+#map .ship-shield {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+#map .ship-shield.fold,
+#map .ship-shield.worm {
+  animation-duration: 2.6s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+#map .ship-shield.fold {
+  animation-name: shield-breath-fold;
+}
+
+#map .ship-shield.worm {
+  animation-name: shield-breath-worm;
+  animation-duration: 2.2s;
+}
+
+@keyframes shield-breath-fold {
+  0%, 100% { opacity: 0.1; }
+  50% { opacity: 0.2; }
+}
+
+@keyframes shield-breath-worm {
+  0%, 100% { opacity: 0.12; }
+  50% { opacity: 0.22; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map .ship-shield {
+    transition: none;
+    animation: none;
+    opacity: 0.16;
+  }
+}
+
 path.r {
   fill: none;
   stroke: var(--line);

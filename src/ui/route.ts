@@ -20,6 +20,7 @@ import {
 import { easeAngleDeg } from "../core/track.ts";
 import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { layoutSystem } from "../core/system.ts";
+import { shipFxOf } from "../core/shipfx.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import {
@@ -266,7 +267,7 @@ function beginSystemFlight(): void {
 /** 星际段抵达恒星后接系内段：先淡入视图，再起飞（reduced-motion 直接飞）。 */
 function startSystemTransition(): void {
   stopLoop();
-  map?.setShipFx({ tail: 0, shield: null });
+  map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   const frame = frameNow();
   if (frame) renderHud(frame, true);
 
@@ -353,21 +354,13 @@ function snapHeading(frame: FlightFrame): void {
 
 /** 尾焰强度：起飞淡入由 CSS 负责，这里是每帧目标值。 */
 function tailOf(frame: FlightFrame): number {
-  if (!running || !flightActive() || !frame.visible) return 0;
-  if (frame.phase === "fold-charge") {
-    // 蓄能时脉动增强；消失帧 visible=false 已归零
-    return 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(frame.phaseT * Math.PI * 4));
-  }
-  if (frame.phase === "fold-appear" || frame.phase === "fold-settle") return 0.22;
-  const peak = Math.max(peakSpeed, 1e-9);
-  return Math.min(1, Math.max(0, frame.speedLyPerSec / peak)) * 0.9;
+  if (!running || !flightActive()) return 0;
+  return shipFxOf(frame, peakSpeed, true).tail;
 }
 
+/** 舰载特效：尾焰强度/配色与护盾都来自 core 的纯函数，UI 只负责画。 */
 function updateShipFx(frame: FlightFrame): void {
-  const shield = frame.type === "fold"
-    ? "fold"
-    : frame.type === "wormhole" ? "wormhole" : null;
-  map?.setShipFx({ tail: tailOf(frame), shield });
+  map?.setShipFx(shipFxOf(frame, peakSpeed, running && flightActive()));
 }
 
 function headingOf(frame: FlightFrame, dtSec = 0): number {
@@ -440,7 +433,7 @@ function stopFlight(): void {
   peakSpeed = 0;
   hideHud();
   map?.clearFlight();
-  map?.setShipFx({ tail: 0, shield: null });
+  map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   if (mode === "system") {
     sysView?.clear();
     sysView?.hide();
@@ -983,7 +976,7 @@ function pauseFlight(): void {
   if (frame) {
     renderHud(frame, true);
     if (mode === "system") sysView?.frame(frame, 0);
-    else map?.setShipFx({ tail: 0, shield: null });
+    else map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   }
 }
 
@@ -1066,7 +1059,7 @@ function skipFlight(): void {
   } else {
     snapHeading(frame);
     map?.placeFlight(frame, headingOf(frame));
-    map?.setShipFx({ tail: 0, shield: null });
+    map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   }
   // 终点在恒星系内：跳过星际段就接上系内段，别直接报抵达
   if (mode === "star" && systemTarget()) {

@@ -20,6 +20,7 @@ import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
 import { entryPoint, layoutSystem, type SystemLayout } from "../core/system.ts";
 import type { FlightFrame } from "../core/flight.ts";
+import type { ShieldKind, TailColor } from "../core/shipfx.ts";
 import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
 import { targetLabel, type SystemTarget } from "../data/systems.ts";
@@ -110,7 +111,7 @@ export interface StarMapHandle {
   /** 设置舰身像素长度；立即重算贴图几何 */
   setShipSize(px: number): void;
   /** 尾焰强度 0–1 与护盾预留状态（shield 本步只接收不绘制） */
-  setShipFx(fx: { tail: number; shield: null | "fold" | "wormhole" }): void;
+  setShipFx(fx: { tail: number; tailColor: TailColor; shield: ShieldKind }): void;
   /** 虫洞开关与数据：所有端点常驻图标，active 里的端点亮起 */
   setWormholes(on: boolean, pairs: readonly WormholeLink[], active: readonly WormholeLink[]): void;
   /** 语言、单位变化后重刷文案（卡片打开时也一起更新） */
@@ -232,16 +233,21 @@ export function initStarMap(
   const effectLayer = svgEl("g");
   const shipGroup = svgEl("g");
   const shipAura = svgEl("ellipse");
+  const shipShield = svgEl("ellipse");
   const shipTail = svgEl("path");
   const shipArt = svgEl("image");
 
   shipGroup.setAttribute("id", "ship");
   shipAura.setAttribute("class", "ship-aura");
   shipAura.setAttribute("fill", "url(#ship-aura-grad)");
+  shipShield.setAttribute("class", "ship-shield");
+  shipShield.setAttribute("cx", "0");
+  shipShield.setAttribute("cy", "0");
   shipTail.setAttribute("class", "ship-tail");
   shipTail.setAttribute("fill", "url(#ship-tail-grad)");
   shipArt.setAttribute("id", "ship-art");
-  shipGroup.append(shipAura, shipTail, shipArt);
+  // 光晕 → 护盾 → 尾焰 → 贴图：护盾在舰体下层，不遮住舰身
+  shipGroup.append(shipAura, shipShield, shipTail, shipArt);
   const defs = svgEl("defs");
   // 舰体光晕改成静态径向渐变：原来用 filter: blur(3px)，光晕跟着舰身每帧移动，
   // 浏览器每帧都要重算一次滤镜区域并重新栅格化，属于飞行中最典型的逐帧大开销。
@@ -267,7 +273,53 @@ export function initStarMap(
   tailCool.setAttribute("stop-color", "#8ecbff");
   tailCool.setAttribute("stop-opacity", "0");
   tailGradient.append(tailHot, tailCool);
-  defs.append(auraGradient, tailGradient);
+
+  // 折跃与虫洞各一套尾焰配色；换色只改 fill，不重建节点
+  const tailPalette: [string, string, string][] = [
+    ["fold", "#ffe6c4", "#d56e0c"],
+    ["worm", "#f2e0ff", "#9334e6"],
+  ];
+  const extraTail: SVGRadialGradientElement[] = [];
+  for (const [key, hot, cool] of tailPalette) {
+    const gradient = svgEl("radialGradient");
+    gradient.setAttribute("id", `ship-tail-${key}`);
+    gradient.setAttribute("cx", "50%");
+    gradient.setAttribute("cy", "0%");
+    gradient.setAttribute("r", "75%");
+    const hotStop = svgEl("stop");
+    hotStop.setAttribute("offset", "0%");
+    hotStop.setAttribute("stop-color", hot);
+    hotStop.setAttribute("stop-opacity", "0.95");
+    const coolStop = svgEl("stop");
+    coolStop.setAttribute("offset", "100%");
+    coolStop.setAttribute("stop-color", cool);
+    coolStop.setAttribute("stop-opacity", "0");
+    gradient.append(hotStop, coolStop);
+    extraTail.push(gradient);
+  }
+
+  // 护盾：边缘柔和的淡色圆，不透明度峰值交给 CSS
+  const shieldPalette: [string, string][] = [
+    ["fold", "#f6ae2d"],
+    ["worm", "#c58af9"],
+  ];
+  const shieldGradients: SVGRadialGradientElement[] = [];
+  for (const [key, color] of shieldPalette) {
+    const gradient = svgEl("radialGradient");
+    gradient.setAttribute("id", `ship-shield-${key}`);
+    const core = svgEl("stop");
+    core.setAttribute("offset", "60%");
+    core.setAttribute("stop-color", color);
+    core.setAttribute("stop-opacity", "0.45");
+    const edge = svgEl("stop");
+    edge.setAttribute("offset", "100%");
+    edge.setAttribute("stop-color", color);
+    edge.setAttribute("stop-opacity", "0");
+    gradient.append(core, edge);
+    shieldGradients.push(gradient);
+  }
+
+  defs.append(auraGradient, tailGradient, ...extraTail, ...shieldGradients);
   // 虫洞图标层落在星点之下：螺旋环正好绕着恒星，不会盖住星点和标签
   const wormLayer = svgEl("g");
   svg.append(defs, pinLayer, routeLayer, wormLayer, starLayer, effectLayer, shipGroup);
@@ -282,7 +334,8 @@ export function initStarMap(
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
-  let shieldFx: "fold" | "wormhole" | null = null;
+  let shieldFx: ShieldKind = null;
+  let tailColor: TailColor = "normal";
   let flashTimer: number | null = null;
   // 虫洞常驻图标：wormKey 变了才重建节点，平移/缩放只改 translate
   let wormOn = false;
@@ -780,6 +833,11 @@ export function initStarMap(
       + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
       + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
     );
+    // 护盾：半径约舰长的 0.75 倍，略微压扁，跟着舰身大小走
+    const shield = length * 0.75;
+    shipShield.setAttribute("rx", shield.toFixed(2));
+    shipShield.setAttribute("ry", (shield * 0.94).toFixed(2));
+
     shipTail.style.opacity = tailLevel.toFixed(3);
     stage.style.setProperty("--ship-size", `${length}px`);
   }
@@ -1501,11 +1559,27 @@ export function initStarMap(
     else placeShip();
   }
 
-  function setShipFx(fx: { tail: number; shield: null | "fold" | "wormhole" }): void {
+  function setShipFx(fx: { tail: number; tailColor: TailColor; shield: ShieldKind }): void {
     tailLevel = clamp(Number.isFinite(fx.tail) ? fx.tail : 0, 0, 1);
-    shieldFx = fx.shield;
-    void shieldFx; // 护盾本步只预留接口，不绘制
     shipTail.style.opacity = tailLevel.toFixed(3);
+    if (fx.tailColor !== tailColor) {
+      tailColor = fx.tailColor;
+      shipTail.setAttribute(
+        "fill",
+        tailColor === "normal" ? "url(#ship-tail-grad)" : `url(#ship-tail-${tailColor})`,
+      );
+    }
+    if (fx.shield !== shieldFx) {
+      shieldFx = fx.shield;
+      shipShield.setAttribute(
+        "class",
+        shieldFx === null ? "ship-shield" : `ship-shield ${shieldFx}`,
+      );
+      shipShield.setAttribute(
+        "fill",
+        shieldFx === null ? "none" : `url(#ship-shield-${shieldFx})`,
+      );
+    }
   }
 
   function setShip(next: Ship, state: ShipState): void {
