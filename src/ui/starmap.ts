@@ -611,9 +611,11 @@ export function initStarMap(
         toastKey = key;
         const star = stars.find((entry) => entry.id === frame.to);
         const name = star ? nameOf(star) : frame.to;
+        // “牛郎星”后面不再叠一个“星”，读作“牛郎星系”
+        const systemName = name.endsWith("星") ? name.slice(0, -1) : name;
         toast.textContent = isEnglish()
           ? `Crossed to ${name} (fictional wormhole)`
-          : `已穿越至${name}星系（虚构虫洞）`;
+          : `已穿越至${systemName}星系（虚构虫洞）`;
         toast.hidden = false;
         if (toastTimer !== null) window.clearTimeout(toastTimer);
         toastTimer = window.setTimeout(() => {

@@ -1,13 +1,24 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
-import { distanceLy } from "../core/coords.ts";
+import { distanceLy, projectTopDown } from "../core/coords.ts";
 import { planRoutes, type PlanKind, type RoutePlan } from "../core/planner.ts";
 import type { SegmentType } from "../core/router.ts";
 import { formatDistance } from "../core/units.ts";
+import {
+  advance,
+  buildFlight,
+  frameOf,
+  initialState,
+  skipToEnd,
+  SIM_YEARS_PER_SECOND,
+  type Flight,
+  type FlightFrame,
+  type FlightState,
+} from "../core/flight.ts";
+import { headingDeg } from "../core/track.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
-import type { ShipState } from "../data/ships.ts";
 import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
 import { getUnit } from "./settings.ts";
@@ -45,6 +56,20 @@ const TYPE_LABELS: Record<SegmentType, Bilingual> = {
   wormhole: { zh: "虫洞", en: "wormhole" },
 };
 
+const PHASE_LABELS: Record<FlightFrame["phase"], Bilingual> = {
+  cruise: { zh: "巡航", en: "Cruise" },
+  "fold-decel": { zh: "减速待命", en: "Decelerating" },
+  "fold-charge": { zh: "蓄能", en: "Charging" },
+  "fold-vanish": { zh: "折跃", en: "Folding" },
+  "fold-appear": { zh: "抵达", en: "Arriving" },
+  "fold-settle": { zh: "稳定", en: "Settling" },
+  "worm-approach": { zh: "接近虫洞", en: "Approaching" },
+  "worm-entry": { zh: "进入虫洞", en: "Entering" },
+  "worm-switch": { zh: "穿越中", en: "In transit" },
+  "worm-exit": { zh: "出口", en: "Exiting" },
+  "worm-settle": { zh: "稳定", en: "Settling" },
+};
+
 interface Elements {
   from: HTMLSelectElement;
   to: HTMLSelectElement;
@@ -63,6 +88,17 @@ interface Elements {
   info: HTMLElement;
   panel: HTMLElement;
   panelToggle: HTMLButtonElement;
+  hud: HTMLElement;
+  hudTitle: HTMLElement;
+  hudToggle: HTMLButtonElement;
+  hudPhase: HTMLElement;
+  hudSpeed: HTMLElement;
+  hudRemain: HTMLElement;
+  hudLeg: HTMLElement;
+  hudSkip: HTMLButtonElement;
+  hudFollow: HTMLInputElement;
+  hudFollowLabel: HTMLElement;
+  hudScales: HTMLButtonElement[];
 }
 
 let ui: Elements | null = null;
@@ -77,7 +113,12 @@ let selected = 0;
 let expanded = false;
 let map: StarMapHandle | null = null;
 let progress = 0;
-let timer: number | null = null;
+let flight: Flight | null = null;
+let fstate: FlightState | null = null;
+let raf: number | null = null;
+let lastTs = 0;
+let timeScale = 1;
+let follow = true;
 let message: Bilingual | null = null;
 
 function nameOf(id: string): string {
@@ -86,31 +127,95 @@ function nameOf(id: string): string {
   return isEnglish() ? star.nameEn : star.nameZh;
 }
 
-function stopTimer(): void {
-  if (timer !== null) {
-    window.clearInterval(timer);
-    timer = null;
+function stopLoop(): void {
+  if (raf !== null) {
+    window.cancelAnimationFrame(raf);
+    raf = null;
   }
+}
+
+function flightActive(): boolean {
+  return flight !== null && fstate !== null && !fstate.arrived;
 }
 
 /** 导航进行或暂停中不允许换方案 */
 function locked(): boolean {
-  return timer !== null || (progress > 0 && progress < 1);
+  return flightActive();
 }
 
 function current(): RoutePlan | null {
   return plans[selected] ?? null;
 }
 
-/** 按当前进度把星舰摆到航线上。切页回来时也要再摆一次。 */
+function frameNow(): FlightFrame | null {
+  return flight && fstate ? frameOf(fstate) : null;
+}
+
+/** 未出发时用同一条方案生成首帧，让星舰停在起点做预览。 */
+function previewFrame(): FlightFrame | null {
+  const plan = current();
+  if (!plan || plan.segments.length === 0) return null;
+  return frameOf(initialState(buildFlight(plan.segments, 1)));
+}
+
+function headingOf(frame: FlightFrame): number {
+  const segment = current()?.segments[frame.legIndex];
+  if (!segment) return 0;
+  const a = BY_ID.get(segment.from);
+  const b = BY_ID.get(segment.to);
+  if (!a || !b) return 0;
+  return headingDeg(projectTopDown(a), projectTopDown(b));
+}
+
+function hideHud(): void {
+  if (ui) ui.hud.hidden = true;
+}
+
+function renderHud(frame: FlightFrame): void {
+  if (!ui || !flight) return;
+
+  ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
+  ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
+  ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
+  ui.hudLeg.textContent = `${frame.legIndex + 1}/${flight.legs.length}`;
+}
+
+function showHud(frame: FlightFrame): void {
+  if (!ui) return;
+  ui.hud.hidden = false;
+  renderHud(frame);
+}
+
+/** 窄屏且很矮（横屏手机）时默认收起，避免压住底部路线面板。 */
+function setHudCollapsed(collapsed: boolean): void {
+  if (!ui) return;
+  ui.hud.classList.toggle("collapsed", collapsed);
+  ui.hudToggle.textContent = collapsed
+    ? (isEnglish() ? "Expand" : "展开")
+    : (isEnglish() ? "Collapse" : "收起");
+  ui.hudToggle.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function stopFlight(): void {
+  stopLoop();
+  flight = null;
+  fstate = null;
+  progress = 0;
+  hideHud();
+  map?.clearFlight();
+  setGoLabel();
+}
+
+/** 按当前飞行帧（未出发则首帧）摆船；切页回来、换船、换语言都会调用。 */
 export function place(): void {
   if (!map) return;
 
-  const sample = map.place(progress);
-  // 巡航用无光环的待机图；折跃与虫洞段换有光环的启动图
-  const leg = current()?.segments[sample?.leg ?? -1];
-  const state: ShipState = leg && leg.type !== "cruise" ? "active" : "idle";
-  map.setShip(getActiveShip(), state);
+  map.clearFlight();
+  const frame = frameNow() ?? previewFrame();
+  if (!frame) return;
+
+  map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
+  map.placeFlight(frame, headingOf(frame));
 }
 
 function labeledStars(): Set<string> {
@@ -138,7 +243,7 @@ function solve(reset: boolean): void {
 
   // 起终点相同：没有“航线”可规划，清空方案并回到起点，不弹“无可用方案”。
   if (fromId === toId) {
-    stopTimer();
+    stopFlight();
     progress = 0;
     plans = [];
     selected = 0;
@@ -157,7 +262,7 @@ function solve(reset: boolean): void {
   if (selected >= plans.length) selected = 0;
 
   if (reset) {
-    stopTimer();
+    stopFlight();
     progress = 0;
     message = null;
   }
@@ -361,9 +466,9 @@ function fillSubs(): void {
 /** 开始/暂停/继续：三种状态共用一个按钮，文字短一点，窄面板里不折行。 */
 function setGoLabel(): void {
   if (!ui) return;
-  const text = timer !== null
+  const text = raf !== null
     ? (isEnglish() ? "Pause" : "暂停")
-    : (progress > 0 && progress < 1
+    : (flightActive()
       ? (isEnglish() ? "Resume" : "继续")
       : (isEnglish() ? "Start" : "开始"));
   ui.go.textContent = text;
@@ -416,6 +521,14 @@ function renderAll(): void {
   ui.call.textContent = isEnglish() ? "Call a ship" : "叫船";
   ui.stop.textContent = isEnglish() ? "Stop" : "停止";
   setPanelText();
+  ui.hudTitle.textContent = isEnglish() ? "Flight" : "航行";
+  ui.hudSkip.textContent = isEnglish() ? "Skip" : "跳过";
+  ui.hudFollowLabel.textContent = isEnglish() ? "Follow ship" : "跟随星舰";
+  ui.hudToggle.textContent = ui.hud.classList.contains("collapsed")
+    ? (isEnglish() ? "Expand" : "展开")
+    : (isEnglish() ? "Collapse" : "收起");
+  setTimeScale(timeScale);
+  if (flight && fstate) renderHud(frameOf(fstate));
 
   solve(false);
   renderPlans();
@@ -441,6 +554,123 @@ function fillSelects(): void {
 
   build(ui.from, fromId);
   build(ui.to, toId);
+}
+
+function currentPage(): string {
+  return document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
+}
+
+function startLoop(): void {
+  if (raf !== null || !flight || !fstate) return;
+  lastTs = performance.now();
+  raf = window.requestAnimationFrame(tick);
+}
+
+function tick(ts: number): void {
+  raf = null;
+  if (!flight || !fstate) return;
+
+  const dt = (ts - lastTs) / 1000;
+  lastTs = ts;
+
+  // 切到别的页或标签页隐藏：自动暂停，回来不自动续跑
+  if (document.hidden || currentPage() !== "route") {
+    pauseFlight();
+    return;
+  }
+
+  fstate = advance(fstate, dt, timeScale);
+  const frame = frameOf(fstate);
+  progress = frame.overall;
+  map?.placeFlight(frame, headingOf(frame));
+  renderHud(frame);
+
+  if (frame.arrived) {
+    progress = 1;
+    arrive();
+    hideHud();
+    renderPlans();
+    setGoLabel();
+    return;
+  }
+
+  raf = window.requestAnimationFrame(tick);
+}
+
+function pauseFlight(): void {
+  if (!flightActive()) return;
+  stopLoop();
+  setGoLabel();
+  renderPlans();
+  const frame = frameNow();
+  if (frame) renderHud(frame);
+}
+
+function beginFlight(): void {
+  const plan = current();
+  if (!plan || plan.segments.length === 0) return;
+
+  stopLoop();
+  if (progress >= 1) {
+    flight = null;
+    fstate = null;
+    progress = 0;
+  }
+
+  message = null;
+  renderInfo();
+
+  // 每次出发都用新 seed；暂停后继续沿用原来的 fstate/seed
+  flight = buildFlight(plan.segments, Date.now());
+  fstate = initialState(flight);
+  progress = 0;
+  timeScale = 1;
+  follow = true;
+  if (ui) {
+    ui.hudFollow.checked = true;
+  }
+  setHudCollapsed(window.innerWidth <= 640 && window.innerHeight < 420);
+  map?.setFollow(true);
+  map?.fitRoute(80);
+
+  const frame = frameOf(fstate);
+  map?.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
+  map?.placeFlight(frame, headingOf(frame));
+  showHud(frame);
+  startLoop();
+  setGoLabel();
+  renderPlans();
+}
+
+function resumeFlight(): void {
+  if (!flightActive()) return;
+  startLoop();
+  setGoLabel();
+  renderPlans();
+}
+
+function skipFlight(): void {
+  if (!flightActive() || !fstate || !flight) return;
+  stopLoop();
+  fstate = skipToEnd(fstate);
+  progress = 1;
+  const frame = frameOf(fstate);
+  map?.placeFlight(frame, headingOf(frame));
+  arrive();
+  hideHud();
+  renderPlans();
+  setGoLabel();
+}
+
+function setTimeScale(next: number): void {
+  timeScale = next === 2 || next === 4 ? next : 1;
+  if (!ui) return;
+  for (const button of ui.hudScales) {
+    const scale = Number(button.dataset.scale ?? "1");
+    const on = scale === timeScale;
+    button.classList.toggle("on", on);
+    button.setAttribute("aria-pressed", String(on));
+  }
 }
 
 function arrive(): void {
@@ -487,8 +717,8 @@ function choosePlan(index: number): void {
   if (index === selected) return;
   selected = index;
   message = null;
-  // 已到站时切换方案：先回到起点，避免飞船直接出现在新方案终点。
-  if (progress >= 1) progress = 0;
+  // 已到站时切换方案：清掉结束帧、回到起点，避免飞船出现在旧方案终点。
+  if (progress >= 1) stopFlight();
   applyMap();
   renderPlans();
   renderSegments();
@@ -541,11 +771,26 @@ export function initRoute(): void {
   const info = document.querySelector<HTMLElement>("#info");
   const panel = document.querySelector<HTMLElement>("#route-panel");
   const panelToggle = document.querySelector<HTMLButtonElement>("#panel-toggle");
+  const hud = document.querySelector<HTMLElement>("#flight-hud");
+  const hudTitle = document.querySelector<HTMLElement>("#hud-title");
+  const hudToggle = document.querySelector<HTMLButtonElement>("#hud-toggle");
+  const hudPhase = document.querySelector<HTMLElement>("#hud-phase");
+  const hudSpeed = document.querySelector<HTMLElement>("#hud-speed");
+  const hudRemain = document.querySelector<HTMLElement>("#hud-remain");
+  const hudLeg = document.querySelector<HTMLElement>("#hud-leg");
+  const hudSkip = document.querySelector<HTMLButtonElement>("#hud-skip");
+  const hudFollow = document.querySelector<HTMLInputElement>("#hud-follow");
+  const hudFollowLabel = document.querySelector<HTMLElement>("#hud-follow-label");
+  const hudScales = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("#flight-hud .hud-scales button"),
+  );
 
   if (
     !mapEl || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
     || !call || !go || !stop || !legend || !plansEl || !segments || !info
     || !panel || !panelToggle
+    || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
+    || !hudLeg || !hudSkip || !hudFollow || !hudFollowLabel || hudScales.length === 0
   ) {
     return;
   }
@@ -553,6 +798,8 @@ export function initRoute(): void {
   ui = {
     from, to, sub, radius, radiusOut, warp, warpLabel, call, go, stop,
     map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
+    hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
+    hudSkip, hudFollow, hudFollowLabel, hudScales,
   };
 
   map = initStarMap(
@@ -565,6 +812,10 @@ export function initRoute(): void {
       setFrom: chooseFrom,
       setTo: chooseTo,
       selectPlan: choosePlan,
+      onFollowChange: (on) => {
+        follow = on;
+        if (ui) ui.hudFollow.checked = on;
+      },
     },
     getActiveShip(),
   );
@@ -595,45 +846,48 @@ export function initRoute(): void {
 
   // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
-    if (timer !== null) {
-      stopTimer();
-      setGoLabel();
-      renderPlans();
+    if (raf !== null) {
+      pauseFlight();
       return;
     }
-
-    const plan = current();
-    if (!plan || plan.segments.length === 0) return;
-    if (progress >= 1) progress = 0;
-    message = null;
-    renderInfo();
-
-    timer = window.setInterval(() => {
-      progress = Math.min(1, progress + 0.01);
-      place();
-
-      if (progress === 1) {
-        stopTimer();
-        arrive();
-        renderPlans();
-        setGoLabel();
-      }
-    }, 50);
-
-    // 先置 timer 再重画卡片，锁定换方案
-    setGoLabel();
-    renderPlans();
+    if (flightActive()) {
+      resumeFlight();
+      return;
+    }
+    beginFlight();
   });
 
-  // 停止：清进度、解锁方案
+  // 停止：清进度、解锁方案，星舰回起点
   stop.addEventListener("click", () => {
-    stopTimer();
-    progress = 0;
+    stopFlight();
     message = null;
     place();
-    setGoLabel();
     renderPlans();
     renderInfo();
+  });
+
+  hudToggle.addEventListener("click", () => {
+    setHudCollapsed(!hud.classList.contains("collapsed"));
+  });
+
+  for (const button of hudScales) {
+    button.addEventListener("click", () => setTimeScale(Number(button.dataset.scale ?? "1")));
+  }
+
+  hudSkip.addEventListener("click", skipFlight);
+
+  hudFollow.addEventListener("change", () => {
+    follow = hudFollow.checked;
+    map?.setFollow(follow);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && flightActive()) pauseFlight();
+  });
+
+  document.addEventListener("astra:page", (event) => {
+    const page = (event as CustomEvent<string>).detail;
+    if (page !== "route" && flightActive()) pauseFlight();
   });
 
   panelToggle.addEventListener("click", () => {

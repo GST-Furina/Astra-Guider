@@ -45,6 +45,34 @@
         <svg id="map" role="img" aria-label="星图"></svg>
         <button class="pick" id="fit" type="button" data-en="Fit all">回到全图</button>
         <div id="map-legend" aria-label="航线图例"></div>
+        <div id="flight-hud" hidden>
+          <div class="hud-head">
+            <strong id="hud-title">航行</strong>
+            <button class="pick small" id="hud-toggle" type="button" aria-expanded="true">收起</button>
+          </div>
+          <div class="hud-body">
+            <div class="hud-row">
+              <span id="hud-phase" class="hud-phase"></span>
+              <span id="hud-leg" class="hud-leg"></span>
+            </div>
+            <div class="hud-row">
+              <strong id="hud-speed" class="hud-speed">0.0 c</strong>
+              <span id="hud-remain" class="hud-remain"></span>
+            </div>
+            <div class="hud-actions">
+              <span class="hud-scales" role="group" aria-label="时间倍率">
+                <button class="pick small on" id="hud-speed-1" type="button" data-scale="1">1×</button>
+                <button class="pick small" id="hud-speed-2" type="button" data-scale="2">2×</button>
+                <button class="pick small" id="hud-speed-4" type="button" data-scale="4">4×</button>
+              </span>
+              <button class="pick small" id="hud-skip" type="button">跳过</button>
+              <label class="hud-follow">
+                <input id="hud-follow" type="checkbox" checked />
+                <span id="hud-follow-label">跟随星舰</span>
+              </label>
+            </div>
+          </div>
+        </div>
       </div>
       <section id="home" class="on">
         <div class="hero">
