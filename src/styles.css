@@ -2121,3 +2121,134 @@ main[data-page="route"] > #route.on {
     max-height: 40%;
   }
 }
+
+/* ---------- 系内视图（恒星系内飞行） ----------
+   星图上方叠的一层 SVG，不是新页面：视图固定适配全部天体，不做跟随镜头。
+   淡入只在星际段抵达恒星后发生；reduced-motion 下直接切。 */
+#system-view {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: var(--bg);
+  transition: opacity 0.9s ease;
+}
+
+#system-view[hidden] {
+  display: none;
+}
+
+#system-view.entering {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #system-view {
+    transition: none;
+  }
+}
+
+#system-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#system-back {
+  position: absolute;
+  top: 62px;
+  right: 18px;
+  z-index: 7;
+}
+
+#system-map .sys-orbit {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+}
+
+#system-map .sys-star {
+  fill: var(--go);
+}
+
+#system-map .sys-body {
+  fill: var(--ink);
+}
+
+#system-map .sys-body.moon {
+  opacity: 0.85;
+}
+
+/* 虚构天体一律用虫洞色，和星图里的虚构设施同一个记号 */
+#system-map .sys-body.fiction {
+  fill: var(--warp);
+}
+
+#system-map .sys-body.target {
+  fill: var(--go);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+
+#system-map .sys-label {
+  fill: var(--mute);
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+#system-map .sys-label.star {
+  fill: var(--ink);
+  font-size: 12px;
+}
+
+#system-map .sys-label.on {
+  fill: var(--go);
+  font-weight: 600;
+}
+
+#system-map #sys-ship,
+#system-map #sys-ship-art,
+#system-map .ship-aura,
+#system-map .ship-tail {
+  pointer-events: none;
+}
+
+#system-map .ship-aura {
+  fill: url(#sys-aura-grad);
+  opacity: 0.16;
+}
+
+#sys-aura-grad stop:first-child {
+  stop-color: var(--ink);
+  stop-opacity: 0.9;
+}
+
+#sys-aura-grad stop:last-child {
+  stop-color: var(--ink);
+  stop-opacity: 0;
+}
+
+#system-map .ship-tail {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  mix-blend-mode: screen;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #system-map .ship-tail {
+    transition: none;
+  }
+}
+
+/* 系内视图固定适配，没有跟随镜头可切 */
+#flight-hud.system .hud-follow {
+  display: none;
+}

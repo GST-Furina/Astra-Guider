@@ -4,10 +4,11 @@
 import { distanceLy, projectTopDown } from "../core/coords.ts";
 import { planRoutes, type PlanKind, type RoutePlan } from "../core/planner.ts";
 import type { SegmentType } from "../core/router.ts";
-import { formatDistance } from "../core/units.ts";
+import { formatDistance, formatSystemDistance } from "../core/units.ts";
 import {
   advance,
   buildFlight,
+  buildSystemFlight,
   frameOf,
   initialState,
   skipToEnd,
@@ -18,13 +19,20 @@ import {
 } from "../core/flight.ts";
 import { easeAngleDeg } from "../core/track.ts";
 import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
+import { layoutSystem } from "../core/system.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
-import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
+import {
+  findTarget,
+  SYSTEMS,
+  targetsFor,
+  targetLabel,
+  type SystemTarget,
+} from "../data/systems.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
 import { getUnit } from "./settings.ts";
 import { getActiveShip, onShipChange } from "./ships.ts";
-import { initStarMap, type StarMapHandle } from "./starmap.ts";
+import { initStarMap, initSystemMap, type StarMapHandle, type SystemMapHandle } from "./starmap.ts";
 
 const BY_ID = new Map(STARS.map((star) => [star.id, star]));
 /** 下拉框按距离排序，太阳在最前 */
@@ -56,6 +64,13 @@ const TYPE_LABELS: Record<SegmentType, Bilingual> = {
   fold: { zh: "折跃", en: "fold" },
   wormhole: { zh: "虫洞", en: "wormhole" },
 };
+
+/** 系内只有一段巡航，阶段名单独给，不混进星际段的阶段表。 */
+const SYSTEM_PHASE: Bilingual = { zh: "恒星系内", en: "In-system" };
+/** 星际段抵达恒星后淡入系内视图的时长；reduced-motion 下直接切 */
+const SYSTEM_SWITCH_MS = 900;
+/** 只用来算面板文案里的 AU 数：没有 orbitAu 的条目按这个名义视口估算 */
+const NOMINAL_VIEW = { width: 900, height: 620 };
 
 const PHASE_LABELS: Record<FlightFrame["phase"], Bilingual> = {
   cruise: { zh: "巡航", en: "Cruise" },
@@ -100,6 +115,8 @@ interface Elements {
   hudFollow: HTMLInputElement;
   hudFollowLabel: HTMLElement;
   hudScales: HTMLButtonElement[];
+  systemMap: SVGSVGElement;
+  systemBack: HTMLButtonElement;
 }
 
 let ui: Elements | null = null;
@@ -128,10 +145,47 @@ let headingLeg = -1;
 let peakSpeed = 0;
 let running = false;
 
+/** 星际段还是系内段。两边共用 flight/fstate，只换驱动与画法。 */
+let mode: "star" | "system" = "star";
+let sysView: SystemMapHandle | null = null;
+/** 系内段在整趟航程里算最后一段：HUD 显示 n/n */
+let sysLegs = 1;
+/** 星际段抵达后淡入系内视图的定时器 */
+let sysTimer: number | null = null;
+/** 系内航段的目标距离（AU），由布局算出，飞行与 HUD 都用它 */
+let sysAu = 0;
+
 function nameOf(id: string): string {
   const star = BY_ID.get(id);
   if (!star) return id;
   return isEnglish() ? star.nameEn : star.nameZh;
+}
+
+function systemTarget(): SystemTarget | null {
+  if (!subId) return null;
+  const target = findTarget(subId);
+  if (!target || target.starId !== toId) return null;
+  return target;
+}
+
+/** 起终点同一颗恒星、又选了系内目标：只飞系内，不算不需要航线。 */
+function sameStarSystem(): boolean {
+  return fromId === toId && systemTarget() !== null;
+}
+
+/** 系内距离（AU）：有 orbitAu 用真值，没有就按名义视口估算。 */
+function systemDistanceAu(): number {
+  const target = systemTarget();
+  if (!target) return 0;
+  const au = target.orbitAu;
+  if (typeof au === "number" && Number.isFinite(au) && au > 0) return au;
+  const layout = layoutSystem(toId, targetsFor(toId), NOMINAL_VIEW, { selectedId: target.id });
+  return layout.bodies.find((body) => body.id === target.id)?.au ?? 0;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function stopLoop(): void {
@@ -140,6 +194,89 @@ function stopLoop(): void {
     window.cancelAnimationFrame(raf);
     raf = null;
   }
+}
+
+function clearSystemTimer(): void {
+  if (sysTimer !== null) {
+    window.clearTimeout(sysTimer);
+    sysTimer = null;
+  }
+}
+
+/** 摆好系内视图：算布局、出图，星舰停在出发点。返回目标距离（AU）。 */
+function prepareSystemView(fade: boolean): number {
+  const target = systemTarget();
+  if (!target || !sysView) return 0;
+
+  mode = "system";
+  const fromStar = BY_ID.get(fromId);
+  const toStar = BY_ID.get(toId);
+  const computed = sysView.setup(toId, {
+    bodies: targetsFor(toId),
+    targetId: target.id,
+    starName: nameOf(toId),
+    from: fromStar ? projectTopDown(fromStar) : undefined,
+    to: toStar ? projectTopDown(toStar) : undefined,
+    sameStar: fromId === toId,
+    ship: getActiveShip(),
+  });
+  sysView.show(fade);
+  // 视图隐藏时量不到尺寸，setup 只存参数；show 里才真正排版
+  sysAu = computed > 0 ? computed : sysView.distanceAu();
+  if (!(sysAu > 0)) sysAu = systemDistanceAu();
+  ui?.hud.classList.add("system");
+
+  // 正在飞就不要把星舰拽回出发点（换语言会重走这里）
+  const now = frameNow();
+  const rest = now ?? frameOf(initialState(buildSystemFlight(sysAu > 0 ? sysAu : 0.001, 1)));
+  sysView.frame(rest, 0);
+  return sysAu;
+}
+
+/** 真正开飞系内段：一段巡航，时长 6–20 秒。 */
+function beginSystemFlight(): void {
+  if (!sysView || mode !== "system") return;
+
+  clearSystemTimer();
+  message = null;
+  renderInfo();
+
+  const au = sysAu > 0 ? sysAu : systemDistanceAu();
+  flight = buildSystemFlight(au > 0 ? au : 0.001, Date.now());
+  fstate = initialState(flight);
+  progress = 0;
+  peakSpeed = 0;
+  timeScale = 1;
+  setTimeScale(1);
+
+  const frame = frameOf(fstate);
+  sysView.frame(frame, 0);
+  showHud(frame);
+  startLoop();
+  setGoLabel();
+  renderPlans();
+}
+
+/** 星际段抵达恒星后接系内段：先淡入视图，再起飞（reduced-motion 直接飞）。 */
+function startSystemTransition(): void {
+  stopLoop();
+  map?.setShipFx({ tail: 0, shield: null });
+  const frame = frameNow();
+  if (frame) renderHud(frame, true);
+
+  sysLegs = (current()?.segments.length ?? 1) + 1;
+  const reduced = prefersReducedMotion();
+  prepareSystemView(!reduced);
+  if (reduced) {
+    beginSystemFlight();
+    return;
+  }
+
+  clearSystemTimer();
+  sysTimer = window.setTimeout(() => {
+    sysTimer = null;
+    beginSystemFlight();
+  }, SYSTEM_SWITCH_MS);
 }
 
 function flightActive(): boolean {
@@ -161,6 +298,12 @@ function frameNow(): FlightFrame | null {
 
 /** 未出发时用同一条方案生成首帧，让星舰停在起点做预览。 */
 function previewFrame(): FlightFrame | null {
+  if (mode === "system") {
+    const au = sysAu > 0 ? sysAu : systemDistanceAu();
+    if (!(au > 0)) return null;
+    return frameOf(initialState(buildSystemFlight(au, 1)));
+  }
+
   const plan = current();
   if (!plan || plan.segments.length === 0) return null;
   return frameOf(initialState(buildFlight(plan.segments, 1)));
@@ -236,12 +379,23 @@ let hudLastKey = "";
 
 function renderHud(frame: FlightFrame, force = false): void {
   if (!ui || !flight) return;
-  const key = `${frame.phase}:${frame.legIndex}:${frame.arrived}`;
+  const key = `${mode}:${frame.phase}:${frame.legIndex}:${frame.arrived}`;
   const now = performance.now();
   // 文本最多 10Hz 刷新；阶段/航段变化或按钮状态变化时立即刷新
   if (!force && key === hudLastKey && now - hudLastAt < 100) return;
   hudLastAt = now;
   hudLastKey = key;
+
+  if (mode === "system") {
+    // 系内速度是 AU/秒，只能标“演示”：它不是光速的物理换算
+    ui.hudPhase.textContent = t(SYSTEM_PHASE);
+    ui.hudSpeed.textContent = isEnglish()
+      ? `${frame.speedLyPerSec.toFixed(2)} AU/s (mock)`
+      : `${frame.speedLyPerSec.toFixed(2)} AU/s（演示）`;
+    ui.hudRemain.textContent = formatSystemDistance(frame.remainingLy, getUnit());
+    ui.hudLeg.textContent = `${sysLegs}/${sysLegs}`;
+    return;
+  }
 
   ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
   ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
@@ -267,6 +421,7 @@ function setHudCollapsed(collapsed: boolean): void {
 
 function stopFlight(): void {
   stopLoop();
+  clearSystemTimer();
   flight = null;
   fstate = null;
   progress = 0;
@@ -274,6 +429,12 @@ function stopFlight(): void {
   hideHud();
   map?.clearFlight();
   map?.setShipFx({ tail: 0, shield: null });
+  if (mode === "system") {
+    sysView?.clear();
+    sysView?.hide();
+    ui?.hud.classList.remove("system");
+    mode = "star";
+  }
   setGoLabel();
 }
 
@@ -284,10 +445,16 @@ export function setShipPx(px: number): void {
 
 /** 按当前飞行帧（未出发则首帧）摆船；切页回来、换船、换语言都会调用。 */
 export function place(): void {
+  const frame = frameNow() ?? previewFrame();
+
+  if (mode === "system") {
+    if (frame) sysView?.frame(frame, 0);
+    return;
+  }
+
   if (!map) return;
 
   map.clearFlight();
-  const frame = frameNow() ?? previewFrame();
   if (!frame) return;
 
   map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
@@ -319,13 +486,21 @@ function applyMap(): void {
 function solve(reset: boolean): void {
   if (!ui) return;
 
-  // 起终点相同：没有“航线”可规划，清空方案并回到起点，不弹“无可用方案”。
+  // 起终点相同：没有“航线”可规划。选了系内目标就只飞系内（从恒星中心出发）。
   if (fromId === toId) {
-    stopFlight();
-    progress = 0;
-    plans = [];
-    selected = 0;
-    message = null;
+    const inSystem = systemTarget() !== null;
+    // 换语言也会走到这里：正在飞就别停表，只重刷面板
+    if (reset || !flightActive()) {
+      stopFlight();
+      progress = 0;
+      plans = [];
+      selected = 0;
+      message = null;
+    }
+    if (inSystem) {
+      sysLegs = 1;
+      prepareSystemView(false);
+    }
     setGoLabel();
     applyMap();
     return;
@@ -356,6 +531,32 @@ function distanceSummary(kind: SegmentType, plan: RoutePlan): string {
 /** 方案卡：类型、巡航/折跃距离与次数、虫洞次数、途经恒星。 */
 function renderPlans(): void {
   if (!ui) return;
+
+  // 同星起终点且选了系内目标：没有星际方案，只有一张“系内直飞”
+  if (sameStarSystem()) {
+    const target = systemTarget();
+    const card = document.createElement("div");
+    card.className = "plan-card on";
+
+    const head = document.createElement("span");
+    head.className = "plan-head";
+    const name = document.createElement("span");
+    name.className = "plan-name";
+    name.textContent = isEnglish() ? "In-system hop" : "系内直飞";
+    head.append(name);
+
+    const stats = document.createElement("span");
+    stats.className = "plan-stats";
+    const au = formatSystemDistance(systemDistanceAu(), "ly");
+    const who = target ? targetLabel(target, isEnglish()) : subId;
+    stats.textContent = isEnglish()
+      ? `${who} · ${au} in-system`
+      : `${who} · 系内 ${au}`;
+
+    card.append(head, stats);
+    ui.plans.replaceChildren(card);
+    return;
+  }
 
   const shown = expanded ? plans : plans.slice(0, 5);
   const cards: HTMLElement[] = [];
@@ -427,6 +628,32 @@ function renderSegments(): void {
   const plan = current();
   const rows: HTMLElement[] = [];
 
+  if (sameStarSystem()) {
+    const target = systemTarget();
+    const au = formatSystemDistance(systemDistanceAu(), "ly");
+    const row = document.createElement("div");
+    row.className = "seg cruise";
+    const leg = document.createElement("span");
+    leg.textContent = `${nameOf(fromId)} → ${target ? targetLabel(target, isEnglish()) : subId}`
+      + `　${isEnglish() ? "in-system" : "系内"}`;
+    const distance = document.createElement("span");
+    distance.textContent = au;
+    row.append(leg, distance);
+    rows.push(row);
+
+    const total = document.createElement("div");
+    total.className = "seg total";
+    const totalLabel = document.createElement("span");
+    totalLabel.textContent = t(ROUTE_MESSAGES.travelDistance);
+    const totalValue = document.createElement("span");
+    totalValue.textContent = au;
+    total.append(totalLabel, totalValue);
+    rows.push(total);
+
+    ui.segments.replaceChildren(...rows);
+    return;
+  }
+
   for (const segment of plan?.segments ?? []) {
     const row = document.createElement("div");
     row.className = `seg ${segment.type}`;
@@ -497,7 +724,9 @@ function renderInfo(): void {
   }
 
   if (fromId === toId) {
-    ui.info.textContent = t(ROUTE_MESSAGES.sameStar);
+    ui.info.textContent = sameStarSystem()
+      ? `${t(ROUTE_MESSAGES.inSystem)} · ${formatSystemDistance(systemDistanceAu(), "ly")}`
+      : t(ROUTE_MESSAGES.sameStar);
     return;
   }
 
@@ -662,12 +891,23 @@ function tick(ts: number): void {
   const frame = frameOf(fstate);
   progress = frame.overall;
   peakSpeed = Math.max(peakSpeed, frame.speedLyPerSec);
-  map?.placeFlight(frame, headingOf(frame, dt), dt);
-  updateShipFx(frame);
+  if (mode === "system") {
+    sysView?.frame(frame, tailOf(frame));
+  } else {
+    map?.placeFlight(frame, headingOf(frame, dt), dt);
+    updateShipFx(frame);
+  }
   renderHud(frame);
 
   if (frame.arrived) {
     progress = 1;
+    // 星际段到了恒星，但终点是系内目标：接着飞系内，先别报抵达
+    if (mode === "star" && systemTarget()) {
+      startSystemTransition();
+      renderPlans();
+      setGoLabel();
+      return;
+    }
     arrive();
     hideHud();
     renderPlans();
@@ -686,11 +926,31 @@ function pauseFlight(): void {
   const frame = frameNow();
   if (frame) {
     renderHud(frame, true);
-    map?.setShipFx({ tail: 0, shield: null });
+    if (mode === "system") sysView?.frame(frame, 0);
+    else map?.setShipFx({ tail: 0, shield: null });
   }
 }
 
 function beginFlight(): void {
+  // 同星起终点：只飞系内，从恒星中心出发
+  if (sameStarSystem()) {
+    if (mode !== "system") prepareSystemView(false);
+    sysLegs = 1;
+    if (progress >= 1) {
+      flight = null;
+      fstate = null;
+      progress = 0;
+    }
+    beginSystemFlight();
+    return;
+  }
+
+  // 上一趟是系内段：先把视图收掉，回到星际场景再起飞
+  if (mode === "system") {
+    stopFlight();
+    applyMap();
+  }
+
   const plan = current();
   if (!plan || plan.segments.length === 0) return;
 
@@ -743,9 +1003,20 @@ function skipFlight(): void {
   fstate = skipToEnd(fstate);
   progress = 1;
   const frame = frameOf(fstate);
-  snapHeading(frame);
-  map?.placeFlight(frame, headingOf(frame));
-  map?.setShipFx({ tail: 0, shield: null });
+  if (mode === "system") {
+    sysView?.frame(frame, 0);
+  } else {
+    snapHeading(frame);
+    map?.placeFlight(frame, headingOf(frame));
+    map?.setShipFx({ tail: 0, shield: null });
+  }
+  // 终点在恒星系内：跳过星际段就接上系内段，别直接报抵达
+  if (mode === "star" && systemTarget()) {
+    startSystemTransition();
+    renderPlans();
+    setGoLabel();
+    return;
+  }
   arrive();
   hideHud();
   renderPlans();
@@ -845,6 +1116,8 @@ export function refreshText(): void {
 /** 绑定路线页。语言变化后整体重刷。 */
 export function initRoute(): void {
   const mapEl = document.querySelector<SVGSVGElement>("#map");
+  const systemMapEl = document.querySelector<SVGSVGElement>("#system-map");
+  const systemBack = document.querySelector<HTMLButtonElement>("#system-back");
   const from = document.querySelector<HTMLSelectElement>("#from");
   const to = document.querySelector<HTMLSelectElement>("#to");
   const sub = document.querySelector<HTMLSelectElement>("#sub");
@@ -876,7 +1149,8 @@ export function initRoute(): void {
   );
 
   if (
-    !mapEl || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
+    !mapEl || !systemMapEl || !systemBack
+    || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
     || !call || !go || !stop || !legend || !plansEl || !segments || !info
     || !panel || !panelToggle
     || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
@@ -890,6 +1164,7 @@ export function initRoute(): void {
     map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
     hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
     hudSkip, hudFollow, hudFollowLabel, hudScales,
+    systemMap: systemMapEl, systemBack,
   };
 
   map = initStarMap(
@@ -910,11 +1185,27 @@ export function initRoute(): void {
     getActiveShip(),
   );
 
+  sysView = initSystemMap(systemMapEl);
+
+  // 系内视图里的“返回星图”：飞行中等同停止
+  systemBack.addEventListener("click", () => {
+    stopFlight();
+    message = null;
+    place();
+    renderPlans();
+    renderInfo();
+  });
+
   from.addEventListener("change", () => chooseFrom(from.value));
   to.addEventListener("change", () => chooseTo(to.value));
 
   sub.addEventListener("change", () => {
     subId = sub.value;
+    // 同星起终点：方案区、航段和系内视图都要跟着换目标重来
+    if (fromId === toId) {
+      restartRoute();
+      return;
+    }
     renderInfo();
   });
 
@@ -990,6 +1281,13 @@ export function initRoute(): void {
 
   onShipChange(() => {
     if (!map) return;
+    const px = Number(getComputedStyle(document.documentElement).getPropertyValue("--ship-size").replace("px", ""));
+    if (Number.isFinite(px) && px > 0) sysView?.setShipSize(px);
     place();
+  });
+
+  // 视口变化后系内布局要按新尺寸重算（只在打开时）
+  window.addEventListener("resize", () => {
+    if (mode === "system") sysView?.refresh();
   });
 }

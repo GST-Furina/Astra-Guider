@@ -59,6 +59,8 @@ export interface SystemLayout {
 const INNER_FRACTION = 0.14;
 /** 没有 orbitAu 的条目最多占用的外圈比例。 */
 const OUTER_BAND_MAX = 0.34;
+/** 系里只有一颗带 orbitAu 的天体时，把它摆到外圈的这个比例处 */
+const SINGLE_ORBIT_FRACTION = 0.66;
 const OUTER_BAND_PER_BODY = 0.1;
 /** 标签估算：字号与高度。绘制端保持一致即可。 */
 export const LABEL_FONT_SIZE = 11;
@@ -118,12 +120,19 @@ function overlaps(a: Box, b: Box, margin: number): boolean {
   );
 }
 
+export interface SystemLayoutOptions {
+  /** 选中目标：标签始终显示，也优先占位 */
+  selectedId?: string | null;
+  /** 标签文字。宽度估算要用同一份文字，否则换语言后互不重叠的结论会失真 */
+  labelOf?: (body: SystemTarget) => string;
+}
+
 /** 系内布局。同一个输入永远得到同一份输出。 */
 export function layoutSystem(
   starId: string,
   bodies: readonly SystemTarget[],
   view: SystemViewport,
-  options: { selectedId?: string | null } = {},
+  options: SystemLayoutOptions = {},
 ): SystemLayout {
   const width = Math.max(1, view.width);
   const height = Math.max(1, view.height);
@@ -159,7 +168,11 @@ export function layoutSystem(
   const orbitOf = new Map<string, number>();
   withAu.forEach((body) => {
     const value = Math.log1p(body.orbitAu ?? 1);
-    orbitOf.set(body.id, rIn + b * (value - auLogMin));
+    // 只有一颗带轨道半径的天体时对数压缩会把半径压到内圈，白白浪费视口
+    orbitOf.set(
+      body.id,
+      withAu.length === 1 ? auOuter * SINGLE_ORBIT_FRACTION : rIn + b * (value - auLogMin),
+    );
   });
   withoutAu.forEach((body, index) => {
     orbitOf.set(body.id, auOuter + ((index + 1) / withoutAu.length) * band);
@@ -262,7 +275,7 @@ export function layoutSystem(
 
   for (const entry of labelPriority) {
     const target = byId.get(entry.id);
-    const text = target ? target.nameZh : entry.id;
+    const text = target ? (options.labelOf?.(target) ?? target.nameZh) : entry.id;
     const labelWidth = estimateLabelWidth(text);
     // 标签放在天体朝向恒星的反方向：外侧，和轨道圈不打架
     const outward = entry.orbitRadius === null

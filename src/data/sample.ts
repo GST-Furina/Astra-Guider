@@ -36,6 +36,7 @@ export const ROUTE_MESSAGES = {
     zh: "起点和终点是同一颗星，无需航行",
     en: "Origin and destination are the same star",
   },
+  inSystem: { zh: "系内航行", en: "In-system flight" },
   modeJump: { zh: "常规最短", en: "Shortest by jumps" },
   modeWarp: { zh: "虫洞", en: "Wormholes" },
   travelDistance: { zh: "航行距离", en: "Travel distance" },

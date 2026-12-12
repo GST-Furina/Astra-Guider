@@ -18,9 +18,11 @@ import {
 import { projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
 import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
+import { entryPoint, layoutSystem, type SystemLayout } from "../core/system.ts";
 import type { FlightFrame } from "../core/flight.ts";
 import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
+import { targetLabel, type SystemTarget } from "../data/systems.ts";
 import { isEnglish, onLangChange } from "./lang.ts";
 import { getUnit } from "./settings.ts";
 
@@ -1379,4 +1381,321 @@ export function initStarMap(
   }
 
   return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, refresh };
+}
+
+/* —— 恒星系视图：星图上方叠的一层 SVG ——
+   恒星居中、轨道圈、天体点与标签；星舰沿直线从出发点飞向目标。
+   视图固定适配全部天体，不做跟随镜头，也不自己跑循环：
+   位置由路线页逐帧喂进来，和星际段共用同一套贴图与尾焰。 */
+
+export interface SystemShowOptions {
+  bodies: readonly SystemTarget[];
+  /** 系内目标 id */
+  targetId: string;
+  starName: string;
+  /** 起点星的世界坐标：用来决定系内出发点（星际来路的反方向） */
+  from?: Vec2;
+  to?: Vec2;
+  sameStar: boolean;
+  ship: Ship;
+}
+
+export interface SystemMapHandle {
+  /** 算布局与出发点，返回目标到恒星的 AU；不落笔、不出图 */
+  setup(starId: string, options: SystemShowOptions): number;
+  show(fade: boolean): void;
+  hide(): void;
+  clear(): void;
+  frame(frame: FlightFrame, tail: number): void;
+  setShipSize(px: number): void;
+  refresh(): void;
+  distanceAu(): number;
+  entryPoint(): Vec2 | null;
+  targetPoint(): Vec2 | null;
+}
+
+/** 系内视图的舰身光晕/尾焰渐变：id 与主星图区分开，两套 defs 互不干扰。 */
+function systemDefs(): SVGDefsElement {
+  const defs = svgEl("defs");
+  const aura = svgEl("radialGradient");
+  aura.setAttribute("id", "sys-aura-grad");
+  const auraCore = svgEl("stop");
+  auraCore.setAttribute("offset", "58%");
+  const auraEdge = svgEl("stop");
+  auraEdge.setAttribute("offset", "100%");
+  aura.append(auraCore, auraEdge);
+
+  const tail = svgEl("radialGradient");
+  tail.setAttribute("id", "sys-tail-grad");
+  tail.setAttribute("cx", "50%");
+  tail.setAttribute("cy", "0%");
+  tail.setAttribute("r", "75%");
+  const tailHot = svgEl("stop");
+  tailHot.setAttribute("offset", "0%");
+  tailHot.setAttribute("stop-color", "#eaf7ff");
+  tailHot.setAttribute("stop-opacity", "0.95");
+  const tailCool = svgEl("stop");
+  tailCool.setAttribute("offset", "100%");
+  tailCool.setAttribute("stop-color", "#8ecbff");
+  tailCool.setAttribute("stop-opacity", "0");
+  tail.append(tailHot, tailCool);
+
+  defs.append(aura, tail);
+  return defs;
+}
+
+/** 屏幕坐标下的朝向角：0 = 向上，顺时针为正（SVG rotate 的约定）。 */
+function headingBetween(from: Vec2, to: Vec2): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return 0;
+  return (Math.atan2(dx, -dy) * 180) / Math.PI;
+}
+
+export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
+  const overlay = svg.parentElement;
+  const orbitLayer = svgEl("g");
+  const bodyLayer = svgEl("g");
+  const shipGroup = svgEl("g");
+  const shipAura = svgEl("ellipse");
+  const shipTail = svgEl("path");
+  const shipArt = svgEl("image");
+
+  shipGroup.setAttribute("id", "sys-ship");
+  shipAura.setAttribute("class", "ship-aura");
+  shipAura.setAttribute("fill", "url(#sys-aura-grad)");
+  shipTail.setAttribute("class", "ship-tail");
+  shipTail.setAttribute("fill", "url(#sys-tail-grad)");
+  shipArt.setAttribute("id", "sys-ship-art");
+  shipGroup.style.display = "none";
+  shipGroup.append(shipAura, shipTail, shipArt);
+  svg.append(systemDefs(), orbitLayer, bodyLayer, shipGroup);
+
+  let options: SystemShowOptions | null = null;
+  let starId = "";
+  let layout: SystemLayout | null = null;
+  let entry: Vec2 = { x: 0, y: 0 };
+  let spot: Vec2 = { x: 0, y: 0 };
+  let baseHeading = 0;
+  let au = 0;
+  let artKey = "";
+  let tailLevel = 0;
+  let lastFrame: FlightFrame | null = null;
+
+  /** 右侧航线面板压在图上：把它的宽度让出去，标签才不会钻到面板底下 */
+  const panelInset = (rect: DOMRect): number => {
+    const panel = document.querySelector<HTMLElement>("#route-panel");
+    if (!panel || panel.hidden) return 0;
+    const box = panel.getBoundingClientRect();
+    if (box.width < 1 || box.left >= rect.right) return 0;
+    return Math.min(rect.width * 0.42, Math.max(0, rect.right - box.left));
+  };
+
+  const measure = (): ViewSize | null => {
+    const rect = svg.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    return { w: rect.width, h: rect.height };
+  };
+
+  /** 标签文字要和布局估算宽度用的是同一份：目标名 · 类型（虚构） */
+  const labelOf = (body: SystemTarget): string => targetLabel(body, isEnglish());
+
+  function applyDecor(): void {
+    const length = shipLength;
+    const aura = length * 0.62;
+    shipAura.setAttribute("rx", aura.toFixed(2));
+    shipAura.setAttribute("ry", (aura * 0.78).toFixed(2));
+    shipAura.setAttribute("cx", "0");
+    shipAura.setAttribute("cy", "0");
+
+    const half = length * 0.13;
+    shipTail.setAttribute(
+      "d",
+      `M ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)}`
+      + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
+      + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
+    );
+    shipTail.style.opacity = tailLevel.toFixed(3);
+  }
+
+  function syncArt(): void {
+    if (!options) return;
+    const key = `${options.ship.id}:active`;
+    if (key === artKey) return;
+    applySprite(shipArt, spriteOf(options.ship.id, "active"));
+    artKey = key;
+  }
+
+  function drawScene(): void {
+    if (!options || !layout) return;
+
+    orbitLayer.replaceChildren();
+    // 所有轨道圈合成一条 path：节点少，重画只要一次 replaceChildren
+    const arcs: string[] = [];
+    for (const radius of layout.orbits) {
+      const left = (layout.center.x - radius).toFixed(2);
+      const right = (layout.center.x + radius).toFixed(2);
+      const centerY = layout.center.y.toFixed(2);
+      arcs.push(
+        `M ${right} ${centerY}`
+        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${left} ${centerY}`
+        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${right} ${centerY}`,
+      );
+    }
+    if (arcs.length > 0) {
+      const orbitPath = svgEl("path");
+      orbitPath.setAttribute("class", "sys-orbit");
+      orbitPath.setAttribute("d", arcs.join(" "));
+      orbitLayer.append(orbitPath);
+    }
+
+    const star = svgEl("circle");
+    star.setAttribute("class", "sys-star");
+    star.setAttribute("cx", layout.center.x.toFixed(2));
+    star.setAttribute("cy", layout.center.y.toFixed(2));
+    star.setAttribute("r", "6.5");
+    const starLabel = svgEl("text");
+    starLabel.setAttribute("class", "sys-label star");
+    starLabel.setAttribute("x", layout.center.x.toFixed(2));
+    starLabel.setAttribute("y", (layout.center.y + 20).toFixed(2));
+    starLabel.textContent = options.starName;
+    orbitLayer.append(star, starLabel);
+
+    const nodes: SVGElement[] = [];
+    for (const body of layout.bodies) {
+      const target = options.bodies.find((entryBody) => entryBody.id === body.id);
+      const dot = svgEl("circle");
+      const isTarget = body.id === options.targetId;
+      const classes = ["sys-body", body.kind];
+      if (body.fictional) classes.push("fiction");
+      if (isTarget) classes.push("target");
+      dot.setAttribute("class", classes.join(" "));
+      dot.setAttribute("cx", body.x.toFixed(2));
+      dot.setAttribute("cy", body.y.toFixed(2));
+      dot.setAttribute("r", body.kind === "moon" ? "2.6" : isTarget ? "5.2" : "4");
+      nodes.push(dot);
+
+      if (!target || !body.labelVisible) continue;
+      const label = svgEl("text");
+      label.setAttribute("class", isTarget ? "sys-label on" : "sys-label");
+      label.setAttribute("x", body.labelX.toFixed(2));
+      label.setAttribute("y", body.labelY.toFixed(2));
+      label.textContent = labelOf(target);
+      nodes.push(label);
+    }
+    bodyLayer.replaceChildren(...nodes);
+  }
+
+  function placeShip(frame: FlightFrame | null): void {
+    lastFrame = frame;
+    if (!frame || !options) {
+      shipGroup.style.display = "none";
+      return;
+    }
+    const t = clamp(frame.pathT, 0, 1);
+    const x = entry.x + (spot.x - entry.x) * t;
+    const y = entry.y + (spot.y - entry.y) * t;
+    shipGroup.style.display = frame.visible ? "" : "none";
+    shipGroup.setAttribute("opacity", frame.opacity.toFixed(2));
+    shipGroup.setAttribute(
+      "transform",
+      `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${baseHeading.toFixed(2)}) scale(${frame.scale.toFixed(3)})`,
+    );
+  }
+
+  /** 按当前尺寸重排一次；视口还没尺寸（隐藏中）就返回 false，等 show 时再排。 */
+  function relayout(): boolean {
+    const opts = options;
+    if (!opts) return false;
+    const size = measure();
+    if (!size) return false;
+    const rect = svg.getBoundingClientRect();
+    // 只让布局用窄一点的有效宽度，viewBox 仍是整块视口
+    const usable = Math.max(240, size.w - panelInset(rect));
+    layout = layoutSystem(starId, opts.bodies, { width: usable, height: size.h }, {
+      selectedId: opts.targetId,
+      labelOf,
+    });
+    svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
+    entry = entryPoint(layout, { from: opts.from, to: opts.to, sameStar: opts.sameStar });
+    const body = layout.bodies.find((item) => item.id === opts.targetId);
+    spot = body ? { x: body.x, y: body.y } : { x: layout.center.x, y: layout.center.y };
+    au = body ? body.au : 0;
+    baseHeading = headingBetween(entry, spot);
+    return true;
+  }
+
+  function setup(nextStarId: string, next: SystemShowOptions): number {
+    starId = nextStarId;
+    options = next;
+    layout = null;
+    au = 0;
+    artKey = "";
+    relayout();
+    return au;
+  }
+
+  function show(fade: boolean): void {
+    if (overlay) {
+      overlay.hidden = false;
+      if (fade) {
+        overlay.classList.add("entering");
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => overlay.classList.remove("entering"));
+        });
+      } else {
+        overlay.classList.remove("entering");
+      }
+    }
+    // 隐藏时量不到尺寸，这里补排一次；尺寸变了也顺带跟上
+    if (!layout) relayout();
+    drawScene();
+    syncArt();
+    placeShip(lastFrame);
+  }
+
+  function hide(): void {
+    if (overlay) {
+      overlay.hidden = true;
+      overlay.classList.remove("entering");
+    }
+  }
+
+  function clear(): void {
+    lastFrame = null;
+    tailLevel = 0;
+    shipGroup.style.display = "none";
+    shipTail.style.opacity = "0";
+  }
+
+  return {
+    setup,
+    show,
+    hide,
+    clear,
+    distanceAu: () => au,
+    entryPoint: () => (layout ? { ...entry } : null),
+    targetPoint: () => (layout ? { ...spot } : null),
+    frame(frame: FlightFrame, tail: number): void {
+      tailLevel = clamp(Number.isFinite(tail) ? tail : 0, 0, 1);
+      shipTail.style.opacity = tailLevel.toFixed(3);
+      placeShip(frame);
+    },
+    setShipSize(px: number): void {
+      const next = clamp(Number.isFinite(px) ? px : 48, 24, 96);
+      if (Math.abs(next - shipLength) < 0.01) return;
+      shipLength = next;
+      artKey = "";
+      applyDecor();
+      syncArt();
+      placeShip(lastFrame);
+    },
+    refresh(): void {
+      if (!options) return;
+      if (relayout()) {
+        drawScene();
+        placeShip(lastFrame);
+      }
+    },
+  };
 }
