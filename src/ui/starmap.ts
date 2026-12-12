@@ -232,6 +232,10 @@ export function initStarMap(
   const starLayer = svgEl("g");
   const effectLayer = svgEl("g");
   const shipGroup = svgEl("g");
+  // 折跃消失只拉长舰体，蓄能/绽开的小环挂在舰体之外，不跟着变形
+  const shipBody = svgEl("g");
+  const shipCharge = svgEl("circle");
+  const shipBurst = svgEl("circle");
   const shipAura = svgEl("ellipse");
   const shipShield = svgEl("ellipse");
   const shipTail = svgEl("path");
@@ -247,7 +251,10 @@ export function initStarMap(
   shipTail.setAttribute("fill", "url(#ship-tail-grad)");
   shipArt.setAttribute("id", "ship-art");
   // 光晕 → 护盾 → 尾焰 → 贴图：护盾在舰体下层，不遮住舰身
-  shipGroup.append(shipAura, shipShield, shipTail, shipArt);
+  shipBody.append(shipAura, shipShield, shipTail, shipArt);
+  shipCharge.setAttribute("class", "ship-charge");
+  shipBurst.setAttribute("class", "ship-burst");
+  shipGroup.append(shipCharge, shipBurst, shipBody);
   const defs = svgEl("defs");
   // 舰体光晕改成静态径向渐变：原来用 filter: blur(3px)，光晕跟着舰身每帧移动，
   // 浏览器每帧都要重算一次滤镜区域并重新栅格化，属于飞行中最典型的逐帧大开销。
@@ -322,7 +329,13 @@ export function initStarMap(
   defs.append(auraGradient, tailGradient, ...extraTail, ...shieldGradients);
   // 虫洞图标层落在星点之下：螺旋环正好绕着恒星，不会盖住星点和标签
   const wormLayer = svgEl("g");
-  svg.append(defs, pinLayer, routeLayer, wormLayer, starLayer, effectLayer, shipGroup);
+  // 折跃航段线：只在折跃段出现，自己一层，免得被转场特效的清理带走
+  const foldLayer = svgEl("g");
+  const foldLine = svgEl("path");
+  foldLine.setAttribute("class", "fx-fold-line");
+  foldLine.style.display = "none";
+  foldLayer.append(foldLine);
+  svg.append(defs, pinLayer, routeLayer, wormLayer, foldLayer, starLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
@@ -334,6 +347,9 @@ export function initStarMap(
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
+  let bodyScale = "1.000 1.000";
+  let chargeOn = false;
+  let burstOn = false;
   let shieldFx: ShieldKind = null;
   let tailColor: TailColor = "normal";
   let flashTimer: number | null = null;
@@ -833,6 +849,10 @@ export function initStarMap(
       + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
       + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
     );
+    // 蓄能与绽开的小环：只比舰身略大
+    shipCharge.setAttribute("r", (length * 0.72).toFixed(2));
+    shipBurst.setAttribute("r", (length * 0.62).toFixed(2));
+
     // 护盾：半径约舰长的 0.75 倍，略微压扁，跟着舰身大小走
     const shield = length * 0.75;
     shipShield.setAttribute("rx", shield.toFixed(2));
@@ -885,13 +905,76 @@ export function initStarMap(
     const screen = worldToScreen(camera, view, world);
     shipGroup.style.display = flightFrame.visible ? "" : "none";
     syncArt();
+    applyFoldStretch(flightFrame);
     shipGroup.setAttribute("opacity", flightFrame.opacity.toFixed(2));
     shipGroup.setAttribute(
       "transform",
       `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
     );
 
+    placeFoldLine(flightFrame);
     updateEffects();
+  }
+
+  /** 折跃的舰上表现：蓄能小环脉动、消失时拉长变细、出现时小环绽开。
+      星舰本体在舰体子组里，拉伸不会带到两个环上。 */
+  function applyFoldStretch(frame: FlightFrame): void {
+    const fold = frame.type === "fold";
+    let sy = 1;
+    let sx = 1;
+    if (fold && frame.phase === "fold-vanish") {
+      const t = clamp(frame.phaseT, 0, 1);
+      sy = 1 + 1.8 * t;
+      sx = 1 - 0.72 * t;
+    }
+    const next = `${sx.toFixed(3)} ${sy.toFixed(3)}`;
+    if (next !== bodyScale) {
+      bodyScale = next;
+      shipBody.setAttribute("transform", `scale(${next})`);
+    }
+
+    const charge = fold && frame.phase === "fold-charge";
+    if (charge !== chargeOn) {
+      chargeOn = charge;
+      shipCharge.setAttribute("class", charge ? "ship-charge on" : "ship-charge");
+    }
+
+    const burst = fold && frame.phase === "fold-appear";
+    if (burst !== burstOn) {
+      burstOn = burst;
+      shipBurst.setAttribute("class", burst ? "ship-burst on" : "ship-burst");
+    }
+    if (burst) {
+      const t = clamp(frame.phaseT, 0, 1);
+      shipBurst.setAttribute("transform", `scale(${(0.6 + 1.1 * t).toFixed(3)})`);
+      shipBurst.setAttribute("opacity", (0.6 * (1 - t)).toFixed(3));
+    }
+  }
+
+  /** 折跃航段线：消失时 0.2 秒从起点长到终点，出现时在终点淡出。 */
+  function placeFoldLine(frame: FlightFrame): void {
+    if (frame.type !== "fold" || (frame.phase !== "fold-vanish" && frame.phase !== "fold-appear")) {
+      if (foldLine.style.display !== "none") foldLine.style.display = "none";
+      return;
+    }
+    const a = worldPoints.get(frame.from);
+    const b = worldPoints.get(frame.to);
+    if (!a || !b) return;
+
+    const pa = worldToScreen(camera, view, a);
+    const pb = worldToScreen(camera, view, b);
+    const length = Math.max(1, Math.hypot(pb.x - pa.x, pb.y - pa.y));
+    const t = clamp(frame.phaseT, 0, 1);
+    foldLine.style.display = "";
+    foldLine.setAttribute("d", `M ${pa.x.toFixed(2)} ${pa.y.toFixed(2)} L ${pb.x.toFixed(2)} ${pb.y.toFixed(2)}`);
+    foldLine.setAttribute("stroke-dasharray", length.toFixed(2));
+    if (frame.phase === "fold-vanish") {
+      foldLine.setAttribute("stroke-dashoffset", (length * (1 - t)).toFixed(2));
+      foldLine.setAttribute("opacity", "1");
+    } else {
+      foldLine.setAttribute("stroke-dashoffset", "0");
+      foldLine.setAttribute("opacity", (1 - t).toFixed(3));
+    }
   }
 
   /** 转场光环、白闪和出口提示；只在阶段切换时重建，不每帧堆节点。 */
@@ -904,15 +987,10 @@ export function initStarMap(
       return;
     }
 
-    let kind: "fold" | "worm" | null = null;
+    // 折跃是舰载能力：不在恒星上画光环，效果全在舰体上（见 applyFoldStretch）
+    let kind: "worm" | null = null;
     let at: Vec2 | null = null;
-    if (frame.type === "fold" && frame.phase === "fold-charge") {
-      kind = "fold";
-      at = worldPoints.get(frame.from) ?? null;
-    } else if (frame.type === "fold" && frame.phase === "fold-appear") {
-      kind = "fold";
-      at = worldPoints.get(frame.to) ?? null;
-    } else if (frame.type === "wormhole" && frame.phase === "worm-entry") {
+    if (frame.type === "wormhole" && frame.phase === "worm-entry") {
       kind = "worm";
       // 入口出现在星舰当前贴近的位置，而不是恒星中心
       at = shipWorldOf(frame) ?? worldPoints.get(frame.from) ?? null;
