@@ -17,7 +17,7 @@ import {
   type FlightState,
 } from "../core/flight.ts";
 import { easeAngleDeg } from "../core/track.ts";
-import { headingForLeg, type HeadingLeg } from "../core/heading.ts";
+import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
@@ -174,19 +174,18 @@ function headingTarget(frame: FlightFrame): number {
   return headingForLeg(headingLegsOf(plan), frame.legIndex, frame.atTo, shipHeading);
 }
 
-/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。 */
+/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。
+    星表里找不到的星保留占位项：跳过一个就会让后面的航段整体前移，
+    frame.legIndex 指到别的航段上，朝向直接取错。 */
 let headingLegsCache: { plan: RoutePlan; legs: HeadingLeg[] } | null = null;
 
 function headingLegsOf(plan: RoutePlan): HeadingLeg[] {
   if (headingLegsCache && headingLegsCache.plan === plan) return headingLegsCache.legs;
-  const legs: HeadingLeg[] = [];
-  for (const segment of plan.segments) {
-    const a = BY_ID.get(segment.from);
-    const b = BY_ID.get(segment.to);
-    if (!a || !b) continue;
-    // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
-    legs.push({ type: segment.type, from: projectTopDown(a), to: projectTopDown(b) });
-  }
+  // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
+  const legs = buildHeadingLegs(plan.segments, (id) => {
+    const star = BY_ID.get(id);
+    return star ? projectTopDown(star) : null;
+  });
   headingLegsCache = { plan, legs };
   return legs;
 }

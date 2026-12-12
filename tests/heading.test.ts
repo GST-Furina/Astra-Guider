@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
+import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
 
 /** 世界坐标 y 向上：东 +x，南 -y，西 -x。 */
 const EAST = { from: { x: 0, y: 0 }, to: { x: 1, y: 0 } };
@@ -52,4 +52,62 @@ test("缺失航段或退化输入也不返回 null/NaN", () => {
   const zero = { from: { x: 1, y: 1 }, to: { x: 1, y: 1 } };
   const result = headingForLeg([leg("cruise", zero)], 0, false, 7);
   assert.ok(Number.isFinite(result), `退化航段返回了 ${result}`);
+});
+
+/** 星表的三颗星：a 在东、b 在南、c 在西（世界坐标 y 向上）。 */
+const POINTS: Record<string, { x: number; y: number }> = {
+  a: { x: 1, y: 0 },
+  b: { x: 0, y: -1 },
+  c: { x: -1, y: 0 },
+};
+const pointOf = (id: string): { x: number; y: number } | null => POINTS[id] ?? null;
+
+test("buildHeadingLegs：找不到的星保留占位项，下标不错位", () => {
+  const legs = buildHeadingLegs(
+    [
+      { type: "cruise", from: "a", to: "b" },
+      { type: "cruise", from: "b", to: "ghost" },
+      { type: "cruise", from: "ghost", to: "c" },
+    ],
+    pointOf,
+  );
+
+  assert.equal(legs.length, 3, "航段数必须与方案一致");
+  assert.deepEqual(legs.map((entry) => entry.from), [POINTS.a, null, null]);
+});
+
+test("未知星 id：后续航段朝向不取错，占位段回落到上一帧朝向", () => {
+  const legs = buildHeadingLegs(
+    [
+      { type: "cruise", from: "a", to: "b" },        // 东 → 南：东南 225°
+      { type: "cruise", from: "b", to: "ghost" },    // 未知
+      { type: "cruise", from: "ghost", to: "c" },    // 未知
+      { type: "cruise", from: "c", to: "a" },        // 西 → 东
+    ],
+    pointOf,
+  );
+
+  const fallback = 135;
+  assert.equal(headingForLeg(legs, 0, false, fallback), 225, "首段是东南");
+  assert.equal(headingForLeg(legs, 1, false, fallback), fallback, "未知段不能借到别的段");
+  assert.equal(headingForLeg(legs, 2, false, fallback), fallback);
+  // 关键：第 3 段是 c→a（东），若数组被压缩，这里会拿到 ghost 段或越界
+  assert.equal(headingForLeg(legs, 3, false, fallback), 90);
+
+  // 折跃 atTo 之后要转向下一段；下一段是占位项时回落，不能给出别的方向
+  const foldFirst = buildHeadingLegs(
+    [
+      { type: "fold", from: "a", to: "b" },
+      { type: "cruise", from: "b", to: "ghost" },
+      { type: "cruise", from: "c", to: "a" },
+    ],
+    pointOf,
+  );
+  assert.equal(headingForLeg(foldFirst, 0, true, fallback), fallback);
+});
+
+test("buildHeadingLegs：起终点都在星表里时与直接投影一致", () => {
+  const legs = buildHeadingLegs([{ type: "cruise", from: "a", to: "c" }], pointOf);
+  assert.equal(legs.length, 1);
+  assert.equal(headingForLeg(legs, 0, false, 0), 270);
 });
