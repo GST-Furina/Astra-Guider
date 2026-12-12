@@ -9,6 +9,7 @@ import {
   buildTrack,
   easeAngleDeg,
   headingDeg,
+  headingWorldDeg,
   sampleTrack,
   shortestDeltaDeg,
   type Point2,
@@ -51,6 +52,17 @@ test("headingDeg：0° 是舰头朝上，顺时针为正", () => {
   near(headingDeg({ x: 0, y: 0 }, { x: 10, y: 0 }), 90, 1e-9, "正东");
   near(headingDeg({ x: 0, y: 0 }, { x: 0, y: 10 }), 180, 1e-9, "正南");
   near(headingDeg({ x: 0, y: 0 }, { x: -10, y: 0 }), 270, 1e-9, "正西");
+});
+
+test("headingWorldDeg：世界 y 向上时，正北为 0°", () => {
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: 0, y: 10 }), 0, 1e-9, "正北");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: 10, y: 0 }), 90, 1e-9, "正东");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: 0, y: -10 }), 180, 1e-9, "正南");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: -10, y: 0 }), 270, 1e-9, "正西");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: 10, y: 10 }), 45, 1e-9, "东北");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: 10, y: -10 }), 135, 1e-9, "东南");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: -10, y: -10 }), 225, 1e-9, "西南");
+  near(headingWorldDeg({ x: 0, y: 0 }, { x: -10, y: 10 }), 315, 1e-9, "西北");
 });
 
 test("buildTrack：点数不足或零长度返回 null", () => {

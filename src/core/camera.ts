@@ -184,3 +184,44 @@ export function followStep(
   if (dx === 0 && dy === 0) return safe;
   return panBy(safe, dx, dy);
 }
+
+export interface FollowEaseOptions {
+  /** 四边安全区比例，默认 0.3 */
+  marginRatio?: number;
+  /** 指数平滑时间常数（秒），默认 0.25 */
+  timeConstant?: number;
+}
+
+/**
+ * 平滑跟随：目标在安全框内不动；出界后按指数平滑逼近 followStep 的目标相机。
+ * dtSec 为 0、负数或 NaN 时原样返回；视口为 0 时原样返回。
+ * 返回新相机，不修改传入对象。
+ */
+export function followEase(
+  camera: Camera,
+  view: ViewSize,
+  targetWorld: Vec2,
+  dtSec: number,
+  options: FollowEaseOptions = {},
+): Camera {
+  const safe: Camera = {
+    cx: num(camera.cx, 0),
+    cy: num(camera.cy, 0),
+    scale: safeScale(camera.scale),
+  };
+  const dt = num(dtSec, 0);
+  if (dt <= 0) return safe;
+
+  const goal = followStep(safe, view, targetWorld, options.marginRatio ?? 0.3);
+  if (goal.cx === safe.cx && goal.cy === safe.cy) return safe;
+
+  const tau = Math.max(1e-4, num(options.timeConstant ?? 0.25, 0.25));
+  // 亚像素级差距直接落位，避免每帧都做无意义的微小平移
+  if (Math.hypot((goal.cx - safe.cx) * safe.scale, (goal.cy - safe.cy) * safe.scale) < 1.5) return goal;
+  const alpha = Math.min(1, 1 - Math.exp(-dt / tau));
+  return {
+    cx: safe.cx + (goal.cx - safe.cx) * alpha,
+    cy: safe.cy + (goal.cy - safe.cy) * alpha,
+    scale: safe.scale,
+  };
+}

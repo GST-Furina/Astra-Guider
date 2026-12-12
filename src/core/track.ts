@@ -31,6 +31,13 @@ export function headingDeg(from: Point2, to: Point2): number {
   return (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI + 90;
 }
 
+/** 世界坐标（y 向上）里的方向角：先把 y 取反，再按屏幕坐标的约定算。
+    正北 0°、正东 90°、正南 180°、正西 270°。 */
+export function headingWorldDeg(from: Point2, to: Point2): number {
+  const angle = headingDeg({ x: from.x, y: -from.y }, { x: to.x, y: -to.y });
+  return ((angle % 360) + 360) % 360;
+}
+
 /** 建轨迹；少于两个点或总长为 0 时返回 null。 */
 export function buildTrack(points: readonly Point2[]): Track | null {
   if (points.length < 2) return null;

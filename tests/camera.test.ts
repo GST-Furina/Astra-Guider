@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   MIN_SCALE,
   fitPoints,
+  followEase,
   followStep,
   panBy,
   screenToWorld,
@@ -182,4 +183,34 @@ test("followStep：视口为 0 原样返回，不产生 NaN", () => {
   near(next.cy, CAM.cy);
   near(next.scale, CAM.scale);
   assert.ok(Number.isFinite(next.cx) && Number.isFinite(next.cy));
+});
+
+test("followEase：目标在内侧不动，视口为 0 / dt 退化时原样返回", () => {
+  const inside = { x: CAM.cx + 1, y: CAM.cy + 1 };
+  const same = followEase(CAM, VIEW, inside, 1 / 60);
+  near(same.cx, CAM.cx);
+  near(same.cy, CAM.cy);
+
+  const zeroView = followEase(CAM, { w: 0, h: 0 }, { x: 100, y: 100 }, 1 / 60);
+  near(zeroView.cx, CAM.cx);
+  near(zeroView.cy, CAM.cy);
+
+  for (const dt of [0, -0.1, Number.NaN]) {
+    const paused = followEase(CAM, VIEW, { x: 1e6, y: 1e6 }, dt);
+    near(paused.cx, CAM.cx);
+    near(paused.cy, CAM.cy);
+  }
+});
+
+test("followEase：出界后平滑逼近，多帧后进入安全框", () => {
+  const target = { x: CAM.cx + 200, y: CAM.cy };
+  const first = followEase(CAM, VIEW, target, 1 / 60, { timeConstant: 0.25 });
+  assert.ok(first.cx > CAM.cx, "第一帧开始向目标平移");
+  assert.ok(first.cx < followStep(CAM, VIEW, target).cx, "第一帧不能直接跳到目标相机");
+
+  let camera = CAM;
+  for (let i = 0; i < 120; i += 1) camera = followEase(camera, VIEW, target, 1 / 60, { timeConstant: 0.25 });
+  const screen = worldToScreen(camera, VIEW, target);
+  assert.ok(screen.x >= VIEW.w * 0.3 - 1e-6 && screen.x <= VIEW.w * 0.7 + 1e-6, `目标进入安全框：${screen.x}`);
+  near(camera.scale, CAM.scale);
 });
