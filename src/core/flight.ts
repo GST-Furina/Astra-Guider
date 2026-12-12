@@ -34,12 +34,12 @@ const FOLD_VANISH_SECONDS = 0.2;
 const FOLD_APPEAR_SECONDS = 0.4;
 const FOLD_SETTLE_RAW = 0.4;
 
-/** 虫洞：接近 → 入口缩入 → 切换 → 出口浮现 → 稳定。 */
-const WORM_APPROACH_RAW = 1.2;
-/** 虫洞接近阶段最多走完的弦线比例；入口处仍在起点附近，跳跃在切换瞬间发生。 */
-const WORM_APPROACH_PATH = 0.12;
+/** 虫洞：等待放行 → 入口缩入 → 穿越（镜头滑动）→ 出口浮现 → 稳定。
+    等待放行阶段原地不动：任何沿弦线的位移都会被看成「星舰往后退」。 */
+export const WORM_APPROACH_SECONDS = 1.2;
 const WORM_ENTRY_SECONDS = 1.0;
-const WORM_SWITCH_SECONDS = 0.4;
+/** 穿越阶段的时长上限：镜头滑动按屏幕距离在 0.9–1.2 秒内完成，滑完就停在出口，不空等。 */
+export const WORM_SWITCH_SECONDS = 1.2;
 const WORM_EXIT_SECONDS = 1.0;
 const WORM_SETTLE_RAW = 0.4;
 
@@ -239,14 +239,24 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
       raw.push({ cruise: 0, flex: FOLD_DECEL_RAW + FOLD_SETTLE_RAW, fixed: FOLD_CHARGE_SECONDS + FOLD_VANISH_SECONDS + FOLD_APPEAR_SECONDS, type: segment.type, distanceLy: distance });
     } else {
       travelDistanceLy += visualDistance;
-      raw.push({ cruise: 0, flex: WORM_APPROACH_RAW + WORM_SETTLE_RAW, fixed: WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS + WORM_EXIT_SECONDS, type: segment.type, distanceLy: visualDistance });
+      raw.push({
+        cruise: 0,
+        flex: WORM_SETTLE_RAW,
+        fixed: WORM_APPROACH_SECONDS + WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS + WORM_EXIT_SECONDS,
+        type: segment.type,
+        distanceLy: visualDistance,
+      });
     }
   }
 
   const rawTotal = raw.reduce((sum, entry) => sum + entry.flex + entry.fixed, 0);
   const fixedTotal = raw.reduce((sum, entry) => sum + entry.fixed, 0);
   const flexTotal = raw.reduce((sum, entry) => sum + entry.flex, 0);
-  const target = clamp(rawTotal, MIN_FLIGHT_SECONDS, MAX_FLIGHT_SECONDS);
+  // 只有含巡航段的方案才有 15 秒下限。纯折跃/虫洞方案里每个阶段都是固定时长，
+  // 再按比例拉长只会把「等待放行」「入口」这些短阶段一起放大，拖慢节奏。
+  const hasCruise = segments.some((segment) => segment.type === "cruise");
+  const minTotal = hasCruise ? MIN_FLIGHT_SECONDS : 0;
+  const target = clamp(rawTotal, minTotal, MAX_FLIGHT_SECONDS);
   const factor = flexTotal > 0 ? Math.max(0, (target - fixedTotal) / flexTotal) : 0;
 
   const legs: FlightLeg[] = [];
@@ -277,7 +287,7 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
       push("fold-settle", flex * 0.4);
     } else {
       const flex = entry.flex * factor;
-      push("worm-approach", flex * 0.75);
+      push("worm-approach", WORM_APPROACH_SECONDS);
       push("worm-entry", WORM_ENTRY_SECONDS);
       push("worm-switch", WORM_SWITCH_SECONDS);
       push("worm-exit", WORM_EXIT_SECONDS);
@@ -324,6 +334,17 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
     duration: cursor,
     travelDistanceLy,
   };
+}
+
+/** HUD 速度显示下限（光速倍数）。飞行中速度再慢也不显示成 0：
+    等待放行、转场这些阶段真实速度就是 0，显示 0 会让人以为飞行停了。抵达后才归 0。 */
+export const HUD_MIN_SPEED_C = 0.02;
+
+/** HUD 上要显示的光速倍数。抵达后是 0，其余情况不低于 HUD_MIN_SPEED_C。 */
+export function hudSpeedC(frame: FlightFrame): number {
+  if (frame.arrived) return 0;
+  const c = frame.speedLyPerSec / SIM_YEARS_PER_SECOND;
+  return Number.isFinite(c) ? Math.max(c, HUD_MIN_SPEED_C) : HUD_MIN_SPEED_C;
 }
 
 /** 系内航段的时长范围（秒）。比星际段短，但仍然看得出加速、巡航与减速。 */
@@ -482,15 +503,13 @@ export function frameOf(state: FlightState): FlightFrame {
     atTo = elapsed >= teleportAt;
     pathT = atTo ? 1 : 0;
     if (phase === "worm-approach") {
-      // 缓慢贴近入口：位置平滑减速，入口处速度归零，切换瞬间才跳到出口
-      pathT = WORM_APPROACH_PATH * (1 - (1 - phaseT) * (1 - phaseT));
-      if (approachEnd > 0) {
-        speed = (leg.distanceLy * 2 * WORM_APPROACH_PATH * (1 - phaseT)) / approachEnd;
-      }
-      scale = 1 - 0.1 * phaseT;
+      // 原地等待放行：路径完全不推进，速度归零（HUD 用显示下限兜住，不显示 0）
+      pathT = 0;
+      speed = 0;
+      scale = 1;
       opacity = 1;
     } else if (phase === "worm-entry") {
-      pathT = WORM_APPROACH_PATH;
+      pathT = 0;
       scale = 1 - 0.9 * phaseT;
       opacity = 1 - 0.85 * phaseT;
     } else if (phase === "worm-switch") {

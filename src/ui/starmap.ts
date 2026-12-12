@@ -19,7 +19,7 @@ import { distanceLy, projectTopDown, type Star, type Vec2 } from "../core/coords
 import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
 import { entryPoint, layoutSystem, type SystemLayout } from "../core/system.ts";
-import type { FlightFrame } from "../core/flight.ts";
+import { WORM_SWITCH_SECONDS, type FlightFrame } from "../core/flight.ts";
 import type { ShieldKind, TailColor } from "../core/shipfx.ts";
 import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
@@ -43,10 +43,15 @@ const LABEL_GAP = 2;
 
 /** 虫洞口的实际尺度（光年）：图标外那圈虚线范围环按它换算像素 */
 export const WORMHOLE_RANGE_LY = 0.3;
-/** 虫洞进出的屏幕位移：从口前 48px 漂进、从口中心漂出 48px */
-export const WORMHOLE_MOUTH_PX = 48;
 /** 范围环小于这个像素数就不画，免得一屏全是碎点 */
 const WORMHOLE_RING_MIN_PX = 10;
+/** 穿越时镜头滑动的时长：按屏幕上入口→出口的距离换算，夹在 0.9–1.2 秒 */
+const SLIDE_MIN_SECONDS = 0.9;
+const SLIDE_PX_PER_SECOND = 700;
+/** 口上局部闪光的半径与时长（秒） */
+const WORM_FLASH_PX = 60;
+const WORM_FLASH_SECONDS = 0.4;
+const WORM_FLASH_PEAK = 0.6;
 
 export interface SceneSegment {
   from: string;
@@ -328,7 +333,24 @@ export function initStarMap(
     shieldGradients.push(gradient);
   }
 
-  defs.append(auraGradient, tailGradient, ...extraTail, ...shieldGradients);
+  // 虫洞口局部闪光：白心、外缘透明的径向渐变，靠半径与不透明度做一次扩散
+  const flashGradient = svgEl("radialGradient");
+  flashGradient.setAttribute("id", "worm-flash-grad");
+  const flashCore = svgEl("stop");
+  flashCore.setAttribute("offset", "0%");
+  flashCore.setAttribute("stop-color", "#fff");
+  flashCore.setAttribute("stop-opacity", "1");
+  const flashMid = svgEl("stop");
+  flashMid.setAttribute("offset", "45%");
+  flashMid.setAttribute("stop-color", "#e6d5ff");
+  flashMid.setAttribute("stop-opacity", "0.55");
+  const flashEdge = svgEl("stop");
+  flashEdge.setAttribute("offset", "100%");
+  flashEdge.setAttribute("stop-color", "#c58af9");
+  flashEdge.setAttribute("stop-opacity", "0");
+  flashGradient.append(flashCore, flashMid, flashEdge);
+
+  defs.append(auraGradient, tailGradient, flashGradient, ...extraTail, ...shieldGradients);
   // 虫洞图标层落在星点之下：螺旋环正好绕着恒星，不会盖住星点和标签
   const wormLayer = svgEl("g");
   // 折跃航段线：只在折跃段出现，自己一层，免得被转场特效的清理带走
@@ -337,17 +359,37 @@ export function initStarMap(
   foldLine.setAttribute("class", "fx-fold-line");
   foldLine.style.display = "none";
   foldLayer.append(foldLine);
-  svg.append(defs, pinLayer, routeLayer, wormLayer, foldLayer, starLayer, effectLayer, shipGroup);
+  // 穿越阶段的航线高亮与拉丝：跟着镜头走，所以每帧重写坐标，不重建节点
+  const slideLayer = svgEl("g");
+  const slideLine = svgEl("path");
+  slideLine.setAttribute("class", "fx-worm-slide-line");
+  const slideStreaks = svgEl("path");
+  slideStreaks.setAttribute("class", "fx-worm-slide-streaks");
+  slideLayer.append(slideLine, slideStreaks);
+  slideLayer.style.display = "none";
+
+  // 虫洞口的局部径向闪光（入口一次、出口一次），以恒星为圆心
+  const flashLayer = svgEl("g");
+  const wormFlash = svgEl("circle");
+  wormFlash.setAttribute("class", "fx-worm-flash");
+  wormFlash.setAttribute("fill", "url(#worm-flash-grad)");
+  wormFlash.setAttribute("r", "0");
+  wormFlash.setAttribute("opacity", "0");
+  flashLayer.append(wormFlash);
+  flashLayer.style.display = "none";
+
+  svg.append(defs, pinLayer, routeLayer, wormLayer, slideLayer, foldLayer, starLayer, flashLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
   let flightHeading = 0;
   let following = true;
-  let flashKey = "";
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
   let pulseKey = "";
+  /** 停止后的静默窗口：停止瞬间还会有一次重摆船（place()），不许它把图标重新点亮留下余火 */
+  let fxSilentUntil = 0;
   let pulseTimer: number | null = null;
   let pulsing: string[] = [];
   let bodyScale = "1.000 1.000";
@@ -355,7 +397,8 @@ export function initStarMap(
   let burstOn = false;
   let shieldFx: ShieldKind = null;
   let tailColor: TailColor = "normal";
-  let flashTimer: number | null = null;
+  // 虫洞穿越的镜头滑动：由阶段进度驱动，暂停/跳过/停止都不会留下半截动画
+  let slide: { to: Vec2; startCx: number; startCy: number; seconds: number; legIndex: number } | null = null;
   // 虫洞常驻图标：wormKey 变了才重建节点，平移/缩放只改 translate
   let wormOn = false;
   let wormPairs: readonly WormholeLink[] = [];
@@ -364,13 +407,10 @@ export function initStarMap(
   const wormNodes = new Map<string, { g: SVGGElement; range: SVGCircleElement; title: SVGTitleElement }>();
   let toastTimer: number | null = null;
 
-  const flash = document.createElement("div");
-  flash.className = "map-flash";
-  flash.hidden = true;
   const toast = document.createElement("div");
   toast.className = "map-toast";
   toast.hidden = true;
-  stage.append(flash, toast);
+  stage.append(toast);
 
   const nodes: StarNode[] = stars.map((star) => {
     const world = worldPoints.get(star.id) ?? { x: 0, y: 0 };
@@ -442,7 +482,7 @@ export function initStarMap(
 
     if (!mapPage) {
       effectLayer.replaceChildren();
-      flash.hidden = true;
+      flashLayer.style.display = "none";
       toast.hidden = true;
     }
     if (mapPage) syncView();
@@ -907,17 +947,20 @@ export function initStarMap(
       return;
     }
 
-    const placed = wormholeScreenFx(flightFrame, worldToScreen(camera, view, world));
-    shipGroup.style.display = flightFrame.visible && placed.visible ? "" : "none";
+    // 虫洞口就在恒星上：不再做「口前 48px」的屏幕位移，否则看起来像在往后退
+    const placed = worldToScreen(camera, view, world);
+    shipGroup.style.display = flightFrame.visible ? "" : "none";
     syncArt();
     applyFoldStretch(flightFrame);
-    shipGroup.setAttribute("opacity", placed.opacity.toFixed(2));
+    shipGroup.setAttribute("opacity", flightFrame.opacity.toFixed(2));
     shipGroup.setAttribute(
       "transform",
-      `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${placed.scale.toFixed(3)})`,
+      `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
     );
 
     placeFoldLine(flightFrame);
+    paintSlideFx(flightFrame);
+    paintWormFlash(flightFrame);
     updateEffects();
   }
 
@@ -934,68 +977,7 @@ export function initStarMap(
     }, 1000);
   }
 
-  /** 虫洞进出的屏幕空间表现：口在恒星上，星舰从口前 48px 漂进口中心、
-      缩进去，再从出口中心放大漂出 48px。只改画面，不动飞行模型的距离与时长。 */
-  function wormholeScreenFx(
-    frame: FlightFrame,
-    base: Vec2,
-  ): { x: number; y: number; scale: number; opacity: number; visible: boolean } {
-    const plain = { x: base.x, y: base.y, scale: frame.scale, opacity: frame.opacity, visible: true };
-    if (frame.type !== "wormhole") return plain;
 
-    const rad = (flightHeading * Math.PI) / 180;
-    const dx = Math.sin(rad);
-    const dy = -Math.cos(rad);
-    const t = clamp(frame.phaseT, 0, 1);
-    const ease = Math.sin((Math.PI / 2) * Math.min(1, Math.max(0, t)));
-
-    if (frame.phase === "worm-approach") {
-      // 从口前漂进口中心并减速；前三成先缓出，避免离开上一段巡航位置时跳一下
-      const mouth = worldPoints.get(frame.from);
-      if (!mouth) return plain;
-      const center = worldToScreen(camera, view, mouth);
-      const slowIn = Math.min(1, t / 0.16);
-      const offset = WORMHOLE_MOUTH_PX * (1 - ease) * slowIn;
-      return { ...plain, x: center.x - dx * offset, y: center.y - dy * offset };
-    }
-
-    if (frame.phase === "worm-entry") {
-      // 缩进口中心
-      const mouth = worldPoints.get(frame.from);
-      if (!mouth) return plain;
-      const center = worldToScreen(camera, view, mouth);
-      return {
-        x: center.x,
-        y: center.y,
-        scale: Math.max(0.12, frame.scale * (1 - 0.85 * t)),
-        opacity: Math.max(0, frame.opacity * (1 - t)),
-        visible: t < 1,
-      };
-    }
-
-    if (frame.phase === "worm-exit") {
-      // 从出口中心放大浮现，沿朝向漂出约 48px
-      return {
-        ...plain,
-        x: base.x + dx * WORMHOLE_MOUTH_PX * ease,
-        y: base.y + dy * WORMHOLE_MOUTH_PX * ease,
-        scale: Math.max(0.12, frame.scale * (0.2 + 0.8 * Math.min(1, t * 1.6))),
-        opacity: Math.min(1, t * 2),
-      };
-    }
-
-    if (frame.phase === "worm-settle") {
-      // 漂出的位移在稳定段收回来，下一段开始时正好回到航线上，不跳位
-      const back = 1 - ease;
-      return {
-        ...plain,
-        x: base.x + dx * WORMHOLE_MOUTH_PX * back,
-        y: base.y + dy * WORMHOLE_MOUTH_PX * back,
-      };
-    }
-
-    return plain;
-  }
 
   /** 折跃的舰上表现：蓄能小环脉动、消失时拉长变细、出现时小环绽开。
       星舰本体在舰体子组里，拉伸不会带到两个环上。 */
@@ -1061,7 +1043,7 @@ export function initStarMap(
   /** 转场光环、白闪和出口提示；只在阶段切换时重建，不每帧堆节点。 */
   function updateEffects(): void {
     const frame = flightFrame;
-    if (!frame || page !== "route") {
+    if (!frame || page !== "route" || performance.now() < fxSilentUntil) {
       effectLayer.replaceChildren();
       return;
     }
@@ -1088,25 +1070,6 @@ export function initStarMap(
           pulseKey = key;
           pulseWormIcons([frame.to]);
         }
-      }
-    }
-
-    // 虫洞切换：单次白闪，峰值 0.55、约 0.35 秒；减少动态时直接跳过
-    if (frame.type === "wormhole" && frame.phase === "worm-switch") {
-      const key = `${frame.legIndex}:switch`;
-      if (flashKey !== key && !reducedMotion()) {
-        flashKey = key;
-        flash.hidden = false;
-        flash.classList.remove("on");
-        // 强制重启动画；读 offsetWidth 不会触发布局抖动之外的行为
-        void flash.offsetWidth;
-        flash.classList.add("on");
-        if (flashTimer !== null) window.clearTimeout(flashTimer);
-        flashTimer = window.setTimeout(() => {
-          flash.classList.remove("on");
-          flash.hidden = true;
-          flashTimer = null;
-        }, 420);
       }
     }
 
@@ -1591,19 +1554,120 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   });
 
+  /** 虫洞穿越：镜头从当前位置滑到「出口星在视口中心」，缩放不变。
+      进度只由阶段进度驱动（不看挂钟），暂停就停在同一处，跳过/停止随阶段一起消失。 */
+  function beginSlide(frame: FlightFrame): void {
+    const fromWorld = worldPoints.get(frame.from);
+    const toWorld = worldPoints.get(frame.to);
+    if (!fromWorld || !toWorld) {
+      slide = null;
+      return;
+    }
+    const a = worldToScreen(camera, view, fromWorld);
+    const b = worldToScreen(camera, view, toWorld);
+    const px = Math.hypot(b.x - a.x, b.y - a.y);
+    slide = {
+      to: toWorld,
+      startCx: camera.cx,
+      startCy: camera.cy,
+      seconds: clamp(px / SLIDE_PX_PER_SECOND, SLIDE_MIN_SECONDS, WORM_SWITCH_SECONDS),
+      legIndex: frame.legIndex,
+    };
+  }
+
+  /** 把镜头推到当前进度。先慢后快再慢（三次缓动），结束时正好落在出口星。 */
+  function slideCamera(frame: FlightFrame): boolean {
+    if (!slide || slide.legIndex !== frame.legIndex) return false;
+    const progress = reducedMotion() || slide.seconds <= 0
+      ? 1
+      : clamp((frame.phaseT * WORM_SWITCH_SECONDS) / slide.seconds, 0, 1);
+    const eased = progress < 0.5
+      ? 4 * progress * progress * progress
+      : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+    const cx = slide.startCx + (slide.to.x - slide.startCx) * eased;
+    const cy = slide.startCy + (slide.to.y - slide.startCy) * eased;
+    if (Math.abs(cx - camera.cx) < 1e-9 && Math.abs(cy - camera.cy) < 1e-9) return false;
+    camera = { ...camera, cx, cy };
+    return true;
+  }
+
+  /** 穿越阶段：沿入口→出口这条直线高亮航线，并叠几条平行拉丝表现速度。 */
+  function paintSlideFx(frame: FlightFrame): void {
+    const on = frame.type === "wormhole" && frame.phase === "worm-switch";
+    const a = on ? worldPoints.get(frame.from) : null;
+    const b = on ? worldPoints.get(frame.to) : null;
+    if (!a || !b) {
+      if (slideLayer.style.display !== "none") slideLayer.style.display = "none";
+      return;
+    }
+    const pa = worldToScreen(camera, view, a);
+    const pb = worldToScreen(camera, view, b);
+    const dx = pb.x - pa.x;
+    const dy = pb.y - pa.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    slideLine.setAttribute("d", `M ${pa.x.toFixed(2)} ${pa.y.toFixed(2)} L ${pb.x.toFixed(2)} ${pb.y.toFixed(2)}`);
+    const strands: string[] = [];
+    for (const offset of [-12, -6, 6, 12]) {
+      const ox = nx * offset;
+      const oy = ny * offset;
+      const x1 = pa.x + dx * 0.16 + ox;
+      const y1 = pa.y + dy * 0.16 + oy;
+      const x2 = pa.x + dx * 0.84 + ox;
+      const y2 = pa.y + dy * 0.84 + oy;
+      strands.push(`M ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x2.toFixed(2)} ${y2.toFixed(2)}`);
+    }
+    slideStreaks.setAttribute("d", strands.join(" "));
+    slideStreaks.style.display = reducedMotion() ? "none" : "";
+    slideLayer.style.display = "";
+  }
+
+  /** 虫洞口的局部径向闪光：入口一次、出口一次，各 0.4 秒、峰值 0.6。 */
+  function paintWormFlash(frame: FlightFrame): void {
+    const entry = frame.phase === "worm-entry";
+    const exit = frame.phase === "worm-exit";
+    const world = entry
+      ? worldPoints.get(frame.from)
+      : exit
+        ? worldPoints.get(frame.to)
+        : null;
+    if (frame.type !== "wormhole" || !world || reducedMotion()) {
+      if (flashLayer.style.display !== "none") flashLayer.style.display = "none";
+      return;
+    }
+    const point = worldToScreen(camera, view, world);
+    // 入口/出口阶段都是 1.0 秒，所以 phaseT 的前 0.4 就是闪光窗口
+    const u = clamp(frame.phaseT / WORM_FLASH_SECONDS, 0, 1);
+    const eased = 1 - Math.pow(1 - u, 3);
+    const radius = WORM_FLASH_PX * (0.25 + 0.75 * eased);
+    const opacity = WORM_FLASH_PEAK * Math.pow(1 - u, 1.4);
+    wormFlash.setAttribute("cx", point.x.toFixed(2));
+    wormFlash.setAttribute("cy", point.y.toFixed(2));
+    wormFlash.setAttribute("r", radius.toFixed(2));
+    wormFlash.setAttribute("opacity", opacity.toFixed(3));
+    flashLayer.style.display = "";
+  }
+
   function placeFlight(frame: FlightFrame, heading: number, dtSec = 0): void {
     const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
+    // 只在「新的一帧换段/换阶段」时解除静默：停止后残留的一次 tick 会重放同一帧，
+    // 不能让那次重放把图标重新点亮
     flightFrame = frame;
     flightHeading = heading;
     if (page !== "route") return;
 
     const world = shipWorldOf(frame);
+    const switchKey = `${frame.legIndex}:worm-switch`;
+    const inSwitch = frame.type === "wormhole" && frame.phase === "worm-switch";
+    if (inSwitch && previous !== switchKey) beginSlide(frame);
+    if (!inSwitch) slide = null;
+
     let moved = false;
     if (following && world) {
-      if (frame.phase === "worm-switch" && previous !== `${frame.legIndex}:worm-switch`) {
-        // 虫洞切换：镜头直接跳到出口星，缩放不变
-        camera = { ...camera, cx: world.x, cy: world.y };
-        moved = true;
+      if (inSwitch) {
+        // 穿越：镜头沿航线滑到出口，结束后 followEase 从这里接手，不会再跳一次
+        moved = slideCamera(frame);
       } else {
         const next = followEase(camera, view, world, dtSec, { marginRatio: 0.3, timeConstant: 0.25 });
         if (next.cx !== camera.cx || next.cy !== camera.cy) {
@@ -1626,15 +1690,23 @@ export function initStarMap(
 
   function resetFlightFx(): void {
     effectLayer.replaceChildren();
-    flash.classList.remove("on");
-    flash.hidden = true;
     toast.hidden = true;
-    flashKey = "";
     toastKey = "";
-    if (flashTimer !== null) window.clearTimeout(flashTimer);
     if (toastTimer !== null) window.clearTimeout(toastTimer);
-    flashTimer = null;
     toastTimer = null;
+    // 停止/重飞同一段时把图标绽开状态也清掉，否则下一次的首次绽开会被吞掉
+    if (pulseTimer !== null) window.clearTimeout(pulseTimer);
+    pulseTimer = null;
+    for (const node of wormNodes.values()) node.g.classList.remove("pulse");
+    pulsing = [];
+    pulseKey = "";
+    fxSilentUntil = performance.now() + 250;
+    // 镜头滑动与局部闪光都挂在阶段上，阶段没了就一起收走，不留残影
+    slide = null;
+    slideLayer.style.display = "none";
+    flashLayer.style.display = "none";
+    wormFlash.setAttribute("r", "0");
+    wormFlash.setAttribute("opacity", "0");
     if (flightLabel) {
       sceneLabels.delete(flightLabel);
       flightLabel = null;

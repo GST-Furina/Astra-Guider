@@ -2062,22 +2062,6 @@ main[data-page="route"] > #route.on {
 }
 
 /* 第八步C1：折跃/虫洞转场与出口提示 */
-#map .fx-ring {
-  fill: none;
-  stroke-width: 3;
-  animation: fx-ring-pulse 0.9s ease-out both;
-  pointer-events: none;
-}
-
-#map .fx-ring.fx-worm {
-  stroke: var(--warp);
-}
-
-@keyframes fx-ring-pulse {
-  0% { opacity: 0.95; stroke-width: 2; }
-  100% { opacity: 0; stroke-width: 9; }
-}
-
 /* 折跃是舰载能力：蓄能环与出现环都只围着舰体，恒星上不留任何光环 */
 #map .ship-charge,
 #map .ship-burst,
@@ -2113,23 +2097,32 @@ main[data-page="route"] > #route.on {
   stroke-linecap: round;
 }
 
-.map-flash {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  background: #fff;
-  opacity: 0;
-  pointer-events: none;
+/* 虫洞穿越：沿航线的橙色高亮 + 几条平行拉丝（虚线流动表现速度） */
+#map .fx-worm-slide-line {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.95;
 }
 
-.map-flash.on {
-  animation: map-flash 0.35s ease-out both;
+#map .fx-worm-slide-streaks {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-dasharray: 26 34;
+  opacity: 0.45;
 }
 
-@keyframes map-flash {
-  0% { opacity: 0; }
-  20% { opacity: 0.55; }
-  100% { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  #map .fx-worm-slide-streaks {
+    animation: worm-streak 0.45s linear infinite;
+  }
+}
+
+@keyframes worm-streak {
+  to { stroke-dashoffset: -60; }
 }
 
 .map-toast {
@@ -2150,23 +2143,11 @@ main[data-page="route"] > #route.on {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #map .fx-ring {
-    animation: none;
-    opacity: 0.7;
-  }
-
   #map .ship-charge.on {
     animation: none;
     opacity: 0.6;
   }
 
-  .map-flash {
-    display: none !important;
-  }
-
-  .map-flash.on {
-    animation: none;
-  }
 }
 
 /* 第八步C1：航行 HUD（星图左下，窄屏可收起） */

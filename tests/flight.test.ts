@@ -6,12 +6,16 @@ import { test } from "node:test";
 
 import type { Segment } from "../src/core/router.ts";
 import {
+  HUD_MIN_SPEED_C,
   MAX_FLIGHT_SECONDS,
   MIN_FLIGHT_SECONDS,
   SIM_YEARS_PER_SECOND,
+  WORM_APPROACH_SECONDS,
+  WORM_SWITCH_SECONDS,
   advance,
   buildFlight,
   frameOf,
+  hudSpeedC,
   initialState,
   skipToEnd,
 } from "../src/core/flight.ts";
@@ -38,10 +42,12 @@ function segments(types: string[]): Segment[] {
   }));
 }
 
-test("全部起终点与方案：1× 总时长落在 15–60 秒", () => {
+test("全部起终点与方案：含巡航段 15–60 秒，纯折跃/虫洞方案可短于 15 秒", () => {
   let count = 0;
-  let min = Infinity;
-  let max = 0;
+  let cruiseMin = Infinity;
+  let cruiseMax = 0;
+  let shortMin = Infinity;
+  let shortMax = 0;
   const outside: string[] = [];
 
   for (const wormholes of [null, WORMHOLES]) {
@@ -52,9 +58,19 @@ test("全部起终点与方案：1× 总时长落在 15–60 秒", () => {
         for (const plan of plans) {
           const flight = buildFlight(plan.segments, 7);
           count += 1;
-          min = Math.min(min, flight.duration);
-          max = Math.max(max, flight.duration);
-          if (flight.duration < MIN_FLIGHT_SECONDS - 1e-9 || flight.duration > MAX_FLIGHT_SECONDS + 1e-9) {
+          const hasCruise = plan.segments.some((segment) => segment.type === "cruise");
+          if (hasCruise) {
+            cruiseMin = Math.min(cruiseMin, flight.duration);
+            cruiseMax = Math.max(cruiseMax, flight.duration);
+            if (flight.duration < MIN_FLIGHT_SECONDS - 1e-9) {
+              outside.push(`${from.id}→${to.id} ${plan.kind} ${flight.duration}`);
+            }
+          } else {
+            // 纯折跃/虫洞：只受上限约束，且不短于自身的固定阶段之和
+            shortMin = Math.min(shortMin, flight.duration);
+            shortMax = Math.max(shortMax, flight.duration);
+          }
+          if (flight.duration > MAX_FLIGHT_SECONDS + 1e-9) {
             outside.push(`${from.id}→${to.id} ${plan.kind} ${flight.duration}`);
           }
         }
@@ -64,19 +80,24 @@ test("全部起终点与方案：1× 总时长落在 15–60 秒", () => {
 
   assert.ok(count > 4000, `方案太少：${count}`);
   assert.deepEqual(outside, []);
-  assert.ok(min >= MIN_FLIGHT_SECONDS);
-  assert.ok(max <= MAX_FLIGHT_SECONDS);
-  assert.ok(Number.isFinite(min) && Number.isFinite(max));
+  assert.ok(cruiseMin >= MIN_FLIGHT_SECONDS);
+  assert.ok(cruiseMax <= MAX_FLIGHT_SECONDS);
+  assert.ok(shortMin > 0 && shortMax <= MAX_FLIGHT_SECONDS);
+  assert.ok(Number.isFinite(cruiseMin) && Number.isFinite(shortMin));
 });
 
-test("纯虫洞方案也至少 15 秒（太阳→牛郎星）", () => {
+test("纯虫洞方案短于 15 秒但没有被压成 0（太阳→牛郎星）", () => {
   const plans = planRoutes(STARS, "sun", "altair", { ...OPTIONS, wormholes: WORMHOLES });
   assert.ok(plans.length > 0);
   const pure = plans.find((plan) => plan.segments.every((segment) => segment.type === "wormhole"));
   assert.ok(pure, "没有纯虫洞方案");
   const flight = buildFlight(pure.segments, 3);
-  assert.ok(flight.duration >= MIN_FLIGHT_SECONDS);
+  // 每段固定阶段 = 等待放行 1.2 + 入口 1.0 + 穿越 1.2 + 出口 1.0 = 4.4，外加可伸缩的稳定段
+  const fixedPerLeg = WORM_APPROACH_SECONDS + 1.0 + WORM_SWITCH_SECONDS + 1.0;
+  assert.ok(Math.abs(fixedPerLeg - 4.4) < 1e-9);
   assert.ok(flight.duration <= MAX_FLIGHT_SECONDS);
+  assert.ok(flight.duration < MIN_FLIGHT_SECONDS, `纯虫洞仍被拉到 ${flight.duration}s`);
+  assert.ok(flight.duration >= fixedPerLeg * pure.segments.length - 1e-9);
   // 被虫洞跳过的空间仍应计入剩余距离，不能一路显示 0 ly
   assert.ok(frameOf(initialState(flight)).remainingLy > 0);
 });
@@ -133,7 +154,7 @@ test("折跃/虫洞：转场中不可见，切换后位置在终点，入口与�
     let sawHidden = false;
     let sawAtTo = false;
     let peak = 0;
-    let sawApproachMove = false;
+    let sawApproachStill = false;
 
     for (let i = 0; i < 2000 && !state.arrived; i += 1) {
       state = advance(state, 0.02, 1);
@@ -141,8 +162,11 @@ test("折跃/虫洞：转场中不可见，切换后位置在终点，入口与�
       if (!frame.visible) sawHidden = true;
       if (frame.atTo) sawAtTo = true;
       peak = Math.max(peak, frame.speedLyPerSec);
-      if (type === "wormhole" && frame.phase === "worm-approach" && frame.pathT > 0) {
-        sawApproachMove = true;
+      if (type === "wormhole" && frame.phase === "worm-approach") {
+        // 等待放行：原地不动、速度为 0，任何位移都会被看成「往后退」
+        assert.equal(frame.pathT, 0, "等待放行阶段不应推进路径");
+        assert.equal(frame.speedLyPerSec, 0, "等待放行阶段不应有速度");
+        sawApproachStill = true;
       }
       if (!frame.visible || frame.atTo) {
         assert.equal(frame.speedLyPerSec, 0, `${type} 隐藏/切换阶段不应有速度`);
@@ -155,8 +179,61 @@ test("折跃/虫洞：转场中不可见，切换后位置在终点，入口与�
     assert.equal(end.pathT, 1);
     assert.equal(end.remainingLy, 0);
     assert.ok(end.speedLyPerSec <= peak * 0.15, `${type} 末端速度超限`);
-    if (type === "wormhole") assert.ok(sawApproachMove, "虫洞接近阶段星舰应移动");
+    if (type === "wormhole") assert.ok(sawApproachStill, "虫洞应有等待放行阶段");
   }
+});
+
+test("等待放行：位置完全不动，剩余距离单调不增，阶段时长固定 1.2 秒", () => {
+  const flight = buildFlight(segments(["cruise", "wormhole", "cruise"]), 11);
+  const leg = flight.legs.find((entry) => entry.type === "wormhole");
+  assert.ok(leg, "没有虫洞段");
+  const approach = leg.phases.find((entry) => entry.phase === "worm-approach");
+  assert.ok(approach, "没有等待放行阶段");
+  assert.ok(Math.abs(approach.duration - WORM_APPROACH_SECONDS) < 1e-9, `等待放行 ${approach.duration}s`);
+
+  let state = initialState(flight);
+  let lastRemaining = Infinity;
+  let lastPathT = 0;
+  let sawApproach = false;
+  for (let i = 0; i < 4000 && !state.arrived; i += 1) {
+    state = advance(state, 1 / 60, 1);
+    const frame = frameOf(state);
+    assert.ok(frame.remainingLy <= lastRemaining + 1e-9, "剩余距离回退了");
+    lastRemaining = frame.remainingLy;
+    if (frame.legIndex === leg.index) {
+      if (frame.phase === "worm-approach") {
+        sawApproach = true;
+        assert.equal(frame.pathT, 0);
+        assert.equal(frame.legT <= approach.duration / leg.duration + 2e-3, true);
+      }
+      if (frame.phase === "worm-approach" || frame.phase === "worm-entry") {
+        assert.equal(frame.pathT, 0, "入口前路径不应推进");
+      }
+      lastPathT = frame.pathT;
+    }
+  }
+  assert.ok(sawApproach, "没有经过等待放行");
+  assert.equal(lastPathT, 1);
+});
+
+test("HUD 速度：飞行中不低于显示下限，抵达后才是 0", () => {
+  const flight = buildFlight(segments(["wormhole"]), 4);
+  let state = initialState(flight);
+  for (let i = 0; i < 2000 && !state.arrived; i += 1) {
+    state = advance(state, 1 / 60, 1);
+    const frame = frameOf(state);
+    if (!frame.arrived) {
+      assert.ok(hudSpeedC(frame) >= HUD_MIN_SPEED_C - 1e-12, `速度显示 ${hudSpeedC(frame)}`);
+    }
+  }
+  const end = frameOf(state);
+  assert.equal(end.arrived, true);
+  assert.equal(hudSpeedC(end), 0);
+  // 真实速度高于下限时不被抬高
+  const cruiseFlight = buildFlight([cruise(40)], 2);
+  const fast = frameOf({ t: 20, arrived: false, flight: cruiseFlight });
+  assert.ok(hudSpeedC(fast) > HUD_MIN_SPEED_C);
+  assert.equal(hudSpeedC(fast), fast.speedLyPerSec / SIM_YEARS_PER_SECOND);
 });
 
 test("暂停与退化 dt：0、负数、NaN 都不推进", () => {

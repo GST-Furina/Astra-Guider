@@ -12,7 +12,7 @@ import {
   frameOf,
   initialState,
   skipToEnd,
-  SIM_YEARS_PER_SECOND,
+  hudSpeedC,
   type Flight,
   type FlightFrame,
   type FlightState,
@@ -92,7 +92,7 @@ const PHASE_LABELS: Record<FlightFrame["phase"], Bilingual> = {
   "fold-vanish": { zh: "折跃中", en: "Folding" },
   "fold-appear": { zh: "折跃中", en: "Folding" },
   "fold-settle": { zh: "折跃完成", en: "Fold done" },
-  "worm-approach": { zh: "接近虫洞", en: "Approaching wormhole" },
+  "worm-approach": { zh: "等待放行", en: "Awaiting clearance" },
   "worm-entry": { zh: "穿越虫洞", en: "In wormhole" },
   "worm-switch": { zh: "穿越虫洞", en: "In wormhole" },
   "worm-exit": { zh: "离开虫洞", en: "Leaving wormhole" },
@@ -409,7 +409,9 @@ function renderHud(frame: FlightFrame, force = false): void {
   }
 
   ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
-  ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
+  // 低于 1c 时多留一位小数，否则等待放行的显示下限 0.02c 会被四舍五入成 0.0c
+  const speedC = hudSpeedC(frame);
+  ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
   ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
   const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;
   const legNote = legType ? ` · ${t(LEG_TYPE_LABELS[legType])}` : "";
@@ -826,6 +828,8 @@ function setGoLabel(): void {
       ? (isEnglish() ? "Resume" : "继续")
       : (isEnglish() ? "Start" : "开始");
   ui.go.disabled = state.disabled;
+  // 系内过渡的 900ms 里整个方案已经飞完，跳过没有意义，跟着主按钮一起置灰
+  if (ui.hudSkip) ui.hudSkip.disabled = sysTimer !== null;
 }
 
 function setPanelText(): void {
