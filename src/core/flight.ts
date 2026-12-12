@@ -326,11 +326,57 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
   };
 }
 
-export function initialState(flight: Flight): FlightState {
-  return { t: 0, arrived: false, flight };
+/** 系内航段的时长范围（秒）。比星际段短，但仍然看得出加速、巡航与减速。 */
+export const SYSTEM_MIN_SECONDS = 6;
+export const SYSTEM_MAX_SECONDS = 20;
+/** 每 AU 增加的秒数：太阳系最外圈（30 AU）落在上限附近。 */
+const SYSTEM_SECONDS_PER_AU = 0.45;
+
+/** 系内飞行：只有一段巡航，速度形状与星际巡航段完全一致（同一套 ramp / ripple）。
+    距离单位是 AU（不是光年）；Flight 里 distanceLy / travelDistanceLy 字段装的就是 AU 数，
+    界面自己决定怎么显示。时长落在 6–20 秒，末端速度归零、抵达速度为零。 */
+export function buildSystemFlight(
+  distanceAu: number,
+  seed: number,
+  ends: { from?: string; to?: string } = {},
+): Flight {
+  const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 0;
+  const rng = mulberry32(safeSeed);
+  const distance = Math.max(0, num(distanceAu, 0));
+  const duration = clamp(
+    SYSTEM_MIN_SECONDS + distance * SYSTEM_SECONDS_PER_AU,
+    SYSTEM_MIN_SECONDS,
+    SYSTEM_MAX_SECONDS,
+  );
+
+  const shapePhase = rng();
+  const shapeCycles = 1.5 + rng() * 1.0;
+
+  const leg: FlightLeg = {
+    index: 0,
+    type: "cruise",
+    from: ends.from ?? "",
+    to: ends.to ?? "",
+    distanceLy: distance,
+    duration,
+    start: 0,
+    phases: [{ phase: "cruise", start: 0, duration }],
+    shapeIntegral: integrateShape(shapePhase, shapeCycles),
+    shapePhase,
+    shapeCycles,
+  };
+
+  return {
+    seed: safeSeed,
+    legs: [leg],
+    duration,
+    travelDistanceLy: distance,
+  };
 }
 
-/** 跳过全部过程，直接到终点。 */
+export function initialState(flight: Flight): FlightState {
+  return { t: 0, arrived: false, flight };
+}/** 跳过全部过程，直接到终点。 */
 export function skipToEnd(state: FlightState): FlightState {
   return { t: Math.max(state.t, state.flight.duration), arrived: true, flight: state.flight };
 }
