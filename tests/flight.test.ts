@@ -212,3 +212,51 @@ test("速度换算：0.1 ly/s 记为 1c", () => {
   const c = frame.speedLyPerSec / SIM_YEARS_PER_SECOND;
   assert.ok(c > 0 && Number.isFinite(c));
 });
+
+/* 阶段边界回归：真实方案、真实折跃/虫洞段，三种步长逐帧推进。
+   这是 8C1 审查里“1197/1524 卡死”的防线：只要 dt>0，t 必须严格增加。 */
+function* allFlights() {
+  for (const wormholes of [null, WORMHOLES]) {
+    for (const from of STARS) {
+      for (const to of STARS) {
+        if (from.id === to.id) continue;
+        const plans = planRoutes(STARS, from.id, to.id, { ...OPTIONS, wormholes });
+        for (const plan of plans) {
+          yield buildFlight(plan.segments, 20261210);
+        }
+      }
+    }
+  }
+}
+
+function assertAdvances(flight: ReturnType<typeof buildFlight>, nextDt: () => number, maxSteps: number): void {
+  let state = initialState(flight);
+  let frames = 0;
+  while (!state.arrived && frames < maxSteps) {
+    const before = state.t;
+    const next = advance(state, nextDt(), 1);
+    assert.ok(next.t > before, `t 未严格增加：${before} → ${next.t}`);
+    state = next;
+    frames += 1;
+  }
+  assert.ok(state.arrived, `未到达，停在 ${state.t}/${flight.duration}`);
+  assert.ok(frames <= maxSteps, `帧数 ${frames} 超过上限 ${maxSteps}`);
+}
+
+test("全部起终点×方案：固定 60/144fps 与随机 dt 都不卡死", () => {
+  const phases = (flight: ReturnType<typeof buildFlight>): number =>
+    flight.legs.reduce((sum, leg) => sum + leg.phases.length, 0);
+
+  for (const flight of allFlights()) {
+    const span = phases(flight);
+    assertAdvances(flight, () => 1 / 60, Math.ceil(flight.duration * 60) + span + 20);
+    assertAdvances(flight, () => 1 / 144, Math.ceil(flight.duration * 144) + span + 20);
+
+    let seed = 987654321;
+    const random = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return 0.001 + (seed / 4294967296) * 0.049;
+    };
+    assertAdvances(flight, random, Math.ceil(flight.duration / 0.001) + span + 20);
+  }
+});

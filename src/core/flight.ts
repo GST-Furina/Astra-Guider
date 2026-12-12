@@ -17,6 +17,10 @@ export const MAX_FLIGHT_SECONDS = 60;
 /** 单次 advance 最多推进的时间；极大 dt 会被截断，避免一帧跳过整段。 */
 export const MAX_STEP_SECONDS = 0.1;
 
+/** 阶段边界容差（秒）。距离边界小于 EPS 时视为已经进入下一阶段，
+    避免浮点回舍让 advance 永远停在同一个 t。 */
+export const PHASE_EPS = 1e-9;
+
 /** 巡航阶段的固定形状参数。 */
 const CRUISE_RAMP = 0.22;
 const CRUISE_RIPPLE = 0.16;
@@ -162,15 +166,18 @@ function integrateShape(phase: number, cycles: number): number {
   return Math.max(1e-9, (sum / steps));
 }
 
-/** 本航段里首个持续时间为正的阶段终点；没有则返回航段终点。 */
-function phaseEnd(leg: FlightLeg, elapsed: number): number {
-  let cursor = 0;
+/** 本航段里 elapse 时刻所在的阶段；离边界小于 EPS 时算下一阶段。 */
+function phaseAt(leg: FlightLeg, elapsed: number): FlightPhaseSpan | null {
   for (const span of leg.phases) {
-    const end = cursor + span.duration;
-    if (elapsed < end && span.duration > 0) return end;
-    cursor = end;
+    if (elapsed + PHASE_EPS < span.start + span.duration) return span;
   }
-  return leg.duration;
+  return leg.phases[leg.phases.length - 1] ?? null;
+}
+
+/** 本航段里 elapse 时刻所在阶段的终点；没有阶段时返回航段终点。 */
+function phaseEnd(leg: FlightLeg, elapsed: number): number {
+  const span = phaseAt(leg, elapsed);
+  return span ? span.start + span.duration : leg.duration;
 }
 
 /** 按 seed 建一条飞行时间线。segments 至少有一段，否则时长为 0。 */
@@ -291,9 +298,13 @@ export function skipToEnd(state: FlightState): FlightState {
   return { t: Math.max(state.t, state.flight.duration), arrived: true, flight: state.flight };
 }
 
-/** 推进一帧。dt 会被截断到 MAX_STEP_SECONDS；单次最多跨过一个阶段边界。 */
+/** 推进一帧。dt 会被截断到 MAX_STEP_SECONDS；单次最多跨过一个阶段边界。
+    只要 dt>0 且尚未到达，返回的 t 一定严格大于输入 t。 */
 export function advance(state: FlightState, dtSec: number, timeScale = 1): FlightState {
   if (state.arrived) return state;
+  const duration = state.flight.duration;
+  if (state.t >= duration) return { ...state, t: duration, arrived: true };
+
   const dt = clamp(num(dtSec, 0), 0, MAX_STEP_SECONDS);
   if (dt <= 0) return state;
 
@@ -301,21 +312,28 @@ export function advance(state: FlightState, dtSec: number, timeScale = 1): Fligh
   let next = state.t + dt * scale;
   if (!Number.isFinite(next)) return state;
 
-  // 找到当前阶段，单次推进不越过下一个阶段边界，避免大 dt 跳过转场
+  // 找到当前阶段，单次推进不越过下一个阶段边界，避免大 dt 跳过转场。
+  // phaseAt 带 EPS：已经在边界上（或离边界不足 EPS）时直接取下一阶段。
   const leg = legAt(state.flight, state.t);
   if (leg) {
     const elapsed = state.t - leg.start;
     const boundary = leg.start + phaseEnd(leg, elapsed);
     next = Math.min(next, boundary);
   }
+  next = Math.min(next, duration);
 
-  const t = clamp(next, state.t, state.flight.duration);
-  return { t, arrived: t >= state.flight.duration, flight: state.flight };
+  let t = Math.max(next, state.t);
+  if (t <= state.t) {
+    // 浮点回舍把 next 压回原值时，至少前进一个 EPS；若已到终点则直接到达。
+    t = Math.min(duration, state.t + PHASE_EPS);
+    if (t <= state.t) return { ...state, t: duration, arrived: true };
+  }
+  return { t, arrived: t >= duration, flight: state.flight };
 }
 
 function legAt(flight: Flight, t: number): FlightLeg | null {
   for (const leg of flight.legs) {
-    if (t < leg.start + leg.duration) return leg;
+    if (t + PHASE_EPS < leg.start + leg.duration) return leg;
   }
   return flight.legs[flight.legs.length - 1] ?? null;
 }
@@ -329,7 +347,7 @@ export function frameOf(state: FlightState): FlightFrame {
 
   let leg = flight.legs[flight.legs.length - 1] ?? null;
   for (const entry of flight.legs) {
-    if (t < entry.start + entry.duration) {
+    if (t + PHASE_EPS < entry.start + entry.duration) {
       leg = entry;
       break;
     }
@@ -345,17 +363,10 @@ export function frameOf(state: FlightState): FlightFrame {
 
   const elapsed = clamp(t - leg.start, 0, leg.duration);
   const legT = leg.duration > 0 ? elapsed / leg.duration : 1;
-  let phase: FlightPhase = leg.phases[leg.phases.length - 1]?.phase ?? "cruise";
-  let phaseStart = 0;
-  let phaseDuration = leg.duration;
-  for (const span of leg.phases) {
-    if (elapsed < span.start + span.duration) {
-      phase = span.phase;
-      phaseStart = span.start;
-      phaseDuration = span.duration;
-      break;
-    }
-  }
+  const span = phaseAt(leg, elapsed);
+  const phase: FlightPhase = span?.phase ?? "cruise";
+  const phaseStart = span?.start ?? 0;
+  const phaseDuration = span?.duration ?? leg.duration;
   const phaseT = phaseDuration > 0 ? clamp((elapsed - phaseStart) / phaseDuration, 0, 1) : 1;
 
   let pathT = 1;
