@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   MIN_SCALE,
   fitPoints,
+  followStep,
   panBy,
   screenToWorld,
   worldToScreen,
@@ -138,4 +139,47 @@ test("退化输入：空点集、单点、零视口都不出 NaN / Infinity", ()
 
   const zoomed = zoomAt(zeroView, { w: 0, h: 0 }, { x: 0, y: 0 }, 2, zoomLimits(zeroView));
   finiteCamera(zoomed);
+});
+
+test("followStep：目标在内侧安全框内不动", () => {
+  const target = { x: CAM.cx + 2, y: CAM.cy - 1 };
+  const next = followStep(CAM, VIEW, target, 0.3);
+  near(next.cx, CAM.cx);
+  near(next.cy, CAM.cy);
+  near(next.scale, CAM.scale);
+});
+
+test("followStep：目标出右侧后刚好回到内侧边界", () => {
+  const margin = 0.3;
+  const screenX = VIEW.w + 120;
+  const target = {
+    x: CAM.cx + (screenX - VIEW.w / 2) / CAM.scale,
+    y: CAM.cy,
+  };
+  const next = followStep(CAM, VIEW, target, margin);
+  const after = worldToScreen(next, VIEW, target);
+  near(after.x, VIEW.w * (1 - margin), 1e-9, "右边界");
+  near(after.y, VIEW.h / 2, 1e-9, "y 不动");
+  near(next.scale, CAM.scale);
+});
+
+test("followStep：目标出上边界后刚好回到内侧边界", () => {
+  const margin = 0.3;
+  const screenY = -80;
+  const target = {
+    x: CAM.cx,
+    y: CAM.cy - (screenY - VIEW.h / 2) / CAM.scale,
+  };
+  const next = followStep(CAM, VIEW, target, margin);
+  const after = worldToScreen(next, VIEW, target);
+  near(after.y, VIEW.h * margin, 1e-9, "上边界");
+  near(after.x, VIEW.w / 2, 1e-9, "x 不动");
+});
+
+test("followStep：视口为 0 原样返回，不产生 NaN", () => {
+  const next = followStep(CAM, { w: 0, h: 0 }, { x: 100, y: 100 }, 0.3);
+  near(next.cx, CAM.cx);
+  near(next.cy, CAM.cy);
+  near(next.scale, CAM.scale);
+  assert.ok(Number.isFinite(next.cx) && Number.isFinite(next.cy));
 });

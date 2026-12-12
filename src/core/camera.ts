@@ -148,3 +148,39 @@ export function zoomLimits(fit: Camera): ZoomLimits {
   const scale = safeScale(fit.scale);
   return { min: scale * 0.5, max: scale * 40 };
 }
+
+/**
+ * 跟随星舰：目标仍在内侧安全框（四边各留 marginRatio）时相机不动；
+ * 一旦出界，就平移到目标刚好落回对应边界。视口为 0 时原样返回。
+ * 返回的是新相机，不修改传入对象。
+ */
+export function followStep(
+  camera: Camera,
+  view: ViewSize,
+  targetWorld: Vec2,
+  marginRatio = 0.3,
+): Camera {
+  const safe: Camera = {
+    cx: num(camera.cx, 0),
+    cy: num(camera.cy, 0),
+    scale: safeScale(camera.scale),
+  };
+  const w = Math.max(0, num(view.w, 0));
+  const h = Math.max(0, num(view.h, 0));
+  if (w <= 0 || h <= 0) return safe;
+
+  const ratio = Math.min(0.45, Math.max(0, num(marginRatio, 0.3)));
+  const screen = worldToScreen(safe, { w, h }, { x: num(targetWorld.x, 0), y: num(targetWorld.y, 0) });
+  const marginX = w * ratio;
+  const marginY = h * ratio;
+
+  let dx = 0;
+  let dy = 0;
+  if (screen.x < marginX) dx = marginX - screen.x;
+  else if (screen.x > w - marginX) dx = (w - marginX) - screen.x;
+  if (screen.y < marginY) dy = marginY - screen.y;
+  else if (screen.y > h - marginY) dy = (h - marginY) - screen.y;
+
+  if (dx === 0 && dy === 0) return safe;
+  return panBy(safe, dx, dy);
+}
