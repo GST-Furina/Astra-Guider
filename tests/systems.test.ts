@@ -123,3 +123,126 @@ test("systems 校验：非法 kind、缺字段、重复 id 与坏根节点都被
   assert.deepEqual(sanitizeSystems({}), []);
   assert.deepEqual(sanitizeSystems("nope"), []);
 });
+
+const CLEAN = {
+  id: "ok",
+  starId: "sun",
+  kind: "planet",
+  nameZh: "好条目",
+  nameEn: "Good",
+  fictional: false,
+  source: "https://example.com",
+};
+
+test("systems 轨道：八大行星的半长轴是真实值，按距离递增", () => {
+  const expected: Record<string, number> = {
+    mercury: 0.387,
+    venus: 0.723,
+    earth: 1.0,
+    mars: 1.524,
+    jupiter: 5.203,
+    saturn: 9.537,
+    uranus: 19.19,
+    neptune: 30.07,
+  };
+
+  const order = Object.keys(expected);
+  for (const id of order) {
+    const target = findTarget(id);
+    assert.ok(target, `缺少 ${id}`);
+    assert.equal(target.orbitAu, expected[id], `${id} 的半长轴`);
+  }
+
+  for (let i = 1; i < order.length; i += 1) {
+    const prev = findTarget(order[i - 1]);
+    const next = findTarget(order[i]);
+    assert.ok(
+      (next?.orbitAu ?? 0) > (prev?.orbitAu ?? 0),
+      `${order[i]} 应比 ${order[i - 1]} 更远`,
+    );
+  }
+});
+
+test("systems 轨道：卫星挂在所属行星上、不填轨道半径", () => {
+  const expected: Record<string, string> = {
+    moon: "earth",
+    io: "jupiter",
+    europa: "jupiter",
+    ganymede: "jupiter",
+    callisto: "jupiter",
+    titan: "saturn",
+  };
+
+  for (const [id, parentId] of Object.entries(expected)) {
+    const moon = findTarget(id);
+    assert.ok(moon, `缺少 ${id}`);
+    assert.equal(moon.parentId, parentId, `${id} 的母行星`);
+    assert.equal(moon.orbitAu, undefined, `${id} 不填 orbitAu，画在行星旁边`);
+  }
+
+  // 全部卫星都能在本星系里找到行星母体
+  for (const target of SYSTEMS) {
+    if (target.kind !== "moon") continue;
+    assert.ok(target.parentId, `${target.id} 是卫星，必须有 parentId`);
+    const parent = findTarget(target.parentId);
+    assert.ok(parent, `${target.id} 的母行星不存在：${target.parentId}`);
+    assert.equal(parent.kind, "planet", `${target.id} 的母体必须是行星`);
+    assert.equal(parent.starId, target.starId, `${target.id} 与母行星不在同一星系`);
+  }
+});
+
+test("systems 轨道：虚构设施也给出正的轨道位置", () => {
+  const fiction = SYSTEMS.filter((target) => target.fictional);
+  assert.ok(fiction.length > 0, "至少有虚构设施");
+
+  for (const target of fiction) {
+    assert.equal(typeof target.orbitAu, "number", `${target.id} 应有 orbitAu`);
+    assert.ok((target.orbitAu ?? 0) > 0, `${target.id} 的 orbitAu 必须为正`);
+  }
+});
+
+test("systems 轨道：全部 orbitAu 都是有限正数", () => {
+  for (const target of SYSTEMS) {
+    if (target.orbitAu === undefined) continue;
+    assert.ok(Number.isFinite(target.orbitAu), `${target.id} 的 orbitAu 不是有限数`);
+    assert.ok(target.orbitAu > 0, `${target.id} 的 orbitAu 必须为正`);
+  }
+});
+
+test("systems 校验：坏 orbitAu 与坏 parentId 连条目一起丢弃", () => {
+  const planet = { ...CLEAN, id: "p" };
+  const moon = { ...CLEAN, id: "m", kind: "moon", parentId: "p" };
+
+  const rows = sanitizeSystems([
+    planet,
+    moon,
+    { ...planet, id: "p-zero", orbitAu: 0 },
+    { ...planet, id: "p-negative", orbitAu: -1.524 },
+    { ...planet, id: "p-nan", orbitAu: Number.NaN },
+    { ...planet, id: "p-inf", orbitAu: Number.POSITIVE_INFINITY },
+    { ...planet, id: "p-string", orbitAu: "1.0" },
+    { ...planet, id: "p-parent", parentId: "p" },
+    { ...planet, id: "p-far", starId: "sirius" },
+    { ...moon, id: "m-ghost", parentId: "ghost" },
+    { ...moon, id: "m-orphan", parentId: "p-zero" },
+    { ...moon, id: "m-moon-parent", parentId: "m" },
+    { ...moon, id: "m-cross-star", parentId: "p-far", starId: "sun" },
+    { ...moon, id: "m-no-parent", parentId: undefined },
+    { ...moon, id: "m-empty-parent", parentId: "  " },
+    { ...CLEAN, id: "station-with-parent", kind: "station", parentId: "p" },
+    { ...planet, id: "p-ok-orbit", orbitAu: 2.5 },
+    { ...CLEAN, id: "moon-ok", kind: "moon", parentId: "p-ok-orbit" },
+  ]);
+
+  assert.deepEqual(rows.map((row) => row.id), [
+    "p",
+    "m",
+    "p-far",
+    "p-ok-orbit",
+    "moon-ok",
+  ]);
+
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  assert.equal(byId.get("p")?.orbitAu, undefined, "缺省时不补 orbitAu");
+  assert.equal(byId.get("m")?.parentId, "p");
+});
