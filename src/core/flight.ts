@@ -92,6 +92,8 @@ export interface FlightState {
 
 export interface FlightFrame {
   legIndex: number;
+  /** 当前航段类型 */
+  type: SegmentType;
   phase: FlightPhase;
   /** 本航段内的进度 0–1（含转场阶段） */
   legT: number;
@@ -329,7 +331,7 @@ export function frameOf(state: FlightState): FlightFrame {
 
   if (!leg) {
     return {
-      legIndex: 0, phase: "cruise", legT: 1, pathT: 1, speedLyPerSec: 0,
+      legIndex: 0, type: "cruise", phase: "cruise", legT: 1, pathT: 1, speedLyPerSec: 0,
       remainingLy: 0, overall: 1, visible: false, scale: 0, opacity: 0,
       atTo: true, phaseT: 1, from: "", to: "", arrived: true,
     };
@@ -426,6 +428,7 @@ export function frameOf(state: FlightState): FlightFrame {
 
   return {
     legIndex: leg.index,
+    type: leg.type,
     phase,
     legT,
     pathT,

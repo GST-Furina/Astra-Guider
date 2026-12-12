@@ -5,6 +5,7 @@
 
 import {
   fitPoints,
+  followStep,
   panBy,
   screenToWorld,
   worldToScreen,
@@ -17,6 +18,7 @@ import {
 import { projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
 import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
+import type { FlightFrame } from "../core/flight.ts";
 import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
 import { isEnglish, onLangChange } from "./lang.ts";
@@ -49,13 +51,24 @@ export interface StarMapHooks {
   setTo(id: string): void;
   /** 点了地图上的航线：切换方案 */
   selectPlan(index: number): void;
+  /** 用户拖动/缩放地图后自动关闭跟随时通知 HUD */
+  onFollowChange?(following: boolean): void;
 }
 
 export interface StarMapHandle {
   /** 更新全部方案（selected 高亮）、三维直线距离与需要常显标签的星，随后重画 */
   setPlans(plans: SceneSegment[][], selected: number, directDistanceLy: number, labels: Iterable<string>): void;
-  /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null） */
+  /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null）；保留给非飞行动画的旧路径 */
   place(progress: number): TrackSample | null;
+  /** 按飞行帧摆船、画转场并处理镜头跟随 */
+  placeFlight(frame: FlightFrame, headingDeg: number): void;
+  /** 清掉飞行帧与转场特效，回到按 progress 的静态摆船 */
+  clearFlight(): void;
+  /** 把整条选中方案放进视口（出发时用） */
+  fitRoute(padding?: number): void;
+  /** 开关“跟随星舰”；打开时立即把镜头移到星舰 */
+  setFollow(on: boolean): void;
+  follows(): boolean;
   /** 换星舰贴图或待机/启动态 */
   setShip(ship: Ship, state: ShipState): void;
   /** 语言、单位变化后重刷文案（卡片打开时也一起更新） */
@@ -174,13 +187,34 @@ export function initStarMap(
   const pinLayer = svgEl("g");
   const routeLayer = svgEl("g");
   const starLayer = svgEl("g");
+  const effectLayer = svgEl("g");
   const shipGroup = svgEl("g");
   const shipArt = svgEl("image");
 
   shipGroup.setAttribute("id", "ship");
   shipArt.setAttribute("id", "ship-art");
   shipGroup.append(shipArt);
-  svg.append(pinLayer, routeLayer, starLayer, shipGroup);
+  svg.append(pinLayer, routeLayer, starLayer, effectLayer, shipGroup);
+
+  // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
+  let flightFrame: FlightFrame | null = null;
+  let flightHeading = 0;
+  let following = true;
+  let effectKey = "";
+  let ring: SVGCircleElement | null = null;
+  let flashKey = "";
+  let toastKey = "";
+  let flightLabel: string | null = null;
+  let flashTimer: number | null = null;
+  let toastTimer: number | null = null;
+
+  const flash = document.createElement("div");
+  flash.className = "map-flash";
+  flash.hidden = true;
+  const toast = document.createElement("div");
+  toast.className = "map-toast";
+  toast.hidden = true;
+  stage.append(flash, toast);
 
   const nodes: StarNode[] = stars.map((star) => {
     const world = worldPoints.get(star.id) ?? { x: 0, y: 0 };
@@ -250,6 +284,11 @@ export function initStarMap(
     const legend = document.querySelector<HTMLElement>("#map-legend");
     if (legend) legend.hidden = next !== "route";
 
+    if (!mapPage) {
+      effectLayer.replaceChildren();
+      flash.hidden = true;
+      toast.hidden = true;
+    }
     if (mapPage) syncView();
     render();
   }
@@ -458,9 +497,141 @@ export function initStarMap(
     artKey = key;
   }
 
+  const reducedMotion = (): boolean =>
+    typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function stopFollowing(): void {
+    if (!following) return;
+    following = false;
+    hooks.onFollowChange?.(false);
+  }
+
+  /** 飞行帧对应的世界坐标：巡航在两端之间插值，转场取起点或终点。 */
+  function shipWorldOf(frame: FlightFrame): Vec2 | null {
+    const a = worldPoints.get(frame.from);
+    const b = worldPoints.get(frame.to);
+    if (!a || !b) return null;
+    if (frame.atTo) return b;
+    return { x: a.x + (b.x - a.x) * frame.pathT, y: a.y + (b.y - a.y) * frame.pathT };
+  }
+
+  function placeFlightShip(): void {
+    if (!flightFrame || page !== "route") {
+      shipGroup.style.display = "none";
+      return;
+    }
+
+    const world = shipWorldOf(flightFrame);
+    if (!world) {
+      shipGroup.style.display = "none";
+      return;
+    }
+
+    const screen = worldToScreen(camera, view, world);
+    shipGroup.style.display = flightFrame.visible ? "" : "none";
+    syncArt();
+    shipGroup.setAttribute("opacity", flightFrame.opacity.toFixed(2));
+    shipGroup.setAttribute(
+      "transform",
+      `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
+    );
+
+    updateEffects();
+  }
+
+  /** 转场光环、白闪和出口提示；只在阶段切换时重建，不每帧堆节点。 */
+  function updateEffects(): void {
+    const frame = flightFrame;
+    if (!frame || page !== "route") {
+      effectLayer.replaceChildren();
+      effectKey = "";
+      ring = null;
+      return;
+    }
+
+    let kind: "fold" | "worm" | null = null;
+    let at: Vec2 | null = null;
+    if (frame.type === "fold" && frame.phase === "fold-charge") {
+      kind = "fold";
+      at = worldPoints.get(frame.from) ?? null;
+    } else if (frame.type === "fold" && frame.phase === "fold-appear") {
+      kind = "fold";
+      at = worldPoints.get(frame.to) ?? null;
+    } else if (frame.type === "wormhole" && frame.phase === "worm-entry") {
+      kind = "worm";
+      at = worldPoints.get(frame.from) ?? null;
+    } else if (frame.type === "wormhole" && frame.phase === "worm-exit") {
+      kind = "worm";
+      at = worldPoints.get(frame.to) ?? null;
+    }
+
+    const key = kind && at ? `${frame.legIndex}:${kind}:${at.x.toFixed(2)}:${at.y.toFixed(2)}` : "";
+    if (key !== effectKey) {
+      effectLayer.replaceChildren();
+      effectKey = key;
+      ring = null;
+      if (kind) {
+        ring = svgEl("circle");
+        ring.setAttribute("r", "22");
+        ring.setAttribute("class", `fx-ring fx-${kind}`);
+        effectLayer.append(ring);
+      }
+    }
+
+    if (ring && at) {
+      const screen = worldToScreen(camera, view, at);
+      ring.setAttribute("cx", screen.x.toFixed(2));
+      ring.setAttribute("cy", screen.y.toFixed(2));
+    }
+
+    // 虫洞切换：单次白闪，峰值 0.55、约 0.35 秒；减少动态时直接跳过
+    if (frame.type === "wormhole" && frame.phase === "worm-switch") {
+      const key = `${frame.legIndex}:switch`;
+      if (flashKey !== key && !reducedMotion()) {
+        flashKey = key;
+        flash.hidden = false;
+        flash.classList.remove("on");
+        // 强制重启动画；读 offsetWidth 不会触发布局抖动之外的行为
+        void flash.offsetWidth;
+        flash.classList.add("on");
+        if (flashTimer !== null) window.clearTimeout(flashTimer);
+        flashTimer = window.setTimeout(() => {
+          flash.classList.remove("on");
+          flash.hidden = true;
+          flashTimer = null;
+        }, 420);
+      }
+    }
+
+    // 出口提示：每次虫洞出口只弹一次，2 秒后收起
+    if (frame.type === "wormhole" && frame.phase === "worm-exit") {
+      const key = `${frame.legIndex}:exit`;
+      if (toastKey !== key) {
+        toastKey = key;
+        const star = stars.find((entry) => entry.id === frame.to);
+        const name = star ? nameOf(star) : frame.to;
+        toast.textContent = isEnglish()
+          ? `Crossed to ${name} (fictional wormhole)`
+          : `已穿越至${name}星系（虚构虫洞）`;
+        toast.hidden = false;
+        if (toastTimer !== null) window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => {
+          toast.hidden = true;
+          toastTimer = null;
+        }, 2000);
+      }
+    }
+  }
+
   function placeShip(): TrackSample | null {
     if (page !== "route") {
       shipGroup.style.display = "none";
+      return null;
+    }
+
+    if (flightFrame) {
+      placeFlightShip();
       return null;
     }
 
@@ -787,6 +958,7 @@ export function initStarMap(
   svg.addEventListener("wheel", (event) => {
     event.preventDefault();
     menu.hidden = true;
+    stopFollowing();
 
     const raw = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
     const factor = Math.exp(-clamp(raw, -300, 300) * 0.0016);
@@ -822,6 +994,7 @@ export function initStarMap(
       pending.dragged = true;
       suppressPointer = true;
       menu.hidden = true;
+      stopFollowing();
     }
 
     if (!pending.dragged) return;
@@ -897,6 +1070,7 @@ export function initStarMap(
   // —— 回到全图 ——
   const fitButton = document.getElementById("fit");
   fitButton?.addEventListener("click", () => {
+    stopFollowing();
     camera = fitPoints([...worldPoints.values()], view, PADDING);
     fitted = true;
     render();
@@ -906,6 +1080,91 @@ export function initStarMap(
     render();
     if (!card.hidden) buildCard();
   });
+
+  function placeFlight(frame: FlightFrame, heading: number): void {
+    const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
+    flightFrame = frame;
+    flightHeading = heading;
+    if (page !== "route") return;
+
+    const world = shipWorldOf(frame);
+    let moved = false;
+    if (following && world) {
+      if (frame.phase === "worm-exit" && previous !== `${frame.legIndex}:worm-exit`) {
+        // 虫洞切换：镜头直接跳到出口星，缩放不变
+        camera = { ...camera, cx: world.x, cy: world.y };
+        moved = true;
+      } else {
+        const next = followStep(camera, view, world, 0.3);
+        if (next.cx !== camera.cx || next.cy !== camera.cy) {
+          camera = next;
+          moved = true;
+        }
+      }
+    }
+
+    if (moved) render();
+    else placeFlightShip();
+
+    if (frame.type === "wormhole" && frame.phase === "worm-exit" && flightLabel !== frame.to) {
+      // 出口星标签强制显示，让玩家知道到了哪
+      sceneLabels.add(frame.to);
+      flightLabel = frame.to;
+      render();
+    }
+  }
+
+  function clearFlight(): void {
+    flightFrame = null;
+    effectLayer.replaceChildren();
+    effectKey = "";
+    ring = null;
+    flash.classList.remove("on");
+    flash.hidden = true;
+    toast.hidden = true;
+    flashKey = "";
+    toastKey = "";
+    if (flashTimer !== null) window.clearTimeout(flashTimer);
+    if (toastTimer !== null) window.clearTimeout(toastTimer);
+    flashTimer = null;
+    toastTimer = null;
+    if (flightLabel) {
+      sceneLabels.delete(flightLabel);
+      flightLabel = null;
+    }
+    placeShip();
+  }
+
+  function fitRoute(padding = 80): void {
+    const points: Vec2[] = [];
+    for (const segment of plans[selectedPlan] ?? []) {
+      const a = worldPoints.get(segment.from);
+      const b = worldPoints.get(segment.to);
+      if (a) points.push(a);
+      if (b) points.push(b);
+    }
+    if (points.length < 2) {
+      points.push(...worldPoints.values());
+    }
+    camera = fitPoints(points, view, padding);
+    fitted = true;
+    render();
+  }
+
+  function setFollow(on: boolean): void {
+    following = on;
+    hooks.onFollowChange?.(on);
+    if (!on || !flightFrame) return;
+    const world = shipWorldOf(flightFrame);
+    if (world) {
+      camera = { ...camera, cx: world.x, cy: world.y };
+      render();
+    }
+  }
+
+  function follows(): boolean {
+    return following;
+  }
 
   function setPlans(
     next: SceneSegment[][],
@@ -936,5 +1195,5 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setPlans, place, setShip, refresh };
+  return { setPlans, place, placeFlight, clearFlight, fitRoute, setFollow, follows, setShip, refresh };
 }
