@@ -16,7 +16,7 @@ import {
   type FlightFrame,
   type FlightState,
 } from "../core/flight.ts";
-import { headingDeg } from "../core/track.ts";
+import { headingWorldDeg, easeAngleDeg } from "../core/track.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
@@ -120,6 +120,12 @@ let lastTs = 0;
 let timeScale = 1;
 let follow = true;
 let message: Bilingual | null = null;
+/** 当前舰头角度与它所属航段；换段时用 easeAngleDeg 在约 0.4s 内转过去。 */
+let shipHeading = 0;
+let headingLeg = -1;
+/** 本次飞行的峰值速度，用来把尾焰强度归一化到 0–1。 */
+let peakSpeed = 0;
+let running = false;
 
 function nameOf(id: string): string {
   const star = BY_ID.get(id);
@@ -128,6 +134,7 @@ function nameOf(id: string): string {
 }
 
 function stopLoop(): void {
+  running = false;
   if (raf !== null) {
     window.cancelAnimationFrame(raf);
     raf = null;
@@ -158,21 +165,82 @@ function previewFrame(): FlightFrame | null {
   return frameOf(initialState(buildFlight(plan.segments, 1)));
 }
 
-function headingOf(frame: FlightFrame): number {
-  const segment = current()?.segments[frame.legIndex];
-  if (!segment) return 0;
-  const a = BY_ID.get(segment.from);
-  const b = BY_ID.get(segment.to);
-  if (!a || !b) return 0;
-  return headingDeg(projectTopDown(a), projectTopDown(b));
+/** 本帧应该朝向的角度；null 表示折跃/虫洞过程中保持当前朝向。 */
+function headingTarget(frame: FlightFrame): number | null {
+  const plan = current();
+  if (!plan) return null;
+  const segment = plan.segments[frame.legIndex];
+  if (!segment) return null;
+
+  // 折跃/虫洞的转场阶段保持进入前的朝向；切换后（atTo）转向下一段
+  const transition = segment.type === "fold" || segment.type === "wormhole";
+  if (transition && !frame.atTo) return null;
+
+  const nextSegment = transition ? plan.segments[frame.legIndex + 1] ?? segment : segment;
+  const a = BY_ID.get(nextSegment.from);
+  const b = BY_ID.get(nextSegment.to);
+  if (!a || !b) return null;
+  // projectTopDown 给的是世界坐标（y 向上），必须用 headingWorldDeg。
+  return headingWorldDeg(projectTopDown(a), projectTopDown(b));
+}
+
+/** 首次摆船/切页回来时直接对齐，不播转弯动画。 */
+function snapHeading(frame: FlightFrame): void {
+  const target = headingTarget(frame);
+  if (target !== null) shipHeading = target;
+  headingLeg = frame.legIndex;
+}
+
+/** 尾焰强度：起飞淡入由 CSS 负责，这里是每帧目标值。 */
+function tailOf(frame: FlightFrame): number {
+  if (!running || !flightActive() || !frame.visible) return 0;
+  if (frame.phase === "fold-charge") {
+    // 蓄能时脉动增强；消失帧 visible=false 已归零
+    return 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(frame.phaseT * Math.PI * 4));
+  }
+  if (frame.phase === "fold-appear" || frame.phase === "fold-settle") return 0.22;
+  const peak = Math.max(peakSpeed, 1e-9);
+  return Math.min(1, Math.max(0, frame.speedLyPerSec / peak)) * 0.9;
+}
+
+function updateShipFx(frame: FlightFrame): void {
+  const shield = frame.type === "fold"
+    ? "fold"
+    : frame.type === "wormhole" ? "wormhole" : null;
+  map?.setShipFx({ tail: tailOf(frame), shield });
+}
+
+function headingOf(frame: FlightFrame, dtSec = 0): number {
+  const target = headingTarget(frame);
+  if (target === null) {
+    headingLeg = frame.legIndex;
+    return shipHeading;
+  }
+  if (headingLeg !== frame.legIndex) headingLeg = frame.legIndex;
+  if (dtSec > 0) {
+    // 约 0.4 秒转完；easeAngleDeg 走最短弧
+    shipHeading = easeAngleDeg(shipHeading, target, Math.min(1, dtSec / 0.4));
+  } else {
+    shipHeading = target;
+  }
+  return shipHeading;
 }
 
 function hideHud(): void {
   if (ui) ui.hud.hidden = true;
 }
 
-function renderHud(frame: FlightFrame): void {
+let hudLastAt = 0;
+let hudLastKey = "";
+
+function renderHud(frame: FlightFrame, force = false): void {
   if (!ui || !flight) return;
+  const key = `${frame.phase}:${frame.legIndex}:${frame.arrived}`;
+  const now = performance.now();
+  // 文本最多 10Hz 刷新；阶段/航段变化或按钮状态变化时立即刷新
+  if (!force && key === hudLastKey && now - hudLastAt < 100) return;
+  hudLastAt = now;
+  hudLastKey = key;
 
   ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
   ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
@@ -183,7 +251,7 @@ function renderHud(frame: FlightFrame): void {
 function showHud(frame: FlightFrame): void {
   if (!ui) return;
   ui.hud.hidden = false;
-  renderHud(frame);
+  renderHud(frame, true);
 }
 
 /** 窄屏且很矮（横屏手机）时默认收起，避免压住底部路线面板。 */
@@ -201,9 +269,16 @@ function stopFlight(): void {
   flight = null;
   fstate = null;
   progress = 0;
+  peakSpeed = 0;
   hideHud();
   map?.clearFlight();
+  map?.setShipFx({ tail: 0, shield: null });
   setGoLabel();
+}
+
+/** 设置页改变星舰大小时调用；不打断飞行，只换贴图几何。 */
+export function setShipPx(px: number): void {
+  map?.setShipSize(px);
 }
 
 /** 按当前飞行帧（未出发则首帧）摆船；切页回来、换船、换语言都会调用。 */
@@ -215,7 +290,9 @@ export function place(): void {
   if (!frame) return;
 
   map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
+  snapHeading(frame);
   map.placeFlight(frame, headingOf(frame));
+  updateShipFx(frame);
 }
 
 function labeledStars(): Set<string> {
@@ -562,6 +639,7 @@ function currentPage(): string {
 
 function startLoop(): void {
   if (raf !== null || !flight || !fstate) return;
+  running = true;
   lastTs = performance.now();
   raf = window.requestAnimationFrame(tick);
 }
@@ -582,7 +660,9 @@ function tick(ts: number): void {
   fstate = advance(fstate, dt, timeScale);
   const frame = frameOf(fstate);
   progress = frame.overall;
-  map?.placeFlight(frame, headingOf(frame));
+  peakSpeed = Math.max(peakSpeed, frame.speedLyPerSec);
+  map?.placeFlight(frame, headingOf(frame, dt), dt);
+  updateShipFx(frame);
   renderHud(frame);
 
   if (frame.arrived) {
@@ -603,7 +683,10 @@ function pauseFlight(): void {
   setGoLabel();
   renderPlans();
   const frame = frameNow();
-  if (frame) renderHud(frame);
+  if (frame) {
+    renderHud(frame, true);
+    map?.setShipFx({ tail: 0, shield: null });
+  }
 }
 
 function beginFlight(): void {
@@ -624,18 +707,22 @@ function beginFlight(): void {
   flight = buildFlight(plan.segments, Date.now());
   fstate = initialState(flight);
   progress = 0;
+  peakSpeed = 0;
   timeScale = 1;
   follow = true;
   if (ui) {
     ui.hudFollow.checked = true;
   }
   setHudCollapsed(window.innerWidth <= 640 && window.innerHeight < 420);
+  map?.resetFlightFx();
   map?.setFollow(true);
   map?.fitRoute(80);
 
   const frame = frameOf(fstate);
   map?.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
+  snapHeading(frame);
   map?.placeFlight(frame, headingOf(frame));
+  updateShipFx(frame);
   showHud(frame);
   startLoop();
   setGoLabel();
@@ -655,7 +742,9 @@ function skipFlight(): void {
   fstate = skipToEnd(fstate);
   progress = 1;
   const frame = frameOf(fstate);
+  snapHeading(frame);
   map?.placeFlight(frame, headingOf(frame));
+  map?.setShipFx({ tail: 0, shield: null });
   arrive();
   hideHud();
   renderPlans();

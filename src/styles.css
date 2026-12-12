@@ -288,8 +288,30 @@ h1 {
 
 /* 星舰贴图：位置与朝向由 <g> 的 transform 决定，舰身锚点落在航线插值点上 */
 #map #ship,
-#map #ship-art {
+#map #ship-art,
+#map .ship-aura,
+#map .ship-tail {
   pointer-events: none;
+}
+
+/* 贴图外一圈很淡的光晕，深浅色背景都能看清轮廓 */
+#map .ship-aura {
+  fill: var(--ink);
+  opacity: 0.16;
+  filter: blur(3px);
+}
+
+/* 尾焰在舰体下层；强度由 JS 设 opacity，CSS 负责 0.3s 淡入/淡出 */
+#map .ship-tail {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  mix-blend-mode: screen;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map .ship-tail {
+    transition: none;
+  }
 }
 
 path.r {

@@ -5,7 +5,7 @@
 
 import {
   fitPoints,
-  followStep,
+  followEase,
   panBy,
   screenToWorld,
   worldToScreen,
@@ -33,8 +33,8 @@ const PADDING = 64;
 const HIT_RADIUS = 13;
 /** 移动超过这个距离算拖动，不触发点击 */
 const DRAG_THRESHOLD = 4;
-/** 星舰最长边的目标像素（贴图按 hullLen 缩放到这个尺寸） */
-const SHIP_LENGTH = 26;
+/** 星舰舰身的默认像素长度；设置页可改 36/48/64。 */
+let shipLength = 48;
 /** 标签避让的外扩距离 */
 const LABEL_GAP = 2;
 
@@ -61,9 +61,11 @@ export interface StarMapHandle {
   /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null）；保留给非飞行动画的旧路径 */
   place(progress: number): TrackSample | null;
   /** 按飞行帧摆船、画转场并处理镜头跟随 */
-  placeFlight(frame: FlightFrame, headingDeg: number): void;
+  placeFlight(frame: FlightFrame, headingDeg: number, dtSec?: number): void;
   /** 清掉飞行帧与转场特效，回到按 progress 的静态摆船 */
   clearFlight(): void;
+  /** 只清转场/提示状态，不丢当前飞行帧；出发重建时间线时用 */
+  resetFlightFx(): void;
   /** 把整条选中方案放进视口（出发时用） */
   fitRoute(padding?: number): void;
   /** 开关“跟随星舰”；打开时立即把镜头移到星舰 */
@@ -71,6 +73,10 @@ export interface StarMapHandle {
   follows(): boolean;
   /** 换星舰贴图或待机/启动态 */
   setShip(ship: Ship, state: ShipState): void;
+  /** 设置舰身像素长度；立即重算贴图几何 */
+  setShipSize(px: number): void;
+  /** 尾焰强度 0–1 与护盾预留状态（shield 本步只接收不绘制） */
+  setShipFx(fx: { tail: number; shield: null | "fold" | "wormhole" }): void;
   /** 语言、单位变化后重刷文案（卡片打开时也一起更新） */
   refresh(): void;
 }
@@ -110,7 +116,7 @@ function overlap(a: Box, b: Box): boolean {
 
 /** 贴图在屏幕上的尺寸与偏移：让 sprite.anchor 那个像素正好落在原点。 */
 function geometryOf(sprite: ShipSprite) {
-  const scale = SHIP_LENGTH / Math.max(sprite.hullLen, 1);
+  const scale = shipLength / Math.max(sprite.hullLen, 1);
   const width = sprite.w * scale;
   const height = sprite.h * scale;
   return {
@@ -189,12 +195,33 @@ export function initStarMap(
   const starLayer = svgEl("g");
   const effectLayer = svgEl("g");
   const shipGroup = svgEl("g");
+  const shipAura = svgEl("ellipse");
+  const shipTail = svgEl("path");
   const shipArt = svgEl("image");
 
   shipGroup.setAttribute("id", "ship");
+  shipAura.setAttribute("class", "ship-aura");
+  shipTail.setAttribute("class", "ship-tail");
+  shipTail.setAttribute("fill", "url(#ship-tail-grad)");
   shipArt.setAttribute("id", "ship-art");
-  shipGroup.append(shipArt);
-  svg.append(pinLayer, routeLayer, starLayer, effectLayer, shipGroup);
+  shipGroup.append(shipAura, shipTail, shipArt);
+  const defs = svgEl("defs");
+  const tailGradient = svgEl("radialGradient");
+  tailGradient.setAttribute("id", "ship-tail-grad");
+  tailGradient.setAttribute("cx", "50%");
+  tailGradient.setAttribute("cy", "0%");
+  tailGradient.setAttribute("r", "75%");
+  const tailHot = svgEl("stop");
+  tailHot.setAttribute("offset", "0%");
+  tailHot.setAttribute("stop-color", "#eaf7ff");
+  tailHot.setAttribute("stop-opacity", "0.95");
+  const tailCool = svgEl("stop");
+  tailCool.setAttribute("offset", "100%");
+  tailCool.setAttribute("stop-color", "#8ecbff");
+  tailCool.setAttribute("stop-opacity", "0");
+  tailGradient.append(tailHot, tailCool);
+  defs.append(tailGradient);
+  svg.append(defs, pinLayer, routeLayer, starLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
@@ -205,6 +232,8 @@ export function initStarMap(
   let flashKey = "";
   let toastKey = "";
   let flightLabel: string | null = null;
+  let tailLevel = 0;
+  let shieldFx: "fold" | "wormhole" | null = null;
   let flashTimer: number | null = null;
   let toastTimer: number | null = null;
 
@@ -346,6 +375,19 @@ export function initStarMap(
     }
   }
 
+  /** 快速路径：相机平移时只更新标签坐标，不在每帧做碰撞避让。 */
+  function positionLabels(): void {
+    for (const node of nodes) {
+      const width = node.labelWidth || 12;
+      const flip = node.screen.x + 8 + width > view.w - 6;
+      const x = flip ? node.screen.x - 8 : node.screen.x + 8;
+      const y = node.screen.y + 4;
+      node.label.setAttribute("x", x.toFixed(2));
+      node.label.setAttribute("y", y.toFixed(2));
+      node.label.setAttribute("text-anchor", flip ? "end" : "start");
+    }
+  }
+
   /** 虫洞段画成弧线：以两端中点为基准，沿法线方向鼓出去，便于和直线航线区分。 */
   function arcPath(p1: Vec2, p2: Vec2, index: number): string {
     const dx = p2.x - p1.x;
@@ -393,7 +435,7 @@ export function initStarMap(
     return group;
   }
 
-  function paintRoute(): void {
+  function paintRoute(relayout = true): void {
     const from = hooks.getFrom();
     const to = hooks.getTo();
     const forced = new Set<string>([from, to, "sun", ...sceneLabels]);
@@ -461,7 +503,8 @@ export function initStarMap(
       ].filter(Boolean).join(" "));
     }
 
-    layoutLabels(forced);
+    if (relayout) layoutLabels(forced);
+    else positionLabels();
     placeShip();
     positionCard();
   }
@@ -486,6 +529,26 @@ export function initStarMap(
 
       pinLayer.append(halo, dot);
     }
+  }
+
+  /** 光环、尾焰的几何随舰身大小重算；尾焰在舰体下层，不遮住贴图。 */
+  function applyShipDecor(): void {
+    const length = shipLength;
+    const aura = length * 0.62;
+    shipAura.setAttribute("rx", aura.toFixed(2));
+    shipAura.setAttribute("ry", (aura * 0.78).toFixed(2));
+    shipAura.setAttribute("cx", "0");
+    shipAura.setAttribute("cy", "0");
+
+    const half = length * 0.13;
+    shipTail.setAttribute(
+      "d",
+      `M ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)}`
+      + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
+      + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
+    );
+    shipTail.style.opacity = tailLevel.toFixed(3);
+    stage.style.setProperty("--ship-size", `${length}px`);
   }
 
   function syncArt(): void {
@@ -574,7 +637,7 @@ export function initStarMap(
       ring = null;
       if (kind) {
         ring = svgEl("circle");
-        ring.setAttribute("r", "22");
+        ring.setAttribute("r", (22 + shipLength * 0.12).toFixed(1));
         ring.setAttribute("class", `fx-ring fx-${kind}`);
         effectLayer.append(ring);
       }
@@ -927,7 +990,7 @@ export function initStarMap(
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
-  function render(): void {
+  function render(relayout = true): void {
     svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
 
     for (const node of nodes) {
@@ -941,10 +1004,11 @@ export function initStarMap(
     } else {
       card.hidden = true;
     }
-    paintRoute();
+    paintRoute(relayout);
   }
 
   // —— 页面切换：只有首页与路线页显示星图 ——
+  applyShipDecor();
   const initialPage = main?.dataset.page === "route" ? "route" : "home";
   setPage(initialPage);
   document.addEventListener("astra:page", (event) => {
@@ -1084,7 +1148,7 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   });
 
-  function placeFlight(frame: FlightFrame, heading: number): void {
+  function placeFlight(frame: FlightFrame, heading: number, dtSec = 0): void {
     const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
     flightFrame = frame;
     flightHeading = heading;
@@ -1098,7 +1162,7 @@ export function initStarMap(
         camera = { ...camera, cx: world.x, cy: world.y };
         moved = true;
       } else {
-        const next = followStep(camera, view, world, 0.3);
+        const next = followEase(camera, view, world, dtSec, { marginRatio: 0.3, timeConstant: 0.25 });
         if (next.cx !== camera.cx || next.cy !== camera.cy) {
           camera = next;
           moved = true;
@@ -1106,7 +1170,7 @@ export function initStarMap(
       }
     }
 
-    if (moved) render();
+    if (moved) render(previous !== `${frame.legIndex}:${frame.phase}`);
     else placeFlightShip();
 
     if (frame.type === "wormhole" && frame.phase === "worm-exit" && flightLabel !== frame.to) {
@@ -1117,8 +1181,7 @@ export function initStarMap(
     }
   }
 
-  function clearFlight(): void {
-    flightFrame = null;
+  function resetFlightFx(): void {
     effectLayer.replaceChildren();
     effectKey = "";
     ring = null;
@@ -1135,6 +1198,11 @@ export function initStarMap(
       sceneLabels.delete(flightLabel);
       flightLabel = null;
     }
+  }
+
+  function clearFlight(): void {
+    flightFrame = null;
+    resetFlightFx();
     placeShip();
   }
 
@@ -1187,6 +1255,25 @@ export function initStarMap(
     return placeShip();
   }
 
+  function setShipSize(px: number): void {
+    const next = clamp(Number.isFinite(px) ? px : 48, 24, 96);
+    if (Math.abs(next - shipLength) < 0.01) return;
+    shipLength = next;
+    artKey = "";
+    applyShipDecor();
+    syncArt();
+    if (ring) ring.setAttribute("r", (22 + shipLength * 0.12).toFixed(1));
+    if (flightFrame) placeFlightShip();
+    else placeShip();
+  }
+
+  function setShipFx(fx: { tail: number; shield: null | "fold" | "wormhole" }): void {
+    tailLevel = clamp(Number.isFinite(fx.tail) ? fx.tail : 0, 0, 1);
+    shieldFx = fx.shield;
+    void shieldFx; // 护盾本步只预留接口，不绘制
+    shipTail.style.opacity = tailLevel.toFixed(3);
+  }
+
   function setShip(next: Ship, state: ShipState): void {
     currentShip = next;
     shipState = state;
@@ -1198,5 +1285,5 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setPlans, place, placeFlight, clearFlight, fitRoute, setFollow, follows, setShip, refresh };
+  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, refresh };
 }

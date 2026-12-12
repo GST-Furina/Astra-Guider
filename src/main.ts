@@ -10,7 +10,7 @@ import { initNav } from "./ui/nav";
 import { initPay } from "./ui/pay";
 import { initIdentity } from "./ui/identity";
 import { initMe } from "./ui/me";
-import { initRoute, place, refreshText } from "./ui/route";
+import { initRoute, place, refreshText, setShipPx } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initShipPicker } from "./ui/ships";
 import { initWallet, showWallet } from "./ui/wallet";
@@ -45,6 +45,6 @@ initPay();
 initIdentity();
 
 initRoute();
-initSettings({ onUnitChange: () => refreshText() });
+initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx });
 initNav({ onShowRoute: place, onOpenWallet: () => showWallet() });
 initLang();
