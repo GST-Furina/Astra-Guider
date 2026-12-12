@@ -25,6 +25,7 @@ import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
 import { targetLabel, type SystemTarget } from "../data/systems.ts";
 import { isEnglish, onLangChange } from "./lang.ts";
+import { wormholeIconOf } from "./wormhole-icon.ts";
 import { getUnit } from "./settings.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -717,19 +718,6 @@ export function initStarMap(
   }
 
   /** 一条螺旋环：从内往外绕 2.4 圈，屏幕尺寸固定（半径 3.5–11.5 px）。 */
-  function spiralPath(): string {
-    const turns = 2.4;
-    const steps = 44;
-    const parts: string[] = [];
-    for (let i = 0; i <= steps; i += 1) {
-      const t = i / steps;
-      const angle = t * turns * Math.PI * 2;
-      const r = 3.5 + 8 * t;
-      parts.push(`${i === 0 ? "M" : "L"} ${(Math.cos(angle) * r).toFixed(2)} ${(Math.sin(angle) * r).toFixed(2)}`);
-    }
-    return parts.join(" ");
-  }
-
   /** 每个虫洞端点一个图标；数据或语言变了才重建，平时只移动。 */
   function buildWormholes(): void {
     const endpoints = new Map<string, string[]>();
@@ -749,7 +737,7 @@ export function initStarMap(
     wormNodes.clear();
     if (ids.length === 0) return;
 
-    const path = spiralPath();
+    const glyphSpec = wormholeIconOf("stable");
     const byId = new Map(stars.map((star) => [star.id, star]));
     for (const id of ids) {
       const self = byId.get(id);
@@ -765,7 +753,7 @@ export function initStarMap(
       glyph.setAttribute("class", "worm-glyph");
       const spiral = svgEl("path");
       spiral.setAttribute("class", "worm-spiral");
-      spiral.setAttribute("d", path);
+      spiral.setAttribute("d", glyphSpec.d);
       glyph.append(spiral);
 
       const title = svgEl("title");
