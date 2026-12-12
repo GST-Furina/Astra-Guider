@@ -32,7 +32,13 @@ import {
 import { isEnglish, onLangChange, t } from "./lang.ts";
 import { getUnit } from "./settings.ts";
 import { getActiveShip, onShipChange } from "./ships.ts";
-import { initStarMap, initSystemMap, type StarMapHandle, type SystemMapHandle } from "./starmap.ts";
+import {
+  initStarMap,
+  initSystemMap,
+  type StarMapHandle,
+  type SystemMapHandle,
+  type WormholeLink,
+} from "./starmap.ts";
 
 const BY_ID = new Map(STARS.map((star) => [star.id, star]));
 /** 下拉框按距离排序，太阳在最前 */
@@ -624,6 +630,7 @@ function renderPlans(): void {
   }
 
   ui.plans.replaceChildren(...cards);
+  syncWormholeIcons();
 }
 
 /** 航段列表（按选中方案）。 */
@@ -823,6 +830,21 @@ function setPanelText(): void {
     ? (isEnglish() ? "Expand" : "展开")
     : (isEnglish() ? "Collapse" : "收起");
   ui.panelToggle.setAttribute("aria-expanded", String(!folded));
+}
+
+/** 虫洞常驻图标：开关状态 + 当前方案里用到的虫洞；状态没变就不碰 DOM。 */
+let wormIconsKey = "";
+
+function syncWormholeIcons(): void {
+  if (!map) return;
+  const active: WormholeLink[] = [];
+  for (const segment of current()?.segments ?? []) {
+    if (segment.type === "wormhole") active.push({ from: segment.from, to: segment.to });
+  }
+  const key = `${wormholeOn}|${active.map((pair) => `${pair.from}>${pair.to}`).join(",")}`;
+  if (key === wormIconsKey) return;
+  wormIconsKey = key;
+  map.setWormholes(wormholeOn, WORMHOLES, active);
 }
 
 /** 地图图例：巡航实线、折跃虚线、虫洞弧线、三维直线。 */

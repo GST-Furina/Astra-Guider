@@ -15,7 +15,7 @@ import {
   type ViewSize,
   type ZoomLimits,
 } from "../core/camera.ts";
-import { projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
+import { distanceLy, projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
 import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
 import { entryPoint, layoutSystem, type SystemLayout } from "../core/system.ts";
@@ -39,6 +39,11 @@ const DRAG_THRESHOLD = 4;
 let shipLength = 48;
 /** 标签避让的外扩距离 */
 const LABEL_GAP = 2;
+
+/** 虫洞口的实际尺度（光年）：图标外那圈虚线范围环按它换算像素 */
+export const WORMHOLE_RANGE_LY = 0.3;
+/** 范围环小于这个像素数就不画，免得一屏全是碎点 */
+const WORMHOLE_RING_MIN_PX = 10;
 
 export interface SceneSegment {
   from: string;
@@ -65,6 +70,12 @@ interface RouteNodes {
 interface PinNodes {
   key: string;
   nodes: { halo: SVGCircleElement; dot: SVGCircleElement }[];
+}
+
+/** 一条虫洞的两端恒星 id。 */
+export interface WormholeLink {
+  from: string;
+  to: string;
 }
 
 export interface StarMapHooks {
@@ -100,6 +111,8 @@ export interface StarMapHandle {
   setShipSize(px: number): void;
   /** 尾焰强度 0–1 与护盾预留状态（shield 本步只接收不绘制） */
   setShipFx(fx: { tail: number; shield: null | "fold" | "wormhole" }): void;
+  /** 虫洞开关与数据：所有端点常驻图标，active 里的端点亮起 */
+  setWormholes(on: boolean, pairs: readonly WormholeLink[], active: readonly WormholeLink[]): void;
   /** 语言、单位变化后重刷文案（卡片打开时也一起更新） */
   refresh(): void;
 }
@@ -255,7 +268,9 @@ export function initStarMap(
   tailCool.setAttribute("stop-opacity", "0");
   tailGradient.append(tailHot, tailCool);
   defs.append(auraGradient, tailGradient);
-  svg.append(defs, pinLayer, routeLayer, starLayer, effectLayer, shipGroup);
+  // 虫洞图标层落在星点之下：螺旋环正好绕着恒星，不会盖住星点和标签
+  const wormLayer = svgEl("g");
+  svg.append(defs, pinLayer, routeLayer, wormLayer, starLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
@@ -269,6 +284,12 @@ export function initStarMap(
   let tailLevel = 0;
   let shieldFx: "fold" | "wormhole" | null = null;
   let flashTimer: number | null = null;
+  // 虫洞常驻图标：wormKey 变了才重建节点，平移/缩放只改 translate
+  let wormOn = false;
+  let wormPairs: readonly WormholeLink[] = [];
+  let wormActive = new Set<string>();
+  let wormKey = "";
+  const wormNodes = new Map<string, { g: SVGGElement; range: SVGCircleElement; title: SVGTitleElement }>();
   let toastTimer: number | null = null;
 
   const flash = document.createElement("div");
@@ -581,6 +602,123 @@ export function initStarMap(
     else positionLabels();
     placeShip();
     positionCard();
+  }
+
+  /** 一条螺旋环：从内往外绕 2.4 圈，屏幕尺寸固定（半径 3.5–11.5 px）。 */
+  function spiralPath(): string {
+    const turns = 2.4;
+    const steps = 44;
+    const parts: string[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const angle = t * turns * Math.PI * 2;
+      const r = 3.5 + 8 * t;
+      parts.push(`${i === 0 ? "M" : "L"} ${(Math.cos(angle) * r).toFixed(2)} ${(Math.sin(angle) * r).toFixed(2)}`);
+    }
+    return parts.join(" ");
+  }
+
+  /** 每个虫洞端点一个图标；数据或语言变了才重建，平时只移动。 */
+  function buildWormholes(): void {
+    const endpoints = new Map<string, string[]>();
+    for (const pair of wormPairs) {
+      if (!endpoints.has(pair.from)) endpoints.set(pair.from, []);
+      if (!endpoints.has(pair.to)) endpoints.set(pair.to, []);
+      endpoints.get(pair.from)?.push(pair.to);
+      endpoints.get(pair.to)?.push(pair.from);
+    }
+
+    const ids = [...endpoints.keys()].sort();
+    const key = `${ids.join(",")}|${isEnglish() ? "en" : "zh"}|${getUnit()}`;
+    if (key === wormKey) return;
+    wormKey = key;
+
+    wormLayer.replaceChildren();
+    wormNodes.clear();
+    if (ids.length === 0) return;
+
+    const path = spiralPath();
+    const byId = new Map(stars.map((star) => [star.id, star]));
+    for (const id of ids) {
+      const self = byId.get(id);
+      if (!self) continue;
+      const g = svgEl("g");
+      g.setAttribute("class", "worm-icon dim");
+
+      const range = svgEl("circle");
+      range.setAttribute("class", "worm-range");
+      range.setAttribute("r", "1");
+
+      const glyph = svgEl("g");
+      glyph.setAttribute("class", "worm-glyph");
+      const spiral = svgEl("path");
+      spiral.setAttribute("class", "worm-spiral");
+      spiral.setAttribute("d", path);
+      glyph.append(spiral);
+
+      const title = svgEl("title");
+      const mine = endpoints.get(id) ?? [];
+      const label = nameOf(self);
+      const spans = mine.map((other) => {
+        const peer = byId.get(other);
+        const span = peer ? formatDistance(distanceLy(self, peer), getUnit()) : "";
+        const otherName = peer ? nameOf(peer) : other;
+        return isEnglish()
+          ? `${label} ↔ ${otherName}, span ${span}`
+          : `${label} ↔ ${otherName}，跨度 ${span}`;
+      });
+      title.textContent = isEnglish()
+        ? `Fictional wormhole: ${spans.join("; ")}`
+        : `虚构虫洞：${spans.join("；")}`;
+
+      g.append(range, glyph, title);
+      wormLayer.append(g);
+      wormNodes.set(id, { g, range, title });
+    }
+  }
+
+  /** 跟着相机走：位置与范围环半径每帧重算，只在半径够大时露出虚线环。 */
+  function paintWormholes(): void {
+    const visible = wormOn && (page === "home" || page === "route");
+    wormLayer.style.display = visible ? "" : "none";
+    if (!visible) return;
+
+    buildWormholes();
+    const ringPx = WORMHOLE_RANGE_LY * camera.scale;
+    for (const [id, node] of wormNodes) {
+      const world = worldPoints.get(id);
+      if (!world) continue;
+      const screen = worldToScreen(camera, view, world);
+      node.g.setAttribute("transform", `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)})`);
+      node.g.setAttribute("class", wormActive.has(id) ? "worm-icon on" : "worm-icon dim");
+
+      if (ringPx >= WORMHOLE_RING_MIN_PX) {
+        node.range.setAttribute("r", ringPx.toFixed(1));
+        node.range.style.display = "";
+      } else {
+        node.range.style.display = "none";
+      }
+    }
+  }
+
+  /** 虫洞开关与当前方案用到的虫洞；同一次渲染里只重建一次节点。 */
+  function setWormholes(
+    on: boolean,
+    pairs: readonly WormholeLink[],
+    active: readonly WormholeLink[],
+  ): void {
+    wormOn = on;
+    if (pairs !== wormPairs) {
+      wormPairs = pairs;
+      wormKey = "";
+    }
+    const nextActive = new Set<string>();
+    for (const pair of active) {
+      nextActive.add(pair.from);
+      nextActive.add(pair.to);
+    }
+    wormActive = nextActive;
+    paintWormholes();
   }
 
   function paintPins(): void {
@@ -1093,6 +1231,7 @@ export function initStarMap(
     }
 
     paintPins();
+    paintWormholes();
     if (selection) {
       const key = `${selection.kind}:${selection.id}`;
       if (card.hidden || card.dataset.key !== key) buildCard();
@@ -1380,7 +1519,7 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, refresh };
+  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, refresh };
 }
 
 /* —— 恒星系视图：星图上方叠的一层 SVG ——

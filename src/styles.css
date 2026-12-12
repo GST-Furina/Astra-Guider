@@ -1600,6 +1600,75 @@ main[data-page="route"] #stage {
   fill: var(--warp);
 }
 
+/* —— 虫洞常驻图标：绕在恒星上的螺旋环，外圈虚线是虫洞口的真实尺度 ——
+   图标用屏幕像素画（1 用户单位 = 1 px），缩放时大小不变、只跟着平移。 */
+#map .worm-icon {
+  pointer-events: none;
+}
+
+#map .worm-spiral {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: worm-spin 12s linear infinite;
+}
+
+#map .worm-icon.dim .worm-spiral {
+  opacity: 0.42;
+}
+
+#map .worm-icon.on .worm-spiral {
+  stroke-width: 2.1;
+  opacity: 1;
+}
+
+#map .worm-range {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: worm-breath 3s ease-in-out infinite;
+}
+
+#map .worm-icon.dim .worm-range {
+  opacity: 0.35;
+}
+
+#map .worm-icon.on .worm-range {
+  opacity: 0.75;
+}
+
+@keyframes worm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes worm-breath {
+  0%,
+  100% {
+    opacity: 0.26;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.62;
+    transform: scale(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #map .worm-spiral,
+  #map .worm-range {
+    animation: none;
+  }
+}
+
 #fit {
   position: absolute;
   top: 18px;
