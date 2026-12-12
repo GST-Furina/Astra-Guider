@@ -267,6 +267,11 @@ function startSystemTransition(): void {
   sysLegs = (current()?.segments.length ?? 1) + 1;
   const reduced = prefersReducedMotion();
   prepareSystemView(!reduced);
+
+  // 过渡一开始就换成系内帧，和淡入的视图同时出现；
+  // 否则这 900ms 里 HUD 还挂着星际帧，主按钮还显示「开始」
+  showHud(frameOf(initialState(buildSystemFlight(sysAu > 0 ? sysAu : 0.001, 1))));
+
   if (reduced) {
     beginSystemFlight();
     return;
@@ -277,6 +282,7 @@ function startSystemTransition(): void {
     sysTimer = null;
     beginSystemFlight();
   }, SYSTEM_SWITCH_MS);
+  setGoLabel();
 }
 
 function flightActive(): boolean {
@@ -770,15 +776,43 @@ function fillSubs(): void {
   ui.sub.value = subId;
 }
 
+/**
+ * 主按钮该做什么。过渡期（星际段已到恒星、系内段还没起飞）返回 ignore：
+ * 那时 progress 已经是 1，再按“开始”会让整趟航程重飞一遍。
+ * 抽成纯函数是为了能直接测这两个边界。
+ */
+export function goAction(
+  running: boolean,
+  active: boolean,
+  transitioning: boolean,
+): "pause" | "resume" | "begin" | "ignore" {
+  if (transitioning) return "ignore";
+  if (running) return "pause";
+  if (active) return "resume";
+  return "begin";
+}
+
+/** 主按钮的文字与可用状态；过渡期显示“开始”但置灰。 */
+export function goButtonState(
+  running: boolean,
+  active: boolean,
+  transitioning: boolean,
+): { key: "pause" | "resume" | "start"; disabled: boolean } {
+  const action = goAction(running, active, transitioning);
+  const key = action === "pause" ? "pause" : action === "resume" ? "resume" : "start";
+  return { key, disabled: action === "ignore" };
+}
+
 /** 开始/暂停/继续：三种状态共用一个按钮，文字短一点，窄面板里不折行。 */
 function setGoLabel(): void {
   if (!ui) return;
-  const text = raf !== null
+  const state = goButtonState(raf !== null, flightActive(), sysTimer !== null);
+  ui.go.textContent = state.key === "pause"
     ? (isEnglish() ? "Pause" : "暂停")
-    : (flightActive()
+    : state.key === "resume"
       ? (isEnglish() ? "Resume" : "继续")
-      : (isEnglish() ? "Start" : "开始"));
-  ui.go.textContent = text;
+      : (isEnglish() ? "Start" : "开始");
+  ui.go.disabled = state.disabled;
 }
 
 function setPanelText(): void {
@@ -932,6 +966,7 @@ function pauseFlight(): void {
 }
 
 function beginFlight(): void {
+  if (sysTimer !== null) return;
   // 同星起终点：只飞系内，从恒星中心出发
   if (sameStarSystem()) {
     if (mode !== "system") prepareSystemView(false);
@@ -998,6 +1033,7 @@ function resumeFlight(): void {
 }
 
 function skipFlight(): void {
+  if (sysTimer !== null) return;
   if (!flightActive() || !fstate || !flight) return;
   stopLoop();
   fstate = skipToEnd(fstate);
@@ -1189,8 +1225,9 @@ export function initRoute(): void {
 
   // 系内视图里的“返回星图”：飞行中等同停止
   systemBack.addEventListener("click", () => {
+    // 只有飞行中才清文案；已经抵达时保留「已抵达…」，按回来不该把它擦掉
+    if (flightActive()) message = null;
     stopFlight();
-    message = null;
     place();
     renderPlans();
     renderInfo();
@@ -1227,15 +1264,14 @@ export function initRoute(): void {
 
   // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
-    if (raf !== null) {
+    const action = goAction(raf !== null, flightActive(), sysTimer !== null);
+    if (action === "pause") {
       pauseFlight();
-      return;
-    }
-    if (flightActive()) {
+    } else if (action === "resume") {
       resumeFlight();
-      return;
+    } else if (action === "begin") {
+      beginFlight();
     }
-    beginFlight();
   });
 
   // 停止：清进度、解锁方案，星舰回起点

@@ -332,5 +332,10 @@ test("系内距离文案：AU 与 km 两种单位", () => {
   assert.equal(formatSystemDistance(30.07, "ly"), "30.1 AU");
   assert.equal(formatSystemDistance(Number.NaN, "ly"), "0 AU");
   assert.equal(formatSystemDistance(-2, "ly"), "0 AU");
-  assert.equal(formatSystemDistance(1, "km"), `${(AU_IN_KM).toExponential(2)} km`);
+  // km 不再用指数记数法：上亿公里要能一眼读出来
+  assert.equal(formatSystemDistance(1, "km"), "149,597,871 km");
+  assert.equal(formatSystemDistance(0.01, "km"), "1,495,979 km");
+  assert.equal(formatSystemDistance(0.00000001, "km"), "1.5 km");
+  assert.equal(formatSystemDistance(9.537, "km"), "1,426,714,893 km");
+  assert.equal(formatSystemDistance(Number.NaN, "km"), "0.0 km");
 });
