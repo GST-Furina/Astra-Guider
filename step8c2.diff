@@ -1,0 +1,2478 @@
+diff --git a/index.html b/index.html
+index d9b8c49..6f815ef 100644
+--- a/index.html
++++ b/index.html
+@@ -43,6 +43,10 @@
+     <main data-page="home">
+       <div id="stage">
+         <svg id="map" role="img" aria-label="星图"></svg>
++        <div id="system-view" hidden>
++          <svg id="system-map" role="img" aria-label="恒星系视图"></svg>
++          <button class="pick" id="system-back" type="button" data-en="Back to star map">返回星图</button>
++        </div>
+         <button class="pick" id="fit" type="button" data-en="Fit all">回到全图</button>
+         <div id="map-legend" aria-label="航线图例"></div>
+         <div id="flight-hud" hidden>
+diff --git a/src/core/flight.ts b/src/core/flight.ts
+index 02c0dc6..a9484a7 100644
+--- a/src/core/flight.ts
++++ b/src/core/flight.ts
+@@ -326,11 +326,57 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight
+   };
+ }
+ 
+-export function initialState(flight: Flight): FlightState {
+-  return { t: 0, arrived: false, flight };
++/** 系内航段的时长范围（秒）。比星际段短，但仍然看得出加速、巡航与减速。 */
++export const SYSTEM_MIN_SECONDS = 6;
++export const SYSTEM_MAX_SECONDS = 20;
++/** 每 AU 增加的秒数：太阳系最外圈（30 AU）落在上限附近。 */
++const SYSTEM_SECONDS_PER_AU = 0.45;
++
++/** 系内飞行：只有一段巡航，速度形状与星际巡航段完全一致（同一套 ramp / ripple）。
++    距离单位是 AU（不是光年）；Flight 里 distanceLy / travelDistanceLy 字段装的就是 AU 数，
++    界面自己决定怎么显示。时长落在 6–20 秒，末端速度归零、抵达速度为零。 */
++export function buildSystemFlight(
++  distanceAu: number,
++  seed: number,
++  ends: { from?: string; to?: string } = {},
++): Flight {
++  const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 0;
++  const rng = mulberry32(safeSeed);
++  const distance = Math.max(0, num(distanceAu, 0));
++  const duration = clamp(
++    SYSTEM_MIN_SECONDS + distance * SYSTEM_SECONDS_PER_AU,
++    SYSTEM_MIN_SECONDS,
++    SYSTEM_MAX_SECONDS,
++  );
++
++  const shapePhase = rng();
++  const shapeCycles = 1.5 + rng() * 1.0;
++
++  const leg: FlightLeg = {
++    index: 0,
++    type: "cruise",
++    from: ends.from ?? "",
++    to: ends.to ?? "",
++    distanceLy: distance,
++    duration,
++    start: 0,
++    phases: [{ phase: "cruise", start: 0, duration }],
++    shapeIntegral: integrateShape(shapePhase, shapeCycles),
++    shapePhase,
++    shapeCycles,
++  };
++
++  return {
++    seed: safeSeed,
++    legs: [leg],
++    duration,
++    travelDistanceLy: distance,
++  };
+ }
+ 
+-/** 跳过全部过程，直接到终点。 */
++export function initialState(flight: Flight): FlightState {
++  return { t: 0, arrived: false, flight };
++}/** 跳过全部过程，直接到终点。 */
+ export function skipToEnd(state: FlightState): FlightState {
+   return { t: Math.max(state.t, state.flight.duration), arrived: true, flight: state.flight };
+ }
+diff --git a/src/core/heading.ts b/src/core/heading.ts
+index e271c89..cebf7f9 100644
+--- a/src/core/heading.ts
++++ b/src/core/heading.ts
+@@ -3,14 +3,37 @@
+  * - 普通航段（巡航）朝本段方向；
+  * - 折跃/虫洞的转场过程中保持进入前的朝向（fallback），转场结束（atTo）才转向下一段；
+  * - 首段没有「上一航段」可保持，出发预览帧与首帧直接朝首段自身方向 —— 否则舰头会停在默认 0°；
++ * - 星表里找不到的星不能让数组缩水：下标必须与 frame.legIndex 一一对应，
++ *   这类航段留成占位项（from/to 为 null），朝向一律回落到上一帧朝向；
+  * - 任何情况下都返回一个有限角度，不返回 null。 */
+ 
+ import { headingWorldDeg, type Point2 } from "./track.ts";
+ 
+ export interface HeadingLeg {
+   type: string;
+-  from: Point2;
+-  to: Point2;
++  /** 未知天体为 null：这一帧没有方向可算 */
++  from: Point2 | null;
++  to: Point2 | null;
++}
++
++/** 方案航段（只用到 type 与两端 id）。 */
++export interface HeadingSegment {
++  type: string;
++  from: string;
++  to: string;
++}
++
++/** 方案航段 → 朝向表。找不到的天体保留占位项，下标与 legIndex 严格对齐。 */
++export function buildHeadingLegs(
++  segments: readonly HeadingSegment[],
++  pointOf: (id: string) => Point2 | null,
++): HeadingLeg[] {
++  return segments.map((segment) => {
++    const a = pointOf(segment.from);
++    const b = pointOf(segment.to);
++    if (!a || !b) return { type: segment.type, from: null, to: null };
++    return { type: segment.type, from: a, to: b };
++  });
+ }
+ 
+ /** 某一帧应朝向的角度（北 0°、东 90°、南 180°、西 270°，y 向上）。 */
+@@ -21,7 +44,7 @@ export function headingForLeg(
+   fallback: number,
+ ): number {
+   const segment = legs[legIndex];
+-  if (!segment) return fallback;
++  if (!segment || !segment.from || !segment.to) return fallback;
+ 
+   const transition = segment.type === "fold" || segment.type === "wormhole";
+   // 中途的折跃/虫洞：保持进入前的朝向
+@@ -29,6 +52,8 @@ export function headingForLeg(
+ 
+   // 首段的转场用本段自身的朝向；atTo 之后一律朝下一段
+   const target = transition && atTo ? legs[legIndex + 1] ?? segment : segment;
++  if (!target.from || !target.to) return fallback;
++
+   const deg = headingWorldDeg(target.from, target.to);
+   return Number.isFinite(deg) ? deg : fallback;
+ }
+diff --git a/src/core/system.ts b/src/core/system.ts
+new file mode 100644
+index 0000000..1cac0e0
+--- /dev/null
++++ b/src/core/system.ts
+@@ -0,0 +1,373 @@
++/* 恒星系视图的布局：纯几何，不碰 DOM、不读时钟。
++   输入是某颗恒星下的细分目标与视口尺寸，输出每个天体画在哪、标签放不放。
++
++   轨道半径用压缩映射 r = a + b·log(1+AU)：太阳系里 0.387 AU 到 30 AU 差 78 倍，
++   线性映射会把四颗内行星挤成一个点。没有 orbitAu 的条目（例如其他恒星的
++   真实行星，来源页没给半长轴）按条目顺序等距排在外侧，卫星画在所属行星旁边。
++
++   全部坐标是屏幕坐标（y 向下），角度 0 = 右、π/2 = 下。 */
++
++import type { SystemKind, SystemTarget } from "../data/systems.ts";
++
++export interface Point {
++  x: number;
++  y: number;
++}
++
++export interface SystemViewport {
++  width: number;
++  height: number;
++}
++
++export interface SystemBodyLayout {
++  id: string;
++  kind: SystemKind;
++  fictional: boolean;
++  /** 屏幕坐标 */
++  x: number;
++  y: number;
++  /** 轨道圈的像素半径；卫星没有轨道圈，为 null */
++  orbitRadius: number | null;
++  /** 有效轨道半径（AU）：有 orbitAu 用真实值，否则按同一压缩映射反推 */
++  au: number;
++  parentId: string | null;
++  /** 初始角度（弧度） */
++  angle: number;
++  /** 标签位置（屏幕坐标，锚在文字中心） */
++  labelX: number;
++  labelY: number;
++  /** 过密时次要标签会隐藏；选中目标的标签始终显示 */
++  labelVisible: boolean;
++}
++
++export interface SystemLayout {
++  starId: string;
++  center: Point;
++  /** 最外侧轨道圈的像素半径 */
++  maxRadius: number;
++  /** 每条轨道圈一个像素半径，严格递增（互不相交） */
++  orbits: number[];
++  /** 与 bodies 同序 */
++  bodies: SystemBodyLayout[];
++  /** 有效 AU 上限（最外侧主天体） */
++  maxAu: number;
++  /** 像素半径 → AU 的换算参数：au = expm1(log1p(auMin) + (r - rIn) / b) */
++  auScale: { rIn: number; b: number; auLogMin: number };
++}
++
++/** 最内轨道占最大半径的比例，避免行星叠在恒星贴图上。 */
++const INNER_FRACTION = 0.14;
++/** 没有 orbitAu 的条目最多占用的外圈比例。 */
++const OUTER_BAND_MAX = 0.34;
++/** 系里只有一颗带 orbitAu 的天体时，把它摆到外圈的这个比例处 */
++const SINGLE_ORBIT_FRACTION = 0.66;
++const OUTER_BAND_PER_BODY = 0.1;
++/** 标签估算：字号与高度。绘制端保持一致即可。 */
++export const LABEL_FONT_SIZE = 11;
++export const LABEL_HEIGHT = 17;
++const LABEL_GAP = 13;
++const LABEL_MARGIN = 2;
++
++const clamp = (value: number, low: number, high: number): number =>
++  Math.min(high, Math.max(low, value));
++
++/** FNV-1a：同一串文字永远得到同一个数。 */
++function hash32(text: string): number {
++  let hash = 0x811c9dc5;
++  for (let i = 0; i < text.length; i += 1) {
++    hash ^= text.charCodeAt(i);
++    hash = Math.imul(hash, 0x01000193) >>> 0;
++  }
++  return hash >>> 0;
++}
++
++/** [0,1) 的确定性散列值。 */
++export function hashUnit(text: string): number {
++  return hash32(text) / 4294967296;
++}
++
++/** 天体 id → 初始角度。加上恒星 id，避免每个星系的角度分布完全一样。 */
++export function initialAngle(starId: string, bodyId: string): number {
++  return hashUnit(`${starId}\u0000${bodyId}`) * Math.PI * 2;
++}
++
++const isWide = (ch: string): boolean => /[\u2e80-\u9fff\uff00-\uffef]/.test(ch);
++
++/** 标签宽度估算（像素）。中文字宽 = 字号，其余按 0.58 倍。 */
++export function estimateLabelWidth(text: string): number {
++  let width = 0;
++  for (const ch of text) width += isWide(ch) ? LABEL_FONT_SIZE : LABEL_FONT_SIZE * 0.58;
++  return Math.ceil(width + LABEL_GAP);
++}
++
++function hasOrbit(body: SystemTarget): boolean {
++  return typeof body.orbitAu === "number" && Number.isFinite(body.orbitAu) && body.orbitAu > 0;
++}
++
++interface Box {
++  left: number;
++  right: number;
++  top: number;
++  bottom: number;
++}
++
++function overlaps(a: Box, b: Box, margin: number): boolean {
++  return !(
++    a.right + margin <= b.left
++    || b.right + margin <= a.left
++    || a.bottom + margin <= b.top
++    || b.bottom + margin <= a.top
++  );
++}
++
++export interface SystemLayoutOptions {
++  /** 选中目标：标签始终显示，也优先占位 */
++  selectedId?: string | null;
++  /** 标签文字。宽度估算要用同一份文字，否则换语言后互不重叠的结论会失真 */
++  labelOf?: (body: SystemTarget) => string;
++}
++
++/** 系内布局。同一个输入永远得到同一份输出。 */
++export function layoutSystem(
++  starId: string,
++  bodies: readonly SystemTarget[],
++  view: SystemViewport,
++  options: SystemLayoutOptions = {},
++): SystemLayout {
++  const width = Math.max(1, view.width);
++  const height = Math.max(1, view.height);
++  const center: Point = { x: width / 2, y: height / 2 };
++  const half = Math.min(width, height) / 2;
++  const maxRadius = Math.max(16, half - half * 0.16 - 22);
++
++  // 卫星与主天体分开：卫星没有轨道圈，位置由母行星决定
++  const byId = new Map(bodies.map((body) => [body.id, body]));
++  const main: SystemTarget[] = [];
++  const moons: SystemTarget[] = [];
++  for (const body of bodies) {
++    const parentId = body.parentId;
++    const parent = parentId ? byId.get(parentId) : undefined;
++    if (body.kind === "moon" && parent && parent.kind === "planet") moons.push(body);
++    else main.push(body);
++  }
++
++  const withAu = main.filter(hasOrbit).sort((a, b) => (a.orbitAu ?? 0) - (b.orbitAu ?? 0));
++  const withoutAu = main.filter((body) => !hasOrbit(body));
++
++  const band = withoutAu.length > 0
++    ? maxRadius * clamp(OUTER_BAND_PER_BODY * withoutAu.length, 0, OUTER_BAND_MAX)
++    : 0;
++  const auOuter = maxRadius - band;
++  const rIn = maxRadius * INNER_FRACTION;
++
++  const auLogMin = withAu.length > 0 ? Math.log1p(withAu[0].orbitAu ?? 1) : 0;
++  const auLogMax = withAu.length > 0 ? Math.log1p(withAu[withAu.length - 1].orbitAu ?? 1) : 1;
++  const logSpan = Math.max(1e-6, auLogMax - auLogMin);
++  const b = (auOuter - rIn) / logSpan;
++
++  const orbitOf = new Map<string, number>();
++  withAu.forEach((body) => {
++    const value = Math.log1p(body.orbitAu ?? 1);
++    // 只有一颗带轨道半径的天体时对数压缩会把半径压到内圈，白白浪费视口
++    orbitOf.set(
++      body.id,
++      withAu.length === 1 ? auOuter * SINGLE_ORBIT_FRACTION : rIn + b * (value - auLogMin),
++    );
++  });
++  withoutAu.forEach((body, index) => {
++    orbitOf.set(body.id, auOuter + ((index + 1) / withoutAu.length) * band);
++  });
++
++  // 同一 AU 的两条轨道会重合：按输入顺序推开一点点，保证严格递增
++  const ranked = main
++    .map((body) => ({ id: body.id, radius: orbitOf.get(body.id) ?? rIn }))
++    .sort((a, b2) => a.radius - b2.radius);
++  let previous = 0;
++  for (const entry of ranked) {
++    const radius = Math.max(entry.radius, previous + 0.5);
++    orbitOf.set(entry.id, radius);
++    previous = radius;
++  }
++
++  const auAtRadius = (radius: number): number => {
++    const scaleB = withAu.length > 0 ? b : (maxRadius - rIn) / 1;
++    const base = withAu.length > 0 ? auLogMin : 0;
++    return Math.expm1(base + (radius - rIn) / Math.max(1e-6, scaleB));
++  };
++
++  const auScale = {
++    rIn,
++    b: withAu.length > 0 ? b : Math.max(1e-6, maxRadius - rIn),
++    auLogMin: withAu.length > 0 ? auLogMin : 0,
++  };
++
++  const placed: SystemBodyLayout[] = [];
++  const positionOf = new Map<string, Point>();
++
++  for (const body of bodies) {
++    const angle = initialAngle(starId, body.id);
++    if (moons.includes(body)) {
++      const parentId = body.parentId as string;
++      const parent = positionOf.get(parentId) ?? center;
++      const offset = clamp(maxRadius * 0.09, 8, 18);
++      let x = parent.x + Math.cos(angle) * offset;
++      let y = parent.y + Math.sin(angle) * offset;
++      // 贴边时把卫星往回收，保证仍在视口里
++      const limit = Math.min(width, height) / 2 - 8;
++      const dx = x - center.x;
++      const dy = y - center.y;
++      const distance = Math.hypot(dx, dy);
++      if (distance > limit && distance > 0) {
++        x = center.x + (dx / distance) * limit;
++        y = center.y + (dy / distance) * limit;
++      }
++      positionOf.set(body.id, { x, y });
++      placed.push({
++        id: body.id,
++        kind: body.kind,
++        fictional: body.fictional,
++        x,
++        y,
++        orbitRadius: null,
++        au: auAtRadius(Math.hypot(x - center.x, y - center.y)),
++        parentId,
++        angle,
++        labelX: x,
++        labelY: y,
++        labelVisible: true,
++      });
++      continue;
++    }
++
++    const radius = orbitOf.get(body.id) ?? rIn;
++    const x = center.x + Math.cos(angle) * radius;
++    const y = center.y + Math.sin(angle) * radius;
++    positionOf.set(body.id, { x, y });
++    placed.push({
++      id: body.id,
++      kind: body.kind,
++      fictional: body.fictional,
++      x,
++      y,
++      orbitRadius: radius,
++      au: hasOrbit(body) ? (body.orbitAu as number) : auAtRadius(radius),
++      parentId: null,
++      angle,
++      labelX: x,
++      labelY: y,
++      labelVisible: true,
++    });
++  }
++
++  const selected = options.selectedId ?? null;
++  const labelPriority = [...placed].sort((a, b2) => {
++    if (a.id === selected) return -1;
++    if (b2.id === selected) return 1;
++    // 主天体先于卫星：卫星的标签最容易挡住行星
++    const rank = (entry: SystemBodyLayout): number => (entry.orbitRadius === null ? 1 : 0);
++    return rank(a) - rank(b2) || (a.orbitRadius ?? 0) - (b2.orbitRadius ?? 0);
++  });
++
++  const byIdLayout = new Map(placed.map((entry) => [entry.id, entry]));
++  const boxes: Box[] = [];
++  // 标签优先朝外；朝外撞上了就换斜向、再换朝内 —— 比直接隐藏好看得多
++  const CANDIDATE_TURNS = [0, 0.62, -0.62, Math.PI, Math.PI - 0.62, Math.PI + 0.62];
++
++  for (const entry of labelPriority) {
++    const target = byId.get(entry.id);
++    const text = target ? (options.labelOf?.(target) ?? target.nameZh) : entry.id;
++    const labelWidth = estimateLabelWidth(text);
++    // 标签放在天体朝向恒星的反方向：外侧，和轨道圈不打架
++    const outward = entry.orbitRadius === null
++      ? entry.angle
++      : Math.atan2(entry.y - center.y, entry.x - center.x);
++    const gap = entry.orbitRadius === null ? 10 : LABEL_GAP;
++
++    const layoutEntry = byIdLayout.get(entry.id);
++    if (!layoutEntry) continue;
++
++    let accepted: { labelX: number; labelY: number; box: Box } | null = null;
++    let fallback: { labelX: number; labelY: number; box: Box } | null = null;
++
++    // 先就近，再退远一档；两个天体角度撞在一起时靠这个把它们错开
++    for (const scale of [1, 2.2]) {
++      for (const turn of CANDIDATE_TURNS) {
++        const angle = outward + turn;
++        const labelX = entry.x + Math.cos(angle) * gap * scale;
++        const labelY = entry.y + Math.sin(angle) * gap * scale;
++        const box: Box = {
++          left: labelX - labelWidth / 2,
++          right: labelX + labelWidth / 2,
++          top: labelY - LABEL_HEIGHT / 2,
++          bottom: labelY + LABEL_HEIGHT / 2,
++        };
++        if (!fallback) fallback = { labelX, labelY, box };
++
++        const inside = box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height;
++        if (inside && boxes.every((placedBox) => !overlaps(box, placedBox, LABEL_MARGIN))) {
++          accepted = { labelX, labelY, box };
++          break;
++        }
++      }
++      if (accepted) break;
++    }
++
++    // 选中目标始终显示：没有空位就压在原位上
++    const chosen = accepted ?? (entry.id === selected ? fallback : null);
++    if (!chosen) {
++      layoutEntry.labelVisible = false;
++      continue;
++    }
++
++    layoutEntry.labelX = chosen.labelX;
++    layoutEntry.labelY = chosen.labelY;
++    layoutEntry.labelVisible = true;
++    boxes.push(chosen.box);
++  }
++
++  const orbits = [...orbitOf.values()].sort((a, b2) => a - b2);
++  const maxAu = placed.reduce((max, entry) => Math.max(max, entry.au), 0);
++
++  return {
++    starId,
++    center,
++    maxRadius,
++    orbits,
++    bodies: placed,
++    maxAu: maxAu > 0 ? maxAu : 1,
++    auScale,
++  };
++}
++
++/** 像素半径 → 有效 AU。与布局用的压缩映射互逆（卫星也用它换算）。 */
++export function auAtRadius(layout: SystemLayout, radius: number): number {
++  const { rIn, b, auLogMin } = layout.auScale;
++  return Math.expm1(auLogMin + (radius - rIn) / Math.max(1e-6, b));
++}
++
++export interface EntryOptions {
++  /** 出发恒星的世界坐标（y 向上），没有就按同星处理 */
++  from?: Point | null;
++  /** 本恒星的世界坐标 */
++  to?: Point | null;
++  /** 起终点是同一颗恒星：从恒星中心出发 */
++  sameStar?: boolean;
++}
++
++/** 系内飞行的出发点。
++    从星际方向进入时取上一段星际航线「反方向」的边缘点 —— 舰船是从来路那侧进来的，
++    所以入口落在朝向来路的一边；同星起终点则从恒星中心出发。 */
++export function entryPoint(layout: SystemLayout, options: EntryOptions = {}): Point {
++  const { from, to, sameStar } = options;
++  if (sameStar || !from || !to) return { x: layout.center.x, y: layout.center.y };
++
++  const dx = from.x - to.x;
++  const dy = from.y - to.y;
++  const length = Math.hypot(dx, dy);
++  if (!Number.isFinite(length) || length < 1e-6) return { x: layout.center.x, y: layout.center.y };
++
++  return {
++    x: layout.center.x + (dx / length) * layout.maxRadius,
++    y: layout.center.y - (dy / length) * layout.maxRadius,
++  };
++}
+diff --git a/src/core/units.ts b/src/core/units.ts
+index e2deeef..2a6d3ea 100644
+--- a/src/core/units.ts
++++ b/src/core/units.ts
+@@ -14,3 +14,19 @@ export function formatDistance(lightYears: number, unit: DistanceUnit): string {
+ 
+   return `${Number(lightYears.toFixed(2))} ly`;
+ }
++
++/** 1 天文单位 ≈ 1.495978707e8 km */
++export const AU_IN_KM = 1.495978707e8;
++
++/**
++ * 系内距离（天文单位）的界面文案。
++ * 10 AU 以内保留两位小数（系内航行几 AU 都看得见），更远改成一位，
++ * km 模式用科学计数法；尾部附「演示」说明这不是真实时间尺度换算出来的距离。
++ */
++export function formatSystemDistance(au: number, unit: DistanceUnit): string {
++  const value = Number.isFinite(au) ? Math.max(0, au) : 0;
++  if (unit === "km") return `${(value * AU_IN_KM).toExponential(2)} km`;
++
++  const digits = value >= 10 ? 1 : 2;
++  return `${Number(value.toFixed(digits))} AU`;
++}
+diff --git a/src/data/sample.ts b/src/data/sample.ts
+index bdae35b..f8f9f37 100644
+--- a/src/data/sample.ts
++++ b/src/data/sample.ts
+@@ -36,6 +36,7 @@ export const ROUTE_MESSAGES = {
+     zh: "起点和终点是同一颗星，无需航行",
+     en: "Origin and destination are the same star",
+   },
++  inSystem: { zh: "系内航行", en: "In-system flight" },
+   modeJump: { zh: "常规最短", en: "Shortest by jumps" },
+   modeWarp: { zh: "虫洞", en: "Wormholes" },
+   travelDistance: { zh: "航行距离", en: "Travel distance" },
+diff --git a/src/data/systems.json b/src/data/systems.json
+index ff5dccc..d275669 100644
+--- a/src/data/systems.json
++++ b/src/data/systems.json
+@@ -3,6 +3,7 @@
+     "id": "mercury",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 0.387,
+     "nameZh": "水星",
+     "nameEn": "Mercury",
+     "fictional": false,
+@@ -12,6 +13,7 @@
+     "id": "venus",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 0.723,
+     "nameZh": "金星",
+     "nameEn": "Venus",
+     "fictional": false,
+@@ -21,6 +23,7 @@
+     "id": "earth",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 1.0,
+     "nameZh": "地球",
+     "nameEn": "Earth",
+     "fictional": false,
+@@ -30,6 +33,7 @@
+     "id": "mars",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 1.524,
+     "nameZh": "火星",
+     "nameEn": "Mars",
+     "fictional": false,
+@@ -39,6 +43,7 @@
+     "id": "jupiter",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 5.203,
+     "nameZh": "木星",
+     "nameEn": "Jupiter",
+     "fictional": false,
+@@ -48,6 +53,7 @@
+     "id": "saturn",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 9.537,
+     "nameZh": "土星",
+     "nameEn": "Saturn",
+     "fictional": false,
+@@ -57,6 +63,7 @@
+     "id": "uranus",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 19.19,
+     "nameZh": "天王星",
+     "nameEn": "Uranus",
+     "fictional": false,
+@@ -66,6 +73,7 @@
+     "id": "neptune",
+     "starId": "sun",
+     "kind": "planet",
++    "orbitAu": 30.07,
+     "nameZh": "海王星",
+     "nameEn": "Neptune",
+     "fictional": false,
+@@ -75,6 +83,7 @@
+     "id": "moon",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "earth",
+     "nameZh": "月球",
+     "nameEn": "Moon",
+     "fictional": false,
+@@ -84,6 +93,7 @@
+     "id": "io",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "jupiter",
+     "nameZh": "木卫一",
+     "nameEn": "Io",
+     "fictional": false,
+@@ -93,6 +103,7 @@
+     "id": "europa",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "jupiter",
+     "nameZh": "木卫二",
+     "nameEn": "Europa",
+     "fictional": false,
+@@ -102,6 +113,7 @@
+     "id": "ganymede",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "jupiter",
+     "nameZh": "木卫三",
+     "nameEn": "Ganymede",
+     "fictional": false,
+@@ -111,6 +123,7 @@
+     "id": "callisto",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "jupiter",
+     "nameZh": "木卫四",
+     "nameEn": "Callisto",
+     "fictional": false,
+@@ -120,6 +133,7 @@
+     "id": "titan",
+     "starId": "sun",
+     "kind": "moon",
++    "parentId": "saturn",
+     "nameZh": "土卫六",
+     "nameEn": "Titan",
+     "fictional": false,
+@@ -129,6 +143,7 @@
+     "id": "station-tianshu",
+     "starId": "sun",
+     "kind": "station",
++    "orbitAu": 1.9,
+     "nameZh": "天枢中转站",
+     "nameEn": "Tianshu Transit Station",
+     "fictional": true,
+@@ -138,6 +153,7 @@
+     "id": "supply-yuanxing",
+     "starId": "sun",
+     "kind": "supply",
++    "orbitAu": 3.4,
+     "nameZh": "远星补给站",
+     "nameEn": "Farside Supply Depot",
+     "fictional": true,
+@@ -147,6 +163,7 @@
+     "id": "mothership-ark",
+     "starId": "sun",
+     "kind": "mothership",
++    "orbitAu": 5.9,
+     "nameZh": "方舟号民用母舰",
+     "nameEn": "Ark Civilian Mothership",
+     "fictional": true,
+@@ -300,6 +317,7 @@
+     "id": "supply-barnard",
+     "starId": "barnard",
+     "kind": "supply",
++    "orbitAu": 0.6,
+     "nameZh": "巴纳德补给站",
+     "nameEn": "Barnard Depot",
+     "fictional": true,
+@@ -309,6 +327,7 @@
+     "id": "station-sirius",
+     "starId": "sirius",
+     "kind": "station",
++    "orbitAu": 2.4,
+     "nameZh": "天狼星中转站",
+     "nameEn": "Sirius Transit",
+     "fictional": true,
+@@ -318,6 +337,7 @@
+     "id": "supply-procyon",
+     "starId": "procyon",
+     "kind": "supply",
++    "orbitAu": 1.7,
+     "nameZh": "南河三补给站",
+     "nameEn": "Procyon Depot",
+     "fictional": true,
+@@ -327,6 +347,7 @@
+     "id": "station-taucet",
+     "starId": "taucet",
+     "kind": "station",
++    "orbitAu": 1.2,
+     "nameZh": "天仓五中转站",
+     "nameEn": "Tau Ceti Transit",
+     "fictional": true,
+@@ -336,6 +357,7 @@
+     "id": "supply-altair",
+     "starId": "altair",
+     "kind": "supply",
++    "orbitAu": 3.9,
+     "nameZh": "牛郎星补给站",
+     "nameEn": "Altair Depot",
+     "fictional": true,
+diff --git a/src/data/systems.ts b/src/data/systems.ts
+index c352799..76e8abf 100644
+--- a/src/data/systems.ts
++++ b/src/data/systems.ts
+@@ -2,7 +2,10 @@
+    JSON 是数据源，这里只做类型收口；界面用 targetsFor 取某颗恒星下的条目。
+ 
+    真实条目必须有可查来源（source 是网址）；虚构设施一律 fictional: true，
+-   界面显示「虚构」。航线本身仍然只算到恒星，细分目标只用于抵达文案。 */
++   界面显示「虚构」。星际航线仍然只算到恒星，细分目标用于系内航行的终点与抵达文案。
++
++   orbitAu 是轨道半径（天文单位），只给系内布局排轨道用；卫星没有轨道半径，
++   用 parentId 挂在所属行星旁边。两个字段都是可选的，缺了按排列顺序摆在系统外侧。 */
+ 
+ import systemsJson from "./systems.json" with { type: "json" };
+ 
+@@ -19,6 +22,10 @@ export interface SystemTarget {
+   fictional: boolean;
+   /** 真实天体写来源网址；虚构条目写设定说明 */
+   source: string;
++  /** 轨道半长轴（天文单位，正数）。只有查到来源的条目才填，卫星不填 */
++  orbitAu?: number;
++  /** 卫星必填：所属行星的 id，必须是恒星系里的行星 */
++  parentId?: string;
+ }
+ 
+ const KINDS: readonly SystemKind[] = ["planet", "moon", "station", "supply", "mothership"];
+@@ -27,16 +34,54 @@ function isText(value: unknown): value is string {
+   return typeof value === "string" && value.trim().length > 0;
+ }
+ 
+-/** 数据是手写的，加载时先过一遍：缺字段或 kind 不认识就丢弃，别等路线页渲染时炸。 */
++/** 缺字段返回 undefined，写错返回 null（调用方据此丢弃整条）。 */
++function optionalOrbit(value: unknown): number | undefined | null {
++  if (value === undefined || value === null) return undefined;
++  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
++  return value;
++}
++
++function optionalParent(value: unknown): string | undefined | null {
++  if (value === undefined || value === null) return undefined;
++  if (!isText(value)) return null;
++  return value;
++}
++
++type Row = Record<string, unknown>;
++
++/** 单条校验：必填字段 + orbitAu / parentId 的形状。parentId 的指向由调用方查表。 */
++function parseTarget(row: Row): SystemTarget | null {
++  const orbitAu = optionalOrbit(row.orbitAu);
++  if (orbitAu === null) return null;
++  const parentId = optionalParent(row.parentId);
++  if (parentId === null) return null;
++
++  const target: SystemTarget = {
++    id: row.id as string,
++    starId: row.starId as string,
++    kind: row.kind as SystemKind,
++    nameZh: row.nameZh as string,
++    nameEn: row.nameEn as string,
++    fictional: row.fictional as boolean,
++    source: row.source as string,
++  };
++  if (orbitAu !== undefined) target.orbitAu = orbitAu;
++  if (parentId !== undefined) target.parentId = parentId;
++
++  return target;
++}
++
++/** 数据是手写的，加载时先过一遍：缺字段、kind 不认识、轨道数据写错就丢弃，
++    别等路线页渲染时炸。卫星要挂在本星系已成立的行星上，否则也丢。 */
+ export function sanitizeSystems(input: unknown): SystemTarget[] {
+   if (!Array.isArray(input)) return [];
+ 
+   const seen = new Set<string>();
+-  const valid: SystemTarget[] = [];
++  const rows: { index: number; row: Row }[] = [];
+ 
+-  for (const entry of input) {
+-    if (typeof entry !== "object" || entry === null) continue;
+-    const row = entry as Record<string, unknown>;
++  input.forEach((entry, index) => {
++    if (typeof entry !== "object" || entry === null) return;
++    const row = entry as Row;
+ 
+     if (
+       !isText(row.id)
+@@ -47,25 +92,49 @@ export function sanitizeSystems(input: unknown): SystemTarget[] {
+       || typeof row.fictional !== "boolean"
+       || !KINDS.includes(row.kind as SystemKind)
+     ) {
+-      continue;
++      return;
+     }
+ 
+     // id 重复会让 targetsFor / findTarget 的结果取决于写入顺序，直接保留第一条
+-    if (seen.has(row.id)) continue;
++    if (seen.has(row.id)) return;
+     seen.add(row.id);
+ 
+-    valid.push({
+-      id: row.id,
+-      starId: row.starId,
+-      kind: row.kind as SystemKind,
+-      nameZh: row.nameZh,
+-      nameEn: row.nameEn,
+-      fictional: row.fictional,
+-      source: row.source,
+-    });
++    rows.push({ index, row });
++  });
++
++  const kept: { index: number; target: SystemTarget }[] = [];
++
++  // 第一轮只收行星：卫星的 parentId 必须在它们里面找到
++  const planets = new Map<string, SystemTarget>();
++  for (const { index, row } of rows) {
++    if (row.kind !== "planet") continue;
++    const target = parseTarget(row);
++    if (!target) continue;
++    // 行星不该有母星，写了就是数据错
++    if (target.parentId) continue;
++    planets.set(target.id, target);
++    kept.push({ index, target });
++  }
++
++  for (const { index, row } of rows) {
++    if (row.kind === "planet") continue;
++    const target = parseTarget(row);
++    if (!target) continue;
++
++    if (target.kind === "moon") {
++      const parent = target.parentId ? planets.get(target.parentId) : undefined;
++      // 卫星必须挂在本星系的行星上；跨星系的挂载没有任何意义
++      if (!parent || parent.starId !== target.starId) continue;
++    } else if (target.parentId) {
++      // 行星以外的天体不是卫星，不挂 parentId
++      continue;
++    }
++
++    kept.push({ index, target });
+   }
+ 
+-  return valid;
++  // 保持 JSON 里的原始顺序，界面标签的顺序才不会因为两轮校验而变
++  return kept.sort((a, b) => a.index - b.index).map((item) => item.target);
+ }
+ 
+ export const SYSTEMS: SystemTarget[] = sanitizeSystems(systemsJson);
+diff --git a/src/styles.css b/src/styles.css
+index d61aece..30b79b6 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -2121,3 +2121,134 @@ main[data-page="route"] > #route.on {
+     max-height: 40%;
+   }
+ }
++
++/* ---------- 系内视图（恒星系内飞行） ----------
++   星图上方叠的一层 SVG，不是新页面：视图固定适配全部天体，不做跟随镜头。
++   淡入只在星际段抵达恒星后发生；reduced-motion 下直接切。 */
++#system-view {
++  position: absolute;
++  inset: 0;
++  z-index: 5;
++  background: var(--bg);
++  transition: opacity 0.9s ease;
++}
++
++#system-view[hidden] {
++  display: none;
++}
++
++#system-view.entering {
++  opacity: 0;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  #system-view {
++    transition: none;
++  }
++}
++
++#system-map {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  display: block;
++}
++
++#system-back {
++  position: absolute;
++  top: 62px;
++  right: 18px;
++  z-index: 7;
++}
++
++#system-map .sys-orbit {
++  fill: none;
++  stroke: var(--line);
++  stroke-width: 1;
++  stroke-dasharray: 3 5;
++}
++
++#system-map .sys-star {
++  fill: var(--go);
++}
++
++#system-map .sys-body {
++  fill: var(--ink);
++}
++
++#system-map .sys-body.moon {
++  opacity: 0.85;
++}
++
++/* 虚构天体一律用虫洞色，和星图里的虚构设施同一个记号 */
++#system-map .sys-body.fiction {
++  fill: var(--warp);
++}
++
++#system-map .sys-body.target {
++  fill: var(--go);
++  stroke: var(--panel);
++  stroke-width: 2;
++}
++
++#system-map .sys-label {
++  fill: var(--mute);
++  font-size: 11px;
++  text-anchor: middle;
++  dominant-baseline: middle;
++  paint-order: stroke;
++  stroke: var(--bg);
++  stroke-width: 2.5px;
++  stroke-linejoin: round;
++  pointer-events: none;
++}
++
++#system-map .sys-label.star {
++  fill: var(--ink);
++  font-size: 12px;
++}
++
++#system-map .sys-label.on {
++  fill: var(--go);
++  font-weight: 600;
++}
++
++#system-map #sys-ship,
++#system-map #sys-ship-art,
++#system-map .ship-aura,
++#system-map .ship-tail {
++  pointer-events: none;
++}
++
++#system-map .ship-aura {
++  fill: url(#sys-aura-grad);
++  opacity: 0.16;
++}
++
++#sys-aura-grad stop:first-child {
++  stop-color: var(--ink);
++  stop-opacity: 0.9;
++}
++
++#sys-aura-grad stop:last-child {
++  stop-color: var(--ink);
++  stop-opacity: 0;
++}
++
++#system-map .ship-tail {
++  opacity: 0;
++  transition: opacity 0.3s ease;
++  mix-blend-mode: screen;
++}
++
++@media (prefers-reduced-motion: reduce) {
++  #system-map .ship-tail {
++    transition: none;
++  }
++}
++
++/* 系内视图固定适配，没有跟随镜头可切 */
++#flight-hud.system .hud-follow {
++  display: none;
++}
+diff --git a/src/ui/route.ts b/src/ui/route.ts
+index 8534de6..69c0cd3 100644
+--- a/src/ui/route.ts
++++ b/src/ui/route.ts
+@@ -4,10 +4,11 @@
+ import { distanceLy, projectTopDown } from "../core/coords.ts";
+ import { planRoutes, type PlanKind, type RoutePlan } from "../core/planner.ts";
+ import type { SegmentType } from "../core/router.ts";
+-import { formatDistance } from "../core/units.ts";
++import { formatDistance, formatSystemDistance } from "../core/units.ts";
+ import {
+   advance,
+   buildFlight,
++  buildSystemFlight,
+   frameOf,
+   initialState,
+   skipToEnd,
+@@ -17,14 +18,21 @@ import {
+   type FlightState,
+ } from "../core/flight.ts";
+ import { easeAngleDeg } from "../core/track.ts";
+-import { headingForLeg, type HeadingLeg } from "../core/heading.ts";
++import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
++import { layoutSystem } from "../core/system.ts";
+ import { WORMHOLES, STARS } from "../data/catalog.ts";
+ import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
+-import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
++import {
++  findTarget,
++  SYSTEMS,
++  targetsFor,
++  targetLabel,
++  type SystemTarget,
++} from "../data/systems.ts";
+ import { isEnglish, onLangChange, t } from "./lang.ts";
+ import { getUnit } from "./settings.ts";
+ import { getActiveShip, onShipChange } from "./ships.ts";
+-import { initStarMap, type StarMapHandle } from "./starmap.ts";
++import { initStarMap, initSystemMap, type StarMapHandle, type SystemMapHandle } from "./starmap.ts";
+ 
+ const BY_ID = new Map(STARS.map((star) => [star.id, star]));
+ /** 下拉框按距离排序，太阳在最前 */
+@@ -57,6 +65,13 @@ const TYPE_LABELS: Record<SegmentType, Bilingual> = {
+   wormhole: { zh: "虫洞", en: "wormhole" },
+ };
+ 
++/** 系内只有一段巡航，阶段名单独给，不混进星际段的阶段表。 */
++const SYSTEM_PHASE: Bilingual = { zh: "恒星系内", en: "In-system" };
++/** 星际段抵达恒星后淡入系内视图的时长；reduced-motion 下直接切 */
++const SYSTEM_SWITCH_MS = 900;
++/** 只用来算面板文案里的 AU 数：没有 orbitAu 的条目按这个名义视口估算 */
++const NOMINAL_VIEW = { width: 900, height: 620 };
++
+ const PHASE_LABELS: Record<FlightFrame["phase"], Bilingual> = {
+   cruise: { zh: "巡航", en: "Cruise" },
+   "fold-decel": { zh: "减速待命", en: "Decelerating" },
+@@ -100,6 +115,8 @@ interface Elements {
+   hudFollow: HTMLInputElement;
+   hudFollowLabel: HTMLElement;
+   hudScales: HTMLButtonElement[];
++  systemMap: SVGSVGElement;
++  systemBack: HTMLButtonElement;
+ }
+ 
+ let ui: Elements | null = null;
+@@ -128,12 +145,49 @@ let headingLeg = -1;
+ let peakSpeed = 0;
+ let running = false;
+ 
++/** 星际段还是系内段。两边共用 flight/fstate，只换驱动与画法。 */
++let mode: "star" | "system" = "star";
++let sysView: SystemMapHandle | null = null;
++/** 系内段在整趟航程里算最后一段：HUD 显示 n/n */
++let sysLegs = 1;
++/** 星际段抵达后淡入系内视图的定时器 */
++let sysTimer: number | null = null;
++/** 系内航段的目标距离（AU），由布局算出，飞行与 HUD 都用它 */
++let sysAu = 0;
++
+ function nameOf(id: string): string {
+   const star = BY_ID.get(id);
+   if (!star) return id;
+   return isEnglish() ? star.nameEn : star.nameZh;
+ }
+ 
++function systemTarget(): SystemTarget | null {
++  if (!subId) return null;
++  const target = findTarget(subId);
++  if (!target || target.starId !== toId) return null;
++  return target;
++}
++
++/** 起终点同一颗恒星、又选了系内目标：只飞系内，不算不需要航线。 */
++function sameStarSystem(): boolean {
++  return fromId === toId && systemTarget() !== null;
++}
++
++/** 系内距离（AU）：有 orbitAu 用真值，没有就按名义视口估算。 */
++function systemDistanceAu(): number {
++  const target = systemTarget();
++  if (!target) return 0;
++  const au = target.orbitAu;
++  if (typeof au === "number" && Number.isFinite(au) && au > 0) return au;
++  const layout = layoutSystem(toId, targetsFor(toId), NOMINAL_VIEW, { selectedId: target.id });
++  return layout.bodies.find((body) => body.id === target.id)?.au ?? 0;
++}
++
++function prefersReducedMotion(): boolean {
++  return typeof window.matchMedia === "function"
++    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++}
++
+ function stopLoop(): void {
+   running = false;
+   if (raf !== null) {
+@@ -142,6 +196,89 @@ function stopLoop(): void {
+   }
+ }
+ 
++function clearSystemTimer(): void {
++  if (sysTimer !== null) {
++    window.clearTimeout(sysTimer);
++    sysTimer = null;
++  }
++}
++
++/** 摆好系内视图：算布局、出图，星舰停在出发点。返回目标距离（AU）。 */
++function prepareSystemView(fade: boolean): number {
++  const target = systemTarget();
++  if (!target || !sysView) return 0;
++
++  mode = "system";
++  const fromStar = BY_ID.get(fromId);
++  const toStar = BY_ID.get(toId);
++  const computed = sysView.setup(toId, {
++    bodies: targetsFor(toId),
++    targetId: target.id,
++    starName: nameOf(toId),
++    from: fromStar ? projectTopDown(fromStar) : undefined,
++    to: toStar ? projectTopDown(toStar) : undefined,
++    sameStar: fromId === toId,
++    ship: getActiveShip(),
++  });
++  sysView.show(fade);
++  // 视图隐藏时量不到尺寸，setup 只存参数；show 里才真正排版
++  sysAu = computed > 0 ? computed : sysView.distanceAu();
++  if (!(sysAu > 0)) sysAu = systemDistanceAu();
++  ui?.hud.classList.add("system");
++
++  // 正在飞就不要把星舰拽回出发点（换语言会重走这里）
++  const now = frameNow();
++  const rest = now ?? frameOf(initialState(buildSystemFlight(sysAu > 0 ? sysAu : 0.001, 1)));
++  sysView.frame(rest, 0);
++  return sysAu;
++}
++
++/** 真正开飞系内段：一段巡航，时长 6–20 秒。 */
++function beginSystemFlight(): void {
++  if (!sysView || mode !== "system") return;
++
++  clearSystemTimer();
++  message = null;
++  renderInfo();
++
++  const au = sysAu > 0 ? sysAu : systemDistanceAu();
++  flight = buildSystemFlight(au > 0 ? au : 0.001, Date.now());
++  fstate = initialState(flight);
++  progress = 0;
++  peakSpeed = 0;
++  timeScale = 1;
++  setTimeScale(1);
++
++  const frame = frameOf(fstate);
++  sysView.frame(frame, 0);
++  showHud(frame);
++  startLoop();
++  setGoLabel();
++  renderPlans();
++}
++
++/** 星际段抵达恒星后接系内段：先淡入视图，再起飞（reduced-motion 直接飞）。 */
++function startSystemTransition(): void {
++  stopLoop();
++  map?.setShipFx({ tail: 0, shield: null });
++  const frame = frameNow();
++  if (frame) renderHud(frame, true);
++
++  sysLegs = (current()?.segments.length ?? 1) + 1;
++  const reduced = prefersReducedMotion();
++  prepareSystemView(!reduced);
++  if (reduced) {
++    beginSystemFlight();
++    return;
++  }
++
++  clearSystemTimer();
++  sysTimer = window.setTimeout(() => {
++    sysTimer = null;
++    beginSystemFlight();
++  }, SYSTEM_SWITCH_MS);
++}
++
+ function flightActive(): boolean {
+   return flight !== null && fstate !== null && !fstate.arrived;
+ }
+@@ -161,6 +298,12 @@ function frameNow(): FlightFrame | null {
+ 
+ /** 未出发时用同一条方案生成首帧，让星舰停在起点做预览。 */
+ function previewFrame(): FlightFrame | null {
++  if (mode === "system") {
++    const au = sysAu > 0 ? sysAu : systemDistanceAu();
++    if (!(au > 0)) return null;
++    return frameOf(initialState(buildSystemFlight(au, 1)));
++  }
++
+   const plan = current();
+   if (!plan || plan.segments.length === 0) return null;
+   return frameOf(initialState(buildFlight(plan.segments, 1)));
+@@ -174,19 +317,18 @@ function headingTarget(frame: FlightFrame): number {
+   return headingForLeg(headingLegsOf(plan), frame.legIndex, frame.atTo, shipHeading);
+ }
+ 
+-/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。 */
++/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。
++    星表里找不到的星保留占位项：跳过一个就会让后面的航段整体前移，
++    frame.legIndex 指到别的航段上，朝向直接取错。 */
+ let headingLegsCache: { plan: RoutePlan; legs: HeadingLeg[] } | null = null;
+ 
+ function headingLegsOf(plan: RoutePlan): HeadingLeg[] {
+   if (headingLegsCache && headingLegsCache.plan === plan) return headingLegsCache.legs;
+-  const legs: HeadingLeg[] = [];
+-  for (const segment of plan.segments) {
+-    const a = BY_ID.get(segment.from);
+-    const b = BY_ID.get(segment.to);
+-    if (!a || !b) continue;
+-    // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
+-    legs.push({ type: segment.type, from: projectTopDown(a), to: projectTopDown(b) });
+-  }
++  // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
++  const legs = buildHeadingLegs(plan.segments, (id) => {
++    const star = BY_ID.get(id);
++    return star ? projectTopDown(star) : null;
++  });
+   headingLegsCache = { plan, legs };
+   return legs;
+ }
+@@ -237,13 +379,24 @@ let hudLastKey = "";
+ 
+ function renderHud(frame: FlightFrame, force = false): void {
+   if (!ui || !flight) return;
+-  const key = `${frame.phase}:${frame.legIndex}:${frame.arrived}`;
++  const key = `${mode}:${frame.phase}:${frame.legIndex}:${frame.arrived}`;
+   const now = performance.now();
+   // 文本最多 10Hz 刷新；阶段/航段变化或按钮状态变化时立即刷新
+   if (!force && key === hudLastKey && now - hudLastAt < 100) return;
+   hudLastAt = now;
+   hudLastKey = key;
+ 
++  if (mode === "system") {
++    // 系内速度是 AU/秒，只能标“演示”：它不是光速的物理换算
++    ui.hudPhase.textContent = t(SYSTEM_PHASE);
++    ui.hudSpeed.textContent = isEnglish()
++      ? `${frame.speedLyPerSec.toFixed(2)} AU/s (mock)`
++      : `${frame.speedLyPerSec.toFixed(2)} AU/s（演示）`;
++    ui.hudRemain.textContent = formatSystemDistance(frame.remainingLy, getUnit());
++    ui.hudLeg.textContent = `${sysLegs}/${sysLegs}`;
++    return;
++  }
++
+   ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
+   ui.hudSpeed.textContent = `${(frame.speedLyPerSec / SIM_YEARS_PER_SECOND).toFixed(1)} c`;
+   ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
+@@ -268,6 +421,7 @@ function setHudCollapsed(collapsed: boolean): void {
+ 
+ function stopFlight(): void {
+   stopLoop();
++  clearSystemTimer();
+   flight = null;
+   fstate = null;
+   progress = 0;
+@@ -275,6 +429,12 @@ function stopFlight(): void {
+   hideHud();
+   map?.clearFlight();
+   map?.setShipFx({ tail: 0, shield: null });
++  if (mode === "system") {
++    sysView?.clear();
++    sysView?.hide();
++    ui?.hud.classList.remove("system");
++    mode = "star";
++  }
+   setGoLabel();
+ }
+ 
+@@ -285,10 +445,16 @@ export function setShipPx(px: number): void {
+ 
+ /** 按当前飞行帧（未出发则首帧）摆船；切页回来、换船、换语言都会调用。 */
+ export function place(): void {
++  const frame = frameNow() ?? previewFrame();
++
++  if (mode === "system") {
++    if (frame) sysView?.frame(frame, 0);
++    return;
++  }
++
+   if (!map) return;
+ 
+   map.clearFlight();
+-  const frame = frameNow() ?? previewFrame();
+   if (!frame) return;
+ 
+   map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
+@@ -320,13 +486,21 @@ function applyMap(): void {
+ function solve(reset: boolean): void {
+   if (!ui) return;
+ 
+-  // 起终点相同：没有“航线”可规划，清空方案并回到起点，不弹“无可用方案”。
++  // 起终点相同：没有“航线”可规划。选了系内目标就只飞系内（从恒星中心出发）。
+   if (fromId === toId) {
+-    stopFlight();
+-    progress = 0;
+-    plans = [];
+-    selected = 0;
+-    message = null;
++    const inSystem = systemTarget() !== null;
++    // 换语言也会走到这里：正在飞就别停表，只重刷面板
++    if (reset || !flightActive()) {
++      stopFlight();
++      progress = 0;
++      plans = [];
++      selected = 0;
++      message = null;
++    }
++    if (inSystem) {
++      sysLegs = 1;
++      prepareSystemView(false);
++    }
+     setGoLabel();
+     applyMap();
+     return;
+@@ -358,6 +532,32 @@ function distanceSummary(kind: SegmentType, plan: RoutePlan): string {
+ function renderPlans(): void {
+   if (!ui) return;
+ 
++  // 同星起终点且选了系内目标：没有星际方案，只有一张“系内直飞”
++  if (sameStarSystem()) {
++    const target = systemTarget();
++    const card = document.createElement("div");
++    card.className = "plan-card on";
++
++    const head = document.createElement("span");
++    head.className = "plan-head";
++    const name = document.createElement("span");
++    name.className = "plan-name";
++    name.textContent = isEnglish() ? "In-system hop" : "系内直飞";
++    head.append(name);
++
++    const stats = document.createElement("span");
++    stats.className = "plan-stats";
++    const au = formatSystemDistance(systemDistanceAu(), "ly");
++    const who = target ? targetLabel(target, isEnglish()) : subId;
++    stats.textContent = isEnglish()
++      ? `${who} · ${au} in-system`
++      : `${who} · 系内 ${au}`;
++
++    card.append(head, stats);
++    ui.plans.replaceChildren(card);
++    return;
++  }
++
+   const shown = expanded ? plans : plans.slice(0, 5);
+   const cards: HTMLElement[] = [];
+ 
+@@ -428,6 +628,32 @@ function renderSegments(): void {
+   const plan = current();
+   const rows: HTMLElement[] = [];
+ 
++  if (sameStarSystem()) {
++    const target = systemTarget();
++    const au = formatSystemDistance(systemDistanceAu(), "ly");
++    const row = document.createElement("div");
++    row.className = "seg cruise";
++    const leg = document.createElement("span");
++    leg.textContent = `${nameOf(fromId)} → ${target ? targetLabel(target, isEnglish()) : subId}`
++      + `　${isEnglish() ? "in-system" : "系内"}`;
++    const distance = document.createElement("span");
++    distance.textContent = au;
++    row.append(leg, distance);
++    rows.push(row);
++
++    const total = document.createElement("div");
++    total.className = "seg total";
++    const totalLabel = document.createElement("span");
++    totalLabel.textContent = t(ROUTE_MESSAGES.travelDistance);
++    const totalValue = document.createElement("span");
++    totalValue.textContent = au;
++    total.append(totalLabel, totalValue);
++    rows.push(total);
++
++    ui.segments.replaceChildren(...rows);
++    return;
++  }
++
+   for (const segment of plan?.segments ?? []) {
+     const row = document.createElement("div");
+     row.className = `seg ${segment.type}`;
+@@ -498,7 +724,9 @@ function renderInfo(): void {
+   }
+ 
+   if (fromId === toId) {
+-    ui.info.textContent = t(ROUTE_MESSAGES.sameStar);
++    ui.info.textContent = sameStarSystem()
++      ? `${t(ROUTE_MESSAGES.inSystem)} · ${formatSystemDistance(systemDistanceAu(), "ly")}`
++      : t(ROUTE_MESSAGES.sameStar);
+     return;
+   }
+ 
+@@ -663,12 +891,23 @@ function tick(ts: number): void {
+   const frame = frameOf(fstate);
+   progress = frame.overall;
+   peakSpeed = Math.max(peakSpeed, frame.speedLyPerSec);
+-  map?.placeFlight(frame, headingOf(frame, dt), dt);
+-  updateShipFx(frame);
++  if (mode === "system") {
++    sysView?.frame(frame, tailOf(frame));
++  } else {
++    map?.placeFlight(frame, headingOf(frame, dt), dt);
++    updateShipFx(frame);
++  }
+   renderHud(frame);
+ 
+   if (frame.arrived) {
+     progress = 1;
++    // 星际段到了恒星，但终点是系内目标：接着飞系内，先别报抵达
++    if (mode === "star" && systemTarget()) {
++      startSystemTransition();
++      renderPlans();
++      setGoLabel();
++      return;
++    }
+     arrive();
+     hideHud();
+     renderPlans();
+@@ -687,11 +926,31 @@ function pauseFlight(): void {
+   const frame = frameNow();
+   if (frame) {
+     renderHud(frame, true);
+-    map?.setShipFx({ tail: 0, shield: null });
++    if (mode === "system") sysView?.frame(frame, 0);
++    else map?.setShipFx({ tail: 0, shield: null });
+   }
+ }
+ 
+ function beginFlight(): void {
++  // 同星起终点：只飞系内，从恒星中心出发
++  if (sameStarSystem()) {
++    if (mode !== "system") prepareSystemView(false);
++    sysLegs = 1;
++    if (progress >= 1) {
++      flight = null;
++      fstate = null;
++      progress = 0;
++    }
++    beginSystemFlight();
++    return;
++  }
++
++  // 上一趟是系内段：先把视图收掉，回到星际场景再起飞
++  if (mode === "system") {
++    stopFlight();
++    applyMap();
++  }
++
+   const plan = current();
+   if (!plan || plan.segments.length === 0) return;
+ 
+@@ -744,9 +1003,20 @@ function skipFlight(): void {
+   fstate = skipToEnd(fstate);
+   progress = 1;
+   const frame = frameOf(fstate);
+-  snapHeading(frame);
+-  map?.placeFlight(frame, headingOf(frame));
+-  map?.setShipFx({ tail: 0, shield: null });
++  if (mode === "system") {
++    sysView?.frame(frame, 0);
++  } else {
++    snapHeading(frame);
++    map?.placeFlight(frame, headingOf(frame));
++    map?.setShipFx({ tail: 0, shield: null });
++  }
++  // 终点在恒星系内：跳过星际段就接上系内段，别直接报抵达
++  if (mode === "star" && systemTarget()) {
++    startSystemTransition();
++    renderPlans();
++    setGoLabel();
++    return;
++  }
+   arrive();
+   hideHud();
+   renderPlans();
+@@ -846,6 +1116,8 @@ export function refreshText(): void {
+ /** 绑定路线页。语言变化后整体重刷。 */
+ export function initRoute(): void {
+   const mapEl = document.querySelector<SVGSVGElement>("#map");
++  const systemMapEl = document.querySelector<SVGSVGElement>("#system-map");
++  const systemBack = document.querySelector<HTMLButtonElement>("#system-back");
+   const from = document.querySelector<HTMLSelectElement>("#from");
+   const to = document.querySelector<HTMLSelectElement>("#to");
+   const sub = document.querySelector<HTMLSelectElement>("#sub");
+@@ -877,7 +1149,8 @@ export function initRoute(): void {
+   );
+ 
+   if (
+-    !mapEl || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
++    !mapEl || !systemMapEl || !systemBack
++    || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
+     || !call || !go || !stop || !legend || !plansEl || !segments || !info
+     || !panel || !panelToggle
+     || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
+@@ -891,6 +1164,7 @@ export function initRoute(): void {
+     map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
+     hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
+     hudSkip, hudFollow, hudFollowLabel, hudScales,
++    systemMap: systemMapEl, systemBack,
+   };
+ 
+   map = initStarMap(
+@@ -911,11 +1185,27 @@ export function initRoute(): void {
+     getActiveShip(),
+   );
+ 
++  sysView = initSystemMap(systemMapEl);
++
++  // 系内视图里的“返回星图”：飞行中等同停止
++  systemBack.addEventListener("click", () => {
++    stopFlight();
++    message = null;
++    place();
++    renderPlans();
++    renderInfo();
++  });
++
+   from.addEventListener("change", () => chooseFrom(from.value));
+   to.addEventListener("change", () => chooseTo(to.value));
+ 
+   sub.addEventListener("change", () => {
+     subId = sub.value;
++    // 同星起终点：方案区、航段和系内视图都要跟着换目标重来
++    if (fromId === toId) {
++      restartRoute();
++      return;
++    }
+     renderInfo();
+   });
+ 
+@@ -991,6 +1281,13 @@ export function initRoute(): void {
+ 
+   onShipChange(() => {
+     if (!map) return;
++    const px = Number(getComputedStyle(document.documentElement).getPropertyValue("--ship-size").replace("px", ""));
++    if (Number.isFinite(px) && px > 0) sysView?.setShipSize(px);
+     place();
+   });
++
++  // 视口变化后系内布局要按新尺寸重算（只在打开时）
++  window.addEventListener("resize", () => {
++    if (mode === "system") sysView?.refresh();
++  });
+ }
+diff --git a/src/ui/starmap.ts b/src/ui/starmap.ts
+index 692d837..a9440e2 100644
+--- a/src/ui/starmap.ts
++++ b/src/ui/starmap.ts
+@@ -18,9 +18,11 @@ import {
+ import { projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
+ import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
+ import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
++import { entryPoint, layoutSystem, type SystemLayout } from "../core/system.ts";
+ import type { FlightFrame } from "../core/flight.ts";
+ import { formatDistance } from "../core/units.ts";
+ import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
++import { targetLabel, type SystemTarget } from "../data/systems.ts";
+ import { isEnglish, onLangChange } from "./lang.ts";
+ import { getUnit } from "./settings.ts";
+ 
+@@ -1380,3 +1382,320 @@ export function initStarMap(
+ 
+   return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, refresh };
+ }
++
++/* —— 恒星系视图：星图上方叠的一层 SVG ——
++   恒星居中、轨道圈、天体点与标签；星舰沿直线从出发点飞向目标。
++   视图固定适配全部天体，不做跟随镜头，也不自己跑循环：
++   位置由路线页逐帧喂进来，和星际段共用同一套贴图与尾焰。 */
++
++export interface SystemShowOptions {
++  bodies: readonly SystemTarget[];
++  /** 系内目标 id */
++  targetId: string;
++  starName: string;
++  /** 起点星的世界坐标：用来决定系内出发点（星际来路的反方向） */
++  from?: Vec2;
++  to?: Vec2;
++  sameStar: boolean;
++  ship: Ship;
++}
++
++export interface SystemMapHandle {
++  /** 算布局与出发点，返回目标到恒星的 AU；不落笔、不出图 */
++  setup(starId: string, options: SystemShowOptions): number;
++  show(fade: boolean): void;
++  hide(): void;
++  clear(): void;
++  frame(frame: FlightFrame, tail: number): void;
++  setShipSize(px: number): void;
++  refresh(): void;
++  distanceAu(): number;
++  entryPoint(): Vec2 | null;
++  targetPoint(): Vec2 | null;
++}
++
++/** 系内视图的舰身光晕/尾焰渐变：id 与主星图区分开，两套 defs 互不干扰。 */
++function systemDefs(): SVGDefsElement {
++  const defs = svgEl("defs");
++  const aura = svgEl("radialGradient");
++  aura.setAttribute("id", "sys-aura-grad");
++  const auraCore = svgEl("stop");
++  auraCore.setAttribute("offset", "58%");
++  const auraEdge = svgEl("stop");
++  auraEdge.setAttribute("offset", "100%");
++  aura.append(auraCore, auraEdge);
++
++  const tail = svgEl("radialGradient");
++  tail.setAttribute("id", "sys-tail-grad");
++  tail.setAttribute("cx", "50%");
++  tail.setAttribute("cy", "0%");
++  tail.setAttribute("r", "75%");
++  const tailHot = svgEl("stop");
++  tailHot.setAttribute("offset", "0%");
++  tailHot.setAttribute("stop-color", "#eaf7ff");
++  tailHot.setAttribute("stop-opacity", "0.95");
++  const tailCool = svgEl("stop");
++  tailCool.setAttribute("offset", "100%");
++  tailCool.setAttribute("stop-color", "#8ecbff");
++  tailCool.setAttribute("stop-opacity", "0");
++  tail.append(tailHot, tailCool);
++
++  defs.append(aura, tail);
++  return defs;
++}
++
++/** 屏幕坐标下的朝向角：0 = 向上，顺时针为正（SVG rotate 的约定）。 */
++function headingBetween(from: Vec2, to: Vec2): number {
++  const dx = to.x - from.x;
++  const dy = to.y - from.y;
++  if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) return 0;
++  return (Math.atan2(dx, -dy) * 180) / Math.PI;
++}
++
++export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
++  const overlay = svg.parentElement;
++  const orbitLayer = svgEl("g");
++  const bodyLayer = svgEl("g");
++  const shipGroup = svgEl("g");
++  const shipAura = svgEl("ellipse");
++  const shipTail = svgEl("path");
++  const shipArt = svgEl("image");
++
++  shipGroup.setAttribute("id", "sys-ship");
++  shipAura.setAttribute("class", "ship-aura");
++  shipAura.setAttribute("fill", "url(#sys-aura-grad)");
++  shipTail.setAttribute("class", "ship-tail");
++  shipTail.setAttribute("fill", "url(#sys-tail-grad)");
++  shipArt.setAttribute("id", "sys-ship-art");
++  shipGroup.style.display = "none";
++  shipGroup.append(shipAura, shipTail, shipArt);
++  svg.append(systemDefs(), orbitLayer, bodyLayer, shipGroup);
++
++  let options: SystemShowOptions | null = null;
++  let starId = "";
++  let layout: SystemLayout | null = null;
++  let entry: Vec2 = { x: 0, y: 0 };
++  let spot: Vec2 = { x: 0, y: 0 };
++  let baseHeading = 0;
++  let au = 0;
++  let artKey = "";
++  let tailLevel = 0;
++  let lastFrame: FlightFrame | null = null;
++
++  /** 右侧航线面板压在图上：把它的宽度让出去，标签才不会钻到面板底下 */
++  const panelInset = (rect: DOMRect): number => {
++    const panel = document.querySelector<HTMLElement>("#route-panel");
++    if (!panel || panel.hidden) return 0;
++    const box = panel.getBoundingClientRect();
++    if (box.width < 1 || box.left >= rect.right) return 0;
++    return Math.min(rect.width * 0.42, Math.max(0, rect.right - box.left));
++  };
++
++  const measure = (): ViewSize | null => {
++    const rect = svg.getBoundingClientRect();
++    if (rect.width < 1 || rect.height < 1) return null;
++    return { w: rect.width, h: rect.height };
++  };
++
++  /** 标签文字要和布局估算宽度用的是同一份：目标名 · 类型（虚构） */
++  const labelOf = (body: SystemTarget): string => targetLabel(body, isEnglish());
++
++  function applyDecor(): void {
++    const length = shipLength;
++    const aura = length * 0.62;
++    shipAura.setAttribute("rx", aura.toFixed(2));
++    shipAura.setAttribute("ry", (aura * 0.78).toFixed(2));
++    shipAura.setAttribute("cx", "0");
++    shipAura.setAttribute("cy", "0");
++
++    const half = length * 0.13;
++    shipTail.setAttribute(
++      "d",
++      `M ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)}`
++      + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
++      + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
++    );
++    shipTail.style.opacity = tailLevel.toFixed(3);
++  }
++
++  function syncArt(): void {
++    if (!options) return;
++    const key = `${options.ship.id}:active`;
++    if (key === artKey) return;
++    applySprite(shipArt, spriteOf(options.ship.id, "active"));
++    artKey = key;
++  }
++
++  function drawScene(): void {
++    if (!options || !layout) return;
++
++    orbitLayer.replaceChildren();
++    // 所有轨道圈合成一条 path：节点少，重画只要一次 replaceChildren
++    const arcs: string[] = [];
++    for (const radius of layout.orbits) {
++      const left = (layout.center.x - radius).toFixed(2);
++      const right = (layout.center.x + radius).toFixed(2);
++      const centerY = layout.center.y.toFixed(2);
++      arcs.push(
++        `M ${right} ${centerY}`
++        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${left} ${centerY}`
++        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${right} ${centerY}`,
++      );
++    }
++    if (arcs.length > 0) {
++      const orbitPath = svgEl("path");
++      orbitPath.setAttribute("class", "sys-orbit");
++      orbitPath.setAttribute("d", arcs.join(" "));
++      orbitLayer.append(orbitPath);
++    }
++
++    const star = svgEl("circle");
++    star.setAttribute("class", "sys-star");
++    star.setAttribute("cx", layout.center.x.toFixed(2));
++    star.setAttribute("cy", layout.center.y.toFixed(2));
++    star.setAttribute("r", "6.5");
++    const starLabel = svgEl("text");
++    starLabel.setAttribute("class", "sys-label star");
++    starLabel.setAttribute("x", layout.center.x.toFixed(2));
++    starLabel.setAttribute("y", (layout.center.y + 20).toFixed(2));
++    starLabel.textContent = options.starName;
++    orbitLayer.append(star, starLabel);
++
++    const nodes: SVGElement[] = [];
++    for (const body of layout.bodies) {
++      const target = options.bodies.find((entryBody) => entryBody.id === body.id);
++      const dot = svgEl("circle");
++      const isTarget = body.id === options.targetId;
++      const classes = ["sys-body", body.kind];
++      if (body.fictional) classes.push("fiction");
++      if (isTarget) classes.push("target");
++      dot.setAttribute("class", classes.join(" "));
++      dot.setAttribute("cx", body.x.toFixed(2));
++      dot.setAttribute("cy", body.y.toFixed(2));
++      dot.setAttribute("r", body.kind === "moon" ? "2.6" : isTarget ? "5.2" : "4");
++      nodes.push(dot);
++
++      if (!target || !body.labelVisible) continue;
++      const label = svgEl("text");
++      label.setAttribute("class", isTarget ? "sys-label on" : "sys-label");
++      label.setAttribute("x", body.labelX.toFixed(2));
++      label.setAttribute("y", body.labelY.toFixed(2));
++      label.textContent = labelOf(target);
++      nodes.push(label);
++    }
++    bodyLayer.replaceChildren(...nodes);
++  }
++
++  function placeShip(frame: FlightFrame | null): void {
++    lastFrame = frame;
++    if (!frame || !options) {
++      shipGroup.style.display = "none";
++      return;
++    }
++    const t = clamp(frame.pathT, 0, 1);
++    const x = entry.x + (spot.x - entry.x) * t;
++    const y = entry.y + (spot.y - entry.y) * t;
++    shipGroup.style.display = frame.visible ? "" : "none";
++    shipGroup.setAttribute("opacity", frame.opacity.toFixed(2));
++    shipGroup.setAttribute(
++      "transform",
++      `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${baseHeading.toFixed(2)}) scale(${frame.scale.toFixed(3)})`,
++    );
++  }
++
++  /** 按当前尺寸重排一次；视口还没尺寸（隐藏中）就返回 false，等 show 时再排。 */
++  function relayout(): boolean {
++    const opts = options;
++    if (!opts) return false;
++    const size = measure();
++    if (!size) return false;
++    const rect = svg.getBoundingClientRect();
++    // 只让布局用窄一点的有效宽度，viewBox 仍是整块视口
++    const usable = Math.max(240, size.w - panelInset(rect));
++    layout = layoutSystem(starId, opts.bodies, { width: usable, height: size.h }, {
++      selectedId: opts.targetId,
++      labelOf,
++    });
++    svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
++    entry = entryPoint(layout, { from: opts.from, to: opts.to, sameStar: opts.sameStar });
++    const body = layout.bodies.find((item) => item.id === opts.targetId);
++    spot = body ? { x: body.x, y: body.y } : { x: layout.center.x, y: layout.center.y };
++    au = body ? body.au : 0;
++    baseHeading = headingBetween(entry, spot);
++    return true;
++  }
++
++  function setup(nextStarId: string, next: SystemShowOptions): number {
++    starId = nextStarId;
++    options = next;
++    layout = null;
++    au = 0;
++    artKey = "";
++    relayout();
++    return au;
++  }
++
++  function show(fade: boolean): void {
++    if (overlay) {
++      overlay.hidden = false;
++      if (fade) {
++        overlay.classList.add("entering");
++        window.requestAnimationFrame(() => {
++          window.requestAnimationFrame(() => overlay.classList.remove("entering"));
++        });
++      } else {
++        overlay.classList.remove("entering");
++      }
++    }
++    // 隐藏时量不到尺寸，这里补排一次；尺寸变了也顺带跟上
++    if (!layout) relayout();
++    drawScene();
++    syncArt();
++    placeShip(lastFrame);
++  }
++
++  function hide(): void {
++    if (overlay) {
++      overlay.hidden = true;
++      overlay.classList.remove("entering");
++    }
++  }
++
++  function clear(): void {
++    lastFrame = null;
++    tailLevel = 0;
++    shipGroup.style.display = "none";
++    shipTail.style.opacity = "0";
++  }
++
++  return {
++    setup,
++    show,
++    hide,
++    clear,
++    distanceAu: () => au,
++    entryPoint: () => (layout ? { ...entry } : null),
++    targetPoint: () => (layout ? { ...spot } : null),
++    frame(frame: FlightFrame, tail: number): void {
++      tailLevel = clamp(Number.isFinite(tail) ? tail : 0, 0, 1);
++      shipTail.style.opacity = tailLevel.toFixed(3);
++      placeShip(frame);
++    },
++    setShipSize(px: number): void {
++      const next = clamp(Number.isFinite(px) ? px : 48, 24, 96);
++      if (Math.abs(next - shipLength) < 0.01) return;
++      shipLength = next;
++      artKey = "";
++      applyDecor();
++      syncArt();
++      placeShip(lastFrame);
++    },
++    refresh(): void {
++      if (!options) return;
++      if (relayout()) {
++        drawScene();
++        placeShip(lastFrame);
++      }
++    },
++  };
++}
+diff --git a/tests/heading.test.ts b/tests/heading.test.ts
+index 3a54c22..9c91ac7 100644
+--- a/tests/heading.test.ts
++++ b/tests/heading.test.ts
+@@ -5,7 +5,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ 
+-import { headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
++import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
+ 
+ /** 世界坐标 y 向上：东 +x，南 -y，西 -x。 */
+ const EAST = { from: { x: 0, y: 0 }, to: { x: 1, y: 0 } };
+@@ -53,3 +53,61 @@ test("缺失航段或退化输入也不返回 null/NaN", () => {
+   const result = headingForLeg([leg("cruise", zero)], 0, false, 7);
+   assert.ok(Number.isFinite(result), `退化航段返回了 ${result}`);
+ });
++
++/** 星表的三颗星：a 在东、b 在南、c 在西（世界坐标 y 向上）。 */
++const POINTS: Record<string, { x: number; y: number }> = {
++  a: { x: 1, y: 0 },
++  b: { x: 0, y: -1 },
++  c: { x: -1, y: 0 },
++};
++const pointOf = (id: string): { x: number; y: number } | null => POINTS[id] ?? null;
++
++test("buildHeadingLegs：找不到的星保留占位项，下标不错位", () => {
++  const legs = buildHeadingLegs(
++    [
++      { type: "cruise", from: "a", to: "b" },
++      { type: "cruise", from: "b", to: "ghost" },
++      { type: "cruise", from: "ghost", to: "c" },
++    ],
++    pointOf,
++  );
++
++  assert.equal(legs.length, 3, "航段数必须与方案一致");
++  assert.deepEqual(legs.map((entry) => entry.from), [POINTS.a, null, null]);
++});
++
++test("未知星 id：后续航段朝向不取错，占位段回落到上一帧朝向", () => {
++  const legs = buildHeadingLegs(
++    [
++      { type: "cruise", from: "a", to: "b" },        // 东 → 南：东南 225°
++      { type: "cruise", from: "b", to: "ghost" },    // 未知
++      { type: "cruise", from: "ghost", to: "c" },    // 未知
++      { type: "cruise", from: "c", to: "a" },        // 西 → 东
++    ],
++    pointOf,
++  );
++
++  const fallback = 135;
++  assert.equal(headingForLeg(legs, 0, false, fallback), 225, "首段是东南");
++  assert.equal(headingForLeg(legs, 1, false, fallback), fallback, "未知段不能借到别的段");
++  assert.equal(headingForLeg(legs, 2, false, fallback), fallback);
++  // 关键：第 3 段是 c→a（东），若数组被压缩，这里会拿到 ghost 段或越界
++  assert.equal(headingForLeg(legs, 3, false, fallback), 90);
++
++  // 折跃 atTo 之后要转向下一段；下一段是占位项时回落，不能给出别的方向
++  const foldFirst = buildHeadingLegs(
++    [
++      { type: "fold", from: "a", to: "b" },
++      { type: "cruise", from: "b", to: "ghost" },
++      { type: "cruise", from: "c", to: "a" },
++    ],
++    pointOf,
++  );
++  assert.equal(headingForLeg(foldFirst, 0, true, fallback), fallback);
++});
++
++test("buildHeadingLegs：起终点都在星表里时与直接投影一致", () => {
++  const legs = buildHeadingLegs([{ type: "cruise", from: "a", to: "c" }], pointOf);
++  assert.equal(legs.length, 1);
++  assert.equal(headingForLeg(legs, 0, false, 0), 270);
++});
+diff --git a/tests/system.test.ts b/tests/system.test.ts
+new file mode 100644
+index 0000000..af37263
+--- /dev/null
++++ b/tests/system.test.ts
+@@ -0,0 +1,336 @@
++/* 系内布局与系内飞行模型（第八步C2）：
++   - 布局是纯几何：确定性、全部落在视口内、轨道圈互不相交、可见标签不重叠；
++   - 系内飞行只有一段巡航，时长 6–20 秒，末端速度与抵达速度和星际段同一套约束；
++   - 十颗有条目的恒星，每个目标都要能生成合法布局。 */
++
++import assert from "node:assert/strict";
++import { test } from "node:test";
++
++import { STARS } from "../src/data/catalog.ts";
++import { SYSTEMS, targetsFor, type SystemKind, type SystemTarget } from "../src/data/systems.ts";
++import {
++  LABEL_HEIGHT,
++  entryPoint,
++  estimateLabelWidth,
++  initialAngle,
++  layoutSystem,
++  type SystemLayout,
++  type SystemViewport,
++} from "../src/core/system.ts";
++import {
++  SYSTEM_MAX_SECONDS,
++  SYSTEM_MIN_SECONDS,
++  advance,
++  buildSystemFlight,
++  frameOf,
++  initialState,
++  skipToEnd,
++} from "../src/core/flight.ts";
++import { AU_IN_KM, formatSystemDistance } from "../src/core/units.ts";
++
++const VIEW: SystemViewport = { width: 900, height: 620 };
++
++function body(
++  id: string,
++  kind: SystemKind,
++  extra: { orbitAu?: number; parentId?: string; fictional?: boolean } = {},
++): SystemTarget {
++  return {
++    id,
++    starId: "sun",
++    kind,
++    nameZh: id,
++    nameEn: id,
++    fictional: extra.fictional ?? false,
++    source: "https://example.com",
++    ...(extra.orbitAu !== undefined ? { orbitAu: extra.orbitAu } : {}),
++    ...(extra.parentId !== undefined ? { parentId: extra.parentId } : {}),
++  };
++}
++
++/** 布局必须满足的硬约束。 */
++function assertLegal(layout: SystemLayout, view: SystemViewport, selectedId?: string): void {
++  const { width, height } = view;
++  const halfMin = Math.min(width, height) / 2;
++
++  assert.ok(Number.isFinite(layout.maxRadius) && layout.maxRadius > 0, "maxRadius 应为正");
++  assert.ok(layout.maxRadius <= halfMin, "最外轨道不能超出视口");
++
++  // 轨道圈严格递增 => 同心圆互不相交
++  for (let i = 1; i < layout.orbits.length; i += 1) {
++    assert.ok(
++      layout.orbits[i] > layout.orbits[i - 1],
++      `轨道半径没有严格递增：${layout.orbits[i - 1]} → ${layout.orbits[i]}`,
++    );
++  }
++
++  const boxes: { left: number; right: number; top: number; bottom: number; id: string }[] = [];
++
++  for (const entry of layout.bodies) {
++    assert.ok(Number.isFinite(entry.x) && Number.isFinite(entry.y), `${entry.id} 坐标不是有限数`);
++    assert.ok(Number.isFinite(entry.au) && entry.au >= 0, `${entry.id} 的 AU 不合法`);
++    assert.ok(entry.x >= 0 && entry.x <= width, `${entry.id} 的 x 超出视口：${entry.x}`);
++    assert.ok(entry.y >= 0 && entry.y <= height, `${entry.id} 的 y 超出视口：${entry.y}`);
++
++    if (entry.orbitRadius !== null) {
++      const distance = Math.hypot(entry.x - layout.center.x, entry.y - layout.center.y);
++      assert.ok(
++        Math.abs(distance - entry.orbitRadius) < 1e-6,
++        `${entry.id} 不在自己的轨道圈上：${distance} vs ${entry.orbitRadius}`,
++      );
++      assert.ok(entry.orbitRadius <= layout.maxRadius + 1e-9, `${entry.id} 的轨道超出上限`);
++    }
++
++    if (entry.labelVisible) {
++      const target = SYSTEMS.find((item) => item.id === entry.id);
++      const labelWidth = estimateLabelWidth(target ? target.nameZh : entry.id);
++      boxes.push({
++        id: entry.id,
++        left: entry.labelX - labelWidth / 2,
++        right: entry.labelX + labelWidth / 2,
++        top: entry.labelY - LABEL_HEIGHT / 2,
++        bottom: entry.labelY + LABEL_HEIGHT / 2,
++      });
++    }
++  }
++
++  // 可见标签两两不重叠（选中目标允许压住别人：任务书要求它始终显示）
++  for (let i = 0; i < boxes.length; i += 1) {
++    for (let j = i + 1; j < boxes.length; j += 1) {
++      const a = boxes[i];
++      const b = boxes[j];
++      if (a.id === selectedId || b.id === selectedId) continue;
++      const apart = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
++      assert.ok(apart, `标签重叠：${a.id} × ${b.id}`);
++    }
++  }
++
++  if (selectedId) {
++    const selected = layout.bodies.find((entry) => entry.id === selectedId);
++    assert.ok(selected, `选中目标 ${selectedId} 不在布局里`);
++    assert.ok(selected.labelVisible, "选中目标的标签必须显示");
++  }
++}
++
++test("系内布局：同一输入永远得到同一份输出", () => {
++  const bodies = targetsFor("sun");
++  const a = layoutSystem("sun", bodies, VIEW);
++  const b = layoutSystem("sun", [...bodies], VIEW);
++
++  assert.deepEqual(a, b);
++  assert.equal(a.bodies.length, bodies.length);
++
++  // 初始角度只取决于 (恒星, 天体) 的散列
++  assert.equal(initialAngle("sun", "earth"), initialAngle("sun", "earth"));
++  assert.notEqual(initialAngle("sun", "earth"), initialAngle("sun", "mars"));
++});
++
++test("系内布局：太阳系全部目标都在视口内、轨道不相交", () => {
++  const layout = layoutSystem("sun", targetsFor("sun"), VIEW);
++  assert.equal(layout.bodies.length, targetsFor("sun").length);
++  assert.equal(layout.orbits.length, 8 + 3, "行星 8 条轨道 + 3 个虚构设施");
++  assertLegal(layout, VIEW);
++});
++
++test("系内布局：轨道半径随半长轴单调增大，内圈压缩后仍分得开", () => {
++  const layout = layoutSystem("sun", targetsFor("sun"), VIEW);
++  const au = (id: string): number => layout.bodies.find((entry) => entry.id === id)?.orbitRadius ?? -1;
++
++  const order = ["mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune"];
++  for (let i = 1; i < order.length; i += 1) {
++    assert.ok(au(order[i]) > au(order[i - 1]), `${order[i]} 应在 ${order[i - 1]} 外侧`);
++  }
++
++  // 线性映射下水星只占 0.387/30.07 ≈ 1.3% 的半径；对数压缩后它应稳稳离开恒星贴图
++  assert.ok(au("mercury") >= layout.maxRadius * 0.1, `水星被挤到恒星边上：${au("mercury")}`);
++  // 地球/水星 的像素比也要明显小于半长轴比 1.000/0.387
++  assert.ok(au("earth") / au("mercury") < 1.0 / 0.387, "内圈没有压缩到位");
++});
++
++test("系内布局：卫星画在所属行星旁边", () => {
++  const layout = layoutSystem("sun", targetsFor("sun"), VIEW);
++  const of = (id: string) => layout.bodies.find((entry) => entry.id === id);
++
++  for (const [moonId, parentId] of [
++    ["moon", "earth"],
++    ["io", "jupiter"],
++    ["europa", "jupiter"],
++    ["ganymede", "jupiter"],
++    ["callisto", "jupiter"],
++    ["titan", "saturn"],
++  ] as const) {
++    const moon = of(moonId);
++    const parent = of(parentId);
++    assert.ok(moon && parent, `${moonId} / ${parentId} 缺失`);
++    assert.equal(moon.parentId, parentId);
++    assert.equal(moon.orbitRadius, null, "卫星没有自己的轨道圈");
++    const distance = Math.hypot(moon.x - parent.x, moon.y - parent.y);
++    assert.ok(distance > 0 && distance <= 20, `${moonId} 离 ${parentId} 太远：${distance}`);
++  }
++});
++
++test("系内布局：没有 orbitAu 的条目等距排在外侧，且有估算 AU", () => {
++  const bodies = [
++    body("a", "planet", { orbitAu: 1 }),
++    body("b", "planet", { orbitAu: 4 }),
++    body("x", "station", { fictional: true }),
++    body("y", "supply", { fictional: true }),
++  ];
++  const layout = layoutSystem("test", bodies, VIEW);
++  const of = (id: string) => layout.bodies.find((entry) => entry.id === id);
++
++  const a = of("a");
++  const b = of("b");
++  const x = of("x");
++  const y = of("y");
++  assert.ok(a && b && x && y);
++  assert.ok((a.orbitRadius ?? 0) < (b.orbitRadius ?? 0));
++  assert.ok((b.orbitRadius ?? 0) < (x.orbitRadius ?? 0));
++  assert.ok((x.orbitRadius ?? 0) < (y.orbitRadius ?? 0));
++  assert.equal(a.au, 1);
++  assert.equal(b.au, 4);
++  assert.ok(x.au > b.au && y.au > x.au, "无 orbitAu 的条目 AU 按同一映射反推");
++  assertLegal(layout, VIEW);
++});
++
++test("系内布局：标签过密时隐藏次要标签，选中目标始终显示", () => {
++  const crowded = Array.from({ length: 24 }, (_, index) =>
++    body(`p${index}`, "planet", { orbitAu: 0.4 + index * 0.05 }));
++  const layout = layoutSystem("test", crowded, VIEW, { selectedId: "p23" });
++  assertLegal(layout, VIEW, "p23");
++
++  const visible = layout.bodies.filter((entry) => entry.labelVisible);
++  assert.ok(visible.length < layout.bodies.length, "过密时应有标签被隐藏");
++  assert.ok(visible.some((entry) => entry.id === "p23"));
++});
++
++test("系内布局：小视口也不越界", () => {
++  for (const view of [{ width: 320, height: 240 }, { width: 1400, height: 900 }, { width: 200, height: 700 }]) {
++    const layout = layoutSystem("sun", targetsFor("sun"), view, { selectedId: "mars" });
++    assertLegal(layout, view, "mars");
++  }
++});
++
++const STAR_IDS = [...new Set(SYSTEMS.map((target) => target.starId))];
++
++test("系内布局：所有有条目的恒星的全部目标都能生成合法布局", () => {
++  // 任务书说 10 颗，实际数据是 14 颗：太阳 + 9 个真实恒星系 + 4 颗只有虚构设施的恒星
++  assert.equal(STAR_IDS.length, 14, `有条目的恒星数：${STAR_IDS.length}`);
++  const known = new Set(STARS.map((star) => star.id));
++
++  let checked = 0;
++  for (const starId of STAR_IDS) {
++    assert.ok(known.has(starId), `${starId} 不在星表里`);
++    const bodies = targetsFor(starId);
++    assert.ok(bodies.length > 0);
++
++    const plain = layoutSystem(starId, bodies, VIEW);
++    assertLegal(plain, VIEW);
++
++    for (const target of bodies) {
++      const layout = layoutSystem(starId, bodies, VIEW, { selectedId: target.id });
++      assertLegal(layout, VIEW, target.id);
++      checked += 1;
++    }
++  }
++
++  assert.equal(checked, SYSTEMS.length, "每个目标都要作为选中目标验一遍");
++});
++
++test("出发点：同星起终点取恒星中心，跨星取来路方向的边缘", () => {
++  const layout = layoutSystem("sun", targetsFor("sun"), VIEW);
++
++  const same = entryPoint(layout, { from: { x: 10, y: 20 }, to: { x: 10, y: 20 }, sameStar: true });
++  assert.deepEqual(same, layout.center);
++
++  // 来路在正北（世界 y 向上）：屏幕上看是上方，入口应在屏幕上方
++  const north = entryPoint(layout, { from: { x: 0, y: 5 }, to: { x: 0, y: 0 }, sameStar: false });
++  assert.ok(Math.abs(north.x - layout.center.x) < 1e-6);
++  assert.ok(north.y < layout.center.y, "来路在北，入口应在屏幕上方（y 向下）");
++  assert.ok(Math.abs(north.y - (layout.center.y - layout.maxRadius)) < 1e-6);
++
++  const east = entryPoint(layout, { from: { x: 5, y: 0 }, to: { x: 0, y: 0 }, sameStar: false });
++  assert.ok(east.x > layout.center.x, "来路在东，入口应在屏幕右侧");
++});
++
++test("系内飞行：时长落在 6–20 秒，与距离同向增长", () => {
++  let previous = 0;
++  for (const distance of [0, 0.1, 0.387, 1, 5.2, 9.5, 19.2, 30.07, 120]) {
++    const flight = buildSystemFlight(distance, 7);
++    assert.equal(flight.legs.length, 1, "只有一段巡航");
++    assert.equal(flight.legs[0].type, "cruise");
++    assert.ok(
++      flight.duration >= SYSTEM_MIN_SECONDS - 1e-9 && flight.duration <= SYSTEM_MAX_SECONDS + 1e-9,
++      `时长越界：${flight.duration}`,
++    );
++    assert.ok(flight.duration >= previous, "距离更远时长不该更短");
++    previous = flight.duration;
++  }
++
++  assert.equal(buildSystemFlight(0, 1).duration, SYSTEM_MIN_SECONDS);
++  assert.equal(buildSystemFlight(200, 1).duration, SYSTEM_MAX_SECONDS);
++});
++
++test("系内飞行：末端速度 ≤ 峰值 15%，抵达时归零", () => {
++  const flight = buildSystemFlight(9.5, 42);
++  let peak = 0;
++  const samples: { t: number; speed: number; pathT: number }[] = [];
++
++  for (let i = 0; i <= 400; i += 1) {
++    const t = (i / 400) * flight.duration;
++    const frame = frameOf({ t, arrived: false, flight });
++    peak = Math.max(peak, frame.speedLyPerSec);
++    samples.push({ t, speed: frame.speedLyPerSec, pathT: frame.pathT });
++  }
++
++  assert.ok(peak > 0, "峰值速度应大于 0");
++
++  const nearEnd = frameOf({ t: flight.duration * 0.97, arrived: false, flight });
++  assert.ok(nearEnd.speedLyPerSec <= peak * 0.15, `末端速度 ${nearEnd.speedLyPerSec} 超过峰值 15%`);
++
++  // 起点速度同样归零
++  const start = frameOf({ t: 0, arrived: false, flight });
++  assert.ok(start.speedLyPerSec <= peak * 0.03 + 1e-12, "起始速度应接近 0");
++
++  // 位置单调不减，抵达时到 1
++  for (let i = 1; i < samples.length; i += 1) {
++    assert.ok(samples[i].pathT >= samples[i - 1].pathT - 1e-12, "位置不能回退");
++  }
++  assert.ok(samples[samples.length - 1].pathT <= 1 + 1e-12);
++  assert.equal(frameOf({ t: flight.duration, arrived: false, flight }).pathT, 1);
++});
++
++test("系内飞行：暂停不动、倍速按比例推进、跳过直达终点", () => {
++  const flight = buildSystemFlight(5.203, 3);
++  const start = initialState(flight);
++
++  assert.equal(advance(start, 0).t, 0, "dt=0 不动，相当于暂停");
++  assert.equal(advance(start, 0, 4).t, 0);
++
++  const one = advance(start, 0.1, 1);
++  const double = advance(start, 0.1, 2);
++  const quad = advance(start, 0.1, 4);
++  assert.ok(Math.abs(one.t - 0.1) < 1e-9);
++  assert.ok(Math.abs(double.t - 0.2) < 1e-9);
++  assert.ok(Math.abs(quad.t - 0.4) < 1e-9);
++
++  // 同一 seed 同一条时间线
++  assert.deepEqual(buildSystemFlight(5.203, 3), flight);
++
++  const done = skipToEnd(start);
++  assert.equal(done.arrived, true);
++  assert.equal(done.t, flight.duration);
++  const frame = frameOf(done);
++  assert.equal(frame.arrived, true);
++  assert.equal(frame.pathT, 1);
++  assert.equal(frame.remainingLy, 0);
++});
++
++test("系内距离文案：AU 与 km 两种单位", () => {
++  assert.equal(formatSystemDistance(1, "ly"), "1 AU");
++  assert.equal(formatSystemDistance(0.387, "ly"), "0.39 AU");
++  assert.equal(formatSystemDistance(30.07, "ly"), "30.1 AU");
++  assert.equal(formatSystemDistance(Number.NaN, "ly"), "0 AU");
++  assert.equal(formatSystemDistance(-2, "ly"), "0 AU");
++  assert.equal(formatSystemDistance(1, "km"), `${(AU_IN_KM).toExponential(2)} km`);
++});
+diff --git a/tests/systems.test.ts b/tests/systems.test.ts
+index f93cecc..ebc3fb7 100644
+--- a/tests/systems.test.ts
++++ b/tests/systems.test.ts
+@@ -123,3 +123,126 @@ test("systems 校验：非法 kind、缺字段、重复 id 与坏根节点都被
+   assert.deepEqual(sanitizeSystems({}), []);
+   assert.deepEqual(sanitizeSystems("nope"), []);
+ });
++
++const CLEAN = {
++  id: "ok",
++  starId: "sun",
++  kind: "planet",
++  nameZh: "好条目",
++  nameEn: "Good",
++  fictional: false,
++  source: "https://example.com",
++};
++
++test("systems 轨道：八大行星的半长轴是真实值，按距离递增", () => {
++  const expected: Record<string, number> = {
++    mercury: 0.387,
++    venus: 0.723,
++    earth: 1.0,
++    mars: 1.524,
++    jupiter: 5.203,
++    saturn: 9.537,
++    uranus: 19.19,
++    neptune: 30.07,
++  };
++
++  const order = Object.keys(expected);
++  for (const id of order) {
++    const target = findTarget(id);
++    assert.ok(target, `缺少 ${id}`);
++    assert.equal(target.orbitAu, expected[id], `${id} 的半长轴`);
++  }
++
++  for (let i = 1; i < order.length; i += 1) {
++    const prev = findTarget(order[i - 1]);
++    const next = findTarget(order[i]);
++    assert.ok(
++      (next?.orbitAu ?? 0) > (prev?.orbitAu ?? 0),
++      `${order[i]} 应比 ${order[i - 1]} 更远`,
++    );
++  }
++});
++
++test("systems 轨道：卫星挂在所属行星上、不填轨道半径", () => {
++  const expected: Record<string, string> = {
++    moon: "earth",
++    io: "jupiter",
++    europa: "jupiter",
++    ganymede: "jupiter",
++    callisto: "jupiter",
++    titan: "saturn",
++  };
++
++  for (const [id, parentId] of Object.entries(expected)) {
++    const moon = findTarget(id);
++    assert.ok(moon, `缺少 ${id}`);
++    assert.equal(moon.parentId, parentId, `${id} 的母行星`);
++    assert.equal(moon.orbitAu, undefined, `${id} 不填 orbitAu，画在行星旁边`);
++  }
++
++  // 全部卫星都能在本星系里找到行星母体
++  for (const target of SYSTEMS) {
++    if (target.kind !== "moon") continue;
++    assert.ok(target.parentId, `${target.id} 是卫星，必须有 parentId`);
++    const parent = findTarget(target.parentId);
++    assert.ok(parent, `${target.id} 的母行星不存在：${target.parentId}`);
++    assert.equal(parent.kind, "planet", `${target.id} 的母体必须是行星`);
++    assert.equal(parent.starId, target.starId, `${target.id} 与母行星不在同一星系`);
++  }
++});
++
++test("systems 轨道：虚构设施也给出正的轨道位置", () => {
++  const fiction = SYSTEMS.filter((target) => target.fictional);
++  assert.ok(fiction.length > 0, "至少有虚构设施");
++
++  for (const target of fiction) {
++    assert.equal(typeof target.orbitAu, "number", `${target.id} 应有 orbitAu`);
++    assert.ok((target.orbitAu ?? 0) > 0, `${target.id} 的 orbitAu 必须为正`);
++  }
++});
++
++test("systems 轨道：全部 orbitAu 都是有限正数", () => {
++  for (const target of SYSTEMS) {
++    if (target.orbitAu === undefined) continue;
++    assert.ok(Number.isFinite(target.orbitAu), `${target.id} 的 orbitAu 不是有限数`);
++    assert.ok(target.orbitAu > 0, `${target.id} 的 orbitAu 必须为正`);
++  }
++});
++
++test("systems 校验：坏 orbitAu 与坏 parentId 连条目一起丢弃", () => {
++  const planet = { ...CLEAN, id: "p" };
++  const moon = { ...CLEAN, id: "m", kind: "moon", parentId: "p" };
++
++  const rows = sanitizeSystems([
++    planet,
++    moon,
++    { ...planet, id: "p-zero", orbitAu: 0 },
++    { ...planet, id: "p-negative", orbitAu: -1.524 },
++    { ...planet, id: "p-nan", orbitAu: Number.NaN },
++    { ...planet, id: "p-inf", orbitAu: Number.POSITIVE_INFINITY },
++    { ...planet, id: "p-string", orbitAu: "1.0" },
++    { ...planet, id: "p-parent", parentId: "p" },
++    { ...planet, id: "p-far", starId: "sirius" },
++    { ...moon, id: "m-ghost", parentId: "ghost" },
++    { ...moon, id: "m-orphan", parentId: "p-zero" },
++    { ...moon, id: "m-moon-parent", parentId: "m" },
++    { ...moon, id: "m-cross-star", parentId: "p-far", starId: "sun" },
++    { ...moon, id: "m-no-parent", parentId: undefined },
++    { ...moon, id: "m-empty-parent", parentId: "  " },
++    { ...CLEAN, id: "station-with-parent", kind: "station", parentId: "p" },
++    { ...planet, id: "p-ok-orbit", orbitAu: 2.5 },
++    { ...CLEAN, id: "moon-ok", kind: "moon", parentId: "p-ok-orbit" },
++  ]);
++
++  assert.deepEqual(rows.map((row) => row.id), [
++    "p",
++    "m",
++    "p-far",
++    "p-ok-orbit",
++    "moon-ok",
++  ]);
++
++  const byId = new Map(rows.map((row) => [row.id, row]));
++  assert.equal(byId.get("p")?.orbitAu, undefined, "缺省时不补 orbitAu");
++  assert.equal(byId.get("m")?.parentId, "p");
++});
