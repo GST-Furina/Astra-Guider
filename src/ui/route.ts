@@ -16,7 +16,8 @@ import {
   type FlightFrame,
   type FlightState,
 } from "../core/flight.ts";
-import { headingWorldDeg, easeAngleDeg } from "../core/track.ts";
+import { easeAngleDeg } from "../core/track.ts";
+import { headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import { findTarget, SYSTEMS, targetsFor, targetLabel } from "../data/systems.ts";
@@ -165,29 +166,34 @@ function previewFrame(): FlightFrame | null {
   return frameOf(initialState(buildFlight(plan.segments, 1)));
 }
 
-/** 本帧应该朝向的角度；null 表示折跃/虫洞过程中保持当前朝向。 */
-function headingTarget(frame: FlightFrame): number | null {
+/** 本帧应该朝向的角度。永不返回 null：折跃/虫洞转场中保持进入前的朝向，
+    首段（含出发前的预览帧）直接用首段自身朝向 —— 否则舰头会停在默认 0°。 */
+function headingTarget(frame: FlightFrame): number {
   const plan = current();
-  if (!plan) return null;
-  const segment = plan.segments[frame.legIndex];
-  if (!segment) return null;
+  if (!plan) return shipHeading;
+  return headingForLeg(headingLegsOf(plan), frame.legIndex, frame.atTo, shipHeading);
+}
 
-  // 折跃/虫洞的转场阶段保持进入前的朝向；切换后（atTo）转向下一段
-  const transition = segment.type === "fold" || segment.type === "wormhole";
-  if (transition && !frame.atTo) return null;
+/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。 */
+let headingLegsCache: { plan: RoutePlan; legs: HeadingLeg[] } | null = null;
 
-  const nextSegment = transition ? plan.segments[frame.legIndex + 1] ?? segment : segment;
-  const a = BY_ID.get(nextSegment.from);
-  const b = BY_ID.get(nextSegment.to);
-  if (!a || !b) return null;
-  // projectTopDown 给的是世界坐标（y 向上），必须用 headingWorldDeg。
-  return headingWorldDeg(projectTopDown(a), projectTopDown(b));
+function headingLegsOf(plan: RoutePlan): HeadingLeg[] {
+  if (headingLegsCache && headingLegsCache.plan === plan) return headingLegsCache.legs;
+  const legs: HeadingLeg[] = [];
+  for (const segment of plan.segments) {
+    const a = BY_ID.get(segment.from);
+    const b = BY_ID.get(segment.to);
+    if (!a || !b) continue;
+    // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
+    legs.push({ type: segment.type, from: projectTopDown(a), to: projectTopDown(b) });
+  }
+  headingLegsCache = { plan, legs };
+  return legs;
 }
 
 /** 首次摆船/切页回来时直接对齐，不播转弯动画。 */
 function snapHeading(frame: FlightFrame): void {
-  const target = headingTarget(frame);
-  if (target !== null) shipHeading = target;
+  shipHeading = headingTarget(frame);
   headingLeg = frame.legIndex;
 }
 
@@ -212,10 +218,6 @@ function updateShipFx(frame: FlightFrame): void {
 
 function headingOf(frame: FlightFrame, dtSec = 0): number {
   const target = headingTarget(frame);
-  if (target === null) {
-    headingLeg = frame.legIndex;
-    return shipHeading;
-  }
   if (headingLeg !== frame.legIndex) headingLeg = frame.legIndex;
   if (dtSec > 0) {
     // 约 0.4 秒转完；easeAngleDeg 走最短弧

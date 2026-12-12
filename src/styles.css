@@ -294,11 +294,22 @@ h1 {
   pointer-events: none;
 }
 
-/* 贴图外一圈很淡的光晕，深浅色背景都能看清轮廓 */
+/* 贴图外一圈很淡的光晕，深浅色背景都能看清轮廓。
+   颜色与柔边由 #ship-aura-grad 静态渐变给出（见 starmap.ts 的 defs）：
+   不能再用 filter: blur()，那会让光晕每帧跟着舰身重新栅格化。 */
 #map .ship-aura {
-  fill: var(--ink);
+  fill: url(#ship-aura-grad);
   opacity: 0.16;
-  filter: blur(3px);
+}
+
+#ship-aura-grad stop:first-child {
+  stop-color: var(--ink);
+  stop-opacity: 0.9;
+}
+
+#ship-aura-grad stop:last-child {
+  stop-color: var(--ink);
+  stop-opacity: 0;
 }
 
 /* 尾焰在舰体下层；强度由 JS 设 opacity，CSS 负责 0.3s 淡入/淡出 */

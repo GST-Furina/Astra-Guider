@@ -44,6 +44,27 @@ export interface SceneSegment {
   type: string;
 }
 
+/** 一条方案在航线层里的节点，复用时不重建。 */
+interface RoutePlanNodes {
+  group: SVGGElement;
+  paths: SVGPathElement[];
+  hits: SVGPathElement[];
+}
+
+/** 航线层的节点缓存；key 不变就只更新几何。 */
+interface RouteNodes {
+  key: string;
+  direct: SVGPathElement | null;
+  label: SVGTextElement | null;
+  plans: (RoutePlanNodes | undefined)[];
+}
+
+/** 标记层的节点缓存。 */
+interface PinNodes {
+  key: string;
+  nodes: { halo: SVGCircleElement; dot: SVGCircleElement }[];
+}
+
 export interface StarMapHooks {
   getFrom(): string;
   getTo(): string;
@@ -201,11 +222,22 @@ export function initStarMap(
 
   shipGroup.setAttribute("id", "ship");
   shipAura.setAttribute("class", "ship-aura");
+  shipAura.setAttribute("fill", "url(#ship-aura-grad)");
   shipTail.setAttribute("class", "ship-tail");
   shipTail.setAttribute("fill", "url(#ship-tail-grad)");
   shipArt.setAttribute("id", "ship-art");
   shipGroup.append(shipAura, shipTail, shipArt);
   const defs = svgEl("defs");
+  // 舰体光晕改成静态径向渐变：原来用 filter: blur(3px)，光晕跟着舰身每帧移动，
+  // 浏览器每帧都要重算一次滤镜区域并重新栅格化，属于飞行中最典型的逐帧大开销。
+  const auraGradient = svgEl("radialGradient");
+  auraGradient.setAttribute("id", "ship-aura-grad");
+  const auraCore = svgEl("stop");
+  auraCore.setAttribute("offset", "58%");
+  const auraEdge = svgEl("stop");
+  auraEdge.setAttribute("offset", "100%");
+  auraGradient.append(auraCore, auraEdge);
+
   const tailGradient = svgEl("radialGradient");
   tailGradient.setAttribute("id", "ship-tail-grad");
   tailGradient.setAttribute("cx", "50%");
@@ -220,7 +252,7 @@ export function initStarMap(
   tailCool.setAttribute("stop-color", "#8ecbff");
   tailCool.setAttribute("stop-opacity", "0");
   tailGradient.append(tailHot, tailCool);
-  defs.append(tailGradient);
+  defs.append(auraGradient, tailGradient);
   svg.append(defs, pinLayer, routeLayer, starLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
@@ -399,10 +431,24 @@ export function initStarMap(
     return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
   }
 
-  /** 一条方案的所有航段；wormhole 弧线，fold 虚线，cruise 实线。 */
-  function planGroup(plan: SceneSegment[], index: number, selected: boolean): SVGGElement {
-    const group = svgEl("g");
+  /** 航线层已建好的节点；跟随飞行每帧只改几何，方案/选中/起终点变了才重建。 */
+  let routeNodes: RouteNodes | null = null;
+  /** 标记层已建好的节点，按 pin id 列表判定是否需要重建。 */
+  let pinNodes: PinNodes | null = null;
+
+  /** 一条方案的所有航段；wormhole 弧线，fold 虚线，cruise 实线。
+      reuse 非空时复用上一帧的节点，只更新 d 与 class。 */
+  function planGroup(
+    plan: SceneSegment[],
+    index: number,
+    selected: boolean,
+    reuse: RoutePlanNodes | null,
+  ): RoutePlanNodes {
+    const group = reuse?.group ?? svgEl("g");
+    if (!reuse) routeLayer.append(group);
     group.setAttribute("class", selected ? "plan sel" : "plan dim");
+    const paths: SVGPathElement[] = [];
+    const hits: SVGPathElement[] = [];
 
     plan.forEach((segment, legIndex) => {
       const a = worldPoints.get(segment.from);
@@ -415,24 +461,36 @@ export function initStarMap(
         ? arcPath(p1, p2, index + legIndex)
         : `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
 
-      const path = svgEl("path");
+      const path = reuse?.paths[legIndex] ?? svgEl("path");
+      if (!reuse?.paths[legIndex]) group.append(path);
       path.setAttribute("d", d);
       path.setAttribute("class", `r ${segment.type}`);
-      group.append(path);
+      paths[legIndex] = path;
 
       // 透明加粗的命中层：点哪一段都能选中这条方案
-      const hit = svgEl("path");
+      const hit = reuse?.hits[legIndex] ?? svgEl("path");
+      if (!reuse?.hits[legIndex]) {
+        hit.setAttribute("data-plan", String(index));
+        hit.addEventListener("pointerdown", (event) => {
+          event.stopPropagation();
+          hooks.selectPlan(index);
+        });
+        group.append(hit);
+      }
       hit.setAttribute("d", d);
       hit.setAttribute("class", "r-hit");
-      hit.setAttribute("data-plan", String(index));
-      hit.addEventListener("pointerdown", (event) => {
-        event.stopPropagation();
-        hooks.selectPlan(index);
-      });
-      group.append(hit);
+      hits[legIndex] = hit;
     });
 
-    return group;
+    return { group, paths, hits };
+  }
+
+  /** 航线层的结构签名：方案集合、选中项、起终点或页面变了才重建节点。 */
+  function routeKey(from: string, to: string): string {
+    const shape = plans
+      .map((plan) => plan.map((segment) => `${segment.from}>${segment.to}:${segment.type}`).join(","))
+      .join("|");
+    return `${page}|${from}|${to}|${selectedPlan}|${shape}`;
   }
 
   function paintRoute(relayout = true): void {
@@ -442,8 +500,13 @@ export function initStarMap(
     if (selection?.kind === "star") forced.add(selection.id);
 
     const points: Vec2[] = [];
+    const key = routeKey(from, to);
+    if (!routeNodes || routeNodes.key !== key) {
+      routeLayer.replaceChildren();
+      routeNodes = { key, direct: null, label: null, plans: [] };
+    }
+    const layer = routeNodes;
 
-    routeLayer.replaceChildren();
     if (page === "route") {
       // 先画三维直线，再画方案；方案盖在直线上
       const a = worldPoints.get(from);
@@ -451,22 +514,31 @@ export function initStarMap(
       if (a && b) {
         const p1 = worldToScreen(camera, view, a);
         const p2 = worldToScreen(camera, view, b);
-        const direct = svgEl("path");
-        direct.setAttribute("d", `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`);
-        direct.setAttribute("class", "r direct");
-        routeLayer.append(direct);
+        if (!layer.direct) {
+          const direct = svgEl("path");
+          direct.setAttribute("class", "r direct");
+          routeLayer.append(direct);
+          layer.direct = direct;
+        }
+        layer.direct.setAttribute(
+          "d",
+          `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+        );
 
         // 标签沿法线偏出去一点，别压在航线上
         const len = Math.max(Math.hypot(p2.x - p1.x, p2.y - p1.y), 1);
         const nx = -(p2.y - p1.y) / len;
         const ny = (p2.x - p1.x) / len;
-        const label = svgEl("text");
-        label.setAttribute("class", "map-direct");
-        label.setAttribute("x", (((p1.x + p2.x) / 2) + nx * 14).toFixed(2));
-        label.setAttribute("y", (((p1.y + p2.y) / 2) + ny * 14 - 4).toFixed(2));
-        label.setAttribute("text-anchor", nx >= 0 ? "start" : "end");
-        label.textContent = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
-        routeLayer.append(label);
+        if (!layer.label) {
+          const text = svgEl("text");
+          text.setAttribute("class", "map-direct");
+          routeLayer.append(text);
+          layer.label = text;
+        }
+        layer.label.setAttribute("x", (((p1.x + p2.x) / 2) + nx * 14).toFixed(2));
+        layer.label.setAttribute("y", (((p1.y + p2.y) / 2) + ny * 14 - 4).toFixed(2));
+        layer.label.setAttribute("text-anchor", nx >= 0 ? "start" : "end");
+        layer.label.textContent = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
       }
 
       // 未选中的先画，选中的最后画，保证高亮在顶层
@@ -476,7 +548,7 @@ export function initStarMap(
       for (const index of order) {
         const plan = plans[index];
         if (!plan) continue;
-        routeLayer.append(planGroup(plan, index, index === selectedPlan));
+        layer.plans[index] = planGroup(plan, index, index === selectedPlan, layer.plans[index] ?? null);
       }
     }
 
@@ -510,25 +582,46 @@ export function initStarMap(
   }
 
   function paintPins(): void {
-    pinLayer.replaceChildren();
-    if (page !== "home" && page !== "route") return;
-
-    for (const pin of pins) {
-      const screen = worldToScreen(camera, view, { x: pin.x, y: pin.y });
-      const halo = svgEl("circle");
-      halo.setAttribute("cx", screen.x.toFixed(2));
-      halo.setAttribute("cy", screen.y.toFixed(2));
-      halo.setAttribute("r", "8");
-      halo.setAttribute("class", selection?.kind === "pin" && selection.id === pin.id ? "pin-halo sel" : "pin-halo");
-
-      const dot = svgEl("circle");
-      dot.setAttribute("cx", screen.x.toFixed(2));
-      dot.setAttribute("cy", screen.y.toFixed(2));
-      dot.setAttribute("r", "3");
-      dot.setAttribute("class", "pin-dot");
-
-      pinLayer.append(halo, dot);
+    if (page !== "home" && page !== "route") {
+      if (pinNodes) {
+        pinLayer.replaceChildren();
+        pinNodes = null;
+      }
+      return;
     }
+
+    const key = pins.map((pin) => pin.id).join(",");
+    if (!pinNodes || pinNodes.key !== key) {
+      pinLayer.replaceChildren();
+      const made: PinNodes["nodes"] = [];
+      for (let i = 0; i < pins.length; i += 1) {
+        const halo = svgEl("circle");
+        halo.setAttribute("r", "8");
+        const dot = svgEl("circle");
+        dot.setAttribute("r", "3");
+        dot.setAttribute("class", "pin-dot");
+        pinLayer.append(halo, dot);
+        made.push({ halo, dot });
+      }
+      pinNodes = { key, nodes: made };
+    }
+
+    const layer = pinNodes;
+    pins.forEach((pin, index) => {
+      const node = layer.nodes[index];
+      if (!node) return;
+      const screen = worldToScreen(camera, view, { x: pin.x, y: pin.y });
+      const cx = screen.x.toFixed(2);
+      const cy = screen.y.toFixed(2);
+      node.halo.setAttribute("cx", cx);
+      node.halo.setAttribute("cy", cy);
+      node.halo.setAttribute(
+        "class",
+        selection?.kind === "pin" && selection.id === pin.id ? "pin-halo sel" : "pin-halo",
+      );
+      node.dot.setAttribute("cx", cx);
+      node.dot.setAttribute("cy", cy);
+    });
   }
 
   /** 光环、尾焰的几何随舰身大小重算；尾焰在舰体下层，不遮住贴图。 */

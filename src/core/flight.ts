@@ -17,8 +17,9 @@ export const MAX_FLIGHT_SECONDS = 60;
 /** 单次 advance 最多推进的时间；极大 dt 会被截断，避免一帧跳过整段。 */
 export const MAX_STEP_SECONDS = 0.1;
 
-/** 阶段边界容差（秒）。距离边界小于 EPS 时视为已经进入下一阶段，
-    避免浮点回舍让 advance 永远停在同一个 t。 */
+/** 阶段边界容差（秒）。只用来决定「贴边时把 t 吸附到边界」，
+    绝不参与「当前处于哪个阶段」的判定 —— 否则贴边时会把整个下一阶段当成当前阶段，
+    推进时直接越过它。 */
 export const PHASE_EPS = 1e-9;
 
 /** 巡航阶段的固定形状参数。 */
@@ -166,18 +167,54 @@ function integrateShape(phase: number, cycles: number): number {
   return Math.max(1e-9, (sum / steps));
 }
 
-/** 本航段里 elapse 时刻所在的阶段；离边界小于 EPS 时算下一阶段。 */
-function phaseAt(leg: FlightLeg, elapsed: number): FlightPhaseSpan | null {
-  for (const span of leg.phases) {
-    if (elapsed + PHASE_EPS < span.start + span.duration) return span;
-  }
-  return leg.phases[leg.phases.length - 1] ?? null;
+/** 一个时刻在时间线上的位置：哪个航段、哪个阶段，以及这个阶段的绝对起止。
+    advance 与 frameOf 都只从这里取阶段，所以同一个 t 不可能得到两个不同的阶段。 */
+interface FlightSlot {
+  legIndex: number;
+  /** 航段内的阶段下标；航段没有阶段时为 -1 */
+  phaseIndex: number;
+  /** 当前阶段的起点（相对整条航线） */
+  start: number;
+  /** 当前阶段的终点；最后一个阶段的终点取航段终点，浮点尾巴不会让推进卡住 */
+  end: number;
+  span: FlightPhaseSpan | null;
 }
 
-/** 本航段里 elapse 时刻所在阶段的终点；没有阶段时返回航段终点。 */
-function phaseEnd(leg: FlightLeg, elapsed: number): number {
-  const span = phaseAt(leg, elapsed);
-  return span ? span.start + span.duration : leg.duration;
+/** 航段下标：恰好在航段边界上算下一段。不做 EPS 前移 —— 前移会让推进借用到下一段的终点。 */
+function legIndexAt(flight: Flight, t: number): number {
+  for (let i = 0; i < flight.legs.length; i += 1) {
+    const leg = flight.legs[i];
+    if (t < leg.start + leg.duration) return i;
+  }
+  return flight.legs.length - 1;
+}
+
+/** 阶段下标：t 落在 [start, start+duration) 里的那一个；恰好在边界上算下一阶段。
+    这里一律用绝对时刻比较（leg.start + span.start + span.duration），
+    不先减 leg.start 再比——换成相对时间会多一次舍入，边界上会与绝对时间线差 1 ulp。 */
+function phaseIndexAt(leg: FlightLeg, t: number): number {
+  for (let i = 0; i < leg.phases.length; i += 1) {
+    const span = leg.phases[i];
+    if (t < leg.start + span.start + span.duration) return i;
+  }
+  return leg.phases.length - 1;
+}
+
+/** 解析 t 所在的（航段、阶段）。t 超出整条航线时夹到末尾。 */
+function slotAt(flight: Flight, t: number): FlightSlot | null {
+  if (flight.legs.length === 0) return null;
+  const legIndex = legIndexAt(flight, t);
+  const leg = flight.legs[legIndex];
+  if (!leg) return null;
+
+  const phaseIndex = phaseIndexAt(leg, t);
+  const span = phaseIndex >= 0 ? leg.phases[phaseIndex] ?? null : null;
+  const lastPhase = phaseIndex === leg.phases.length - 1;
+  const start = span ? leg.start + span.start : leg.start;
+  const end = span && !lastPhase
+    ? leg.start + span.start + span.duration
+    : leg.start + leg.duration;
+  return { legIndex, phaseIndex, start, end, span };
 }
 
 /** 按 seed 建一条飞行时间线。segments 至少有一段，否则时长为 0。 */
@@ -298,7 +335,7 @@ export function skipToEnd(state: FlightState): FlightState {
   return { t: Math.max(state.t, state.flight.duration), arrived: true, flight: state.flight };
 }
 
-/** 推进一帧。dt 会被截断到 MAX_STEP_SECONDS；单次最多跨过一个阶段边界。
+/** 推进一帧。dt 会被截断到 MAX_STEP_SECONDS；单次最多走到当前阶段的终点。
     只要 dt>0 且尚未到达，返回的 t 一定严格大于输入 t。 */
 export function advance(state: FlightState, dtSec: number, timeScale = 1): FlightState {
   if (state.arrived) return state;
@@ -312,14 +349,11 @@ export function advance(state: FlightState, dtSec: number, timeScale = 1): Fligh
   let next = state.t + dt * scale;
   if (!Number.isFinite(next)) return state;
 
-  // 找到当前阶段，单次推进不越过下一个阶段边界，避免大 dt 跳过转场。
-  // phaseAt 带 EPS：已经在边界上（或离边界不足 EPS）时直接取下一阶段。
-  const leg = legAt(state.flight, state.t);
-  if (leg) {
-    const elapsed = state.t - leg.start;
-    const boundary = leg.start + phaseEnd(leg, elapsed);
-    next = Math.min(next, boundary);
-  }
+  // 用「当前阶段」的终点推进。阶段判定不带 EPS，所以贴着边界时抓到的仍是本阶段，
+  // 不会借下一阶段的终点一步跨过去。离终点不足 EPS 时直接吸附到终点，
+  // 避免连续几帧只走 1e-12 秒。
+  const slot = slotAt(state.flight, state.t);
+  if (slot && next > slot.end - PHASE_EPS) next = slot.end;
   next = Math.min(next, duration);
 
   let t = Math.max(next, state.t);
@@ -331,29 +365,18 @@ export function advance(state: FlightState, dtSec: number, timeScale = 1): Fligh
   return { t, arrived: t >= duration, flight: state.flight };
 }
 
-function legAt(flight: Flight, t: number): FlightLeg | null {
-  for (const leg of flight.legs) {
-    if (t + PHASE_EPS < leg.start + leg.duration) return leg;
-  }
-  return flight.legs[flight.legs.length - 1] ?? null;
-}
-
-/** 由 state 生成可绘制的一帧。t 会被夹到 [0, duration]。 */
+/** 由 state 生成可绘制的一帧。t 会被夹到 [0, duration]。
+    阶段解析与 advance 共用 slotAt：同一个 t 两个函数必然得到同一个阶段。 */
 export function frameOf(state: FlightState): FlightFrame {
   const flight = state.flight;
   const t = clamp(num(state.t, 0), 0, flight.duration);
   const overall = flight.duration > 0 ? t / flight.duration : 1;
   const arrived = state.arrived || t >= flight.duration;
 
-  let leg = flight.legs[flight.legs.length - 1] ?? null;
-  for (const entry of flight.legs) {
-    if (t + PHASE_EPS < entry.start + entry.duration) {
-      leg = entry;
-      break;
-    }
-  }
+  const slot = slotAt(flight, t);
+  const leg = slot ? flight.legs[slot.legIndex] ?? null : null;
 
-  if (!leg) {
+  if (!leg || !slot) {
     return {
       legIndex: 0, type: "cruise", phase: "cruise", legT: 1, pathT: 1, speedLyPerSec: 0,
       remainingLy: 0, overall: 1, visible: false, scale: 0, opacity: 0,
@@ -363,7 +386,7 @@ export function frameOf(state: FlightState): FlightFrame {
 
   const elapsed = clamp(t - leg.start, 0, leg.duration);
   const legT = leg.duration > 0 ? elapsed / leg.duration : 1;
-  const span = phaseAt(leg, elapsed);
+  const span = slot.span;
   const phase: FlightPhase = span?.phase ?? "cruise";
   const phaseStart = span?.start ?? 0;
   const phaseDuration = span?.duration ?? leg.duration;
