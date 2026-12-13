@@ -253,22 +253,40 @@ h1 {
   position: absolute;
   inset: -6%;
   z-index: 0;
-  background-image: url("/starmap-2020-2560.webp");
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  opacity: 0.13;
+  /* 图片要等首帧之后再挂上（见 ui/sky.ts）：首屏不等这张 2560 图解码，
+     先露出纯色底，解码好了再淡入 
+     淡入用 --sky-visible 这个系数，主题亮度仍然由 --sky-opacity 决定 */
+  --sky-opacity: 0.13;
+  --sky-visible: 0;
+  opacity: calc(var(--sky-opacity) * var(--sky-visible));
+  transition: opacity 260ms ease-out;
   pointer-events: none;
   will-change: transform;
 }
 
+/* 占位底色：图没上来之前不能让星图后面是空的 */
+#sky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+#sky[data-ready="1"] {
+  background-image: url("/starmap-2020-2560.webp");
+  --sky-visible: 1;
+}
+
 :root[data-theme="dark"] #sky {
-  opacity: 0.7;
+  --sky-opacity: 0.7;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #sky {
-    opacity: 0.7;
+    --sky-opacity: 0.7;
   }
 }
 

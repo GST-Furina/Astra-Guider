@@ -17,7 +17,7 @@ import { initRoute, place, refreshText, setShipPx } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initSearchBar } from "./ui/searchbar";
 import { initShipPicker } from "./ui/ships";
-import { initSky } from "./ui/sky";
+import { initSky, revealSky } from "./ui/sky";
 import { initVoyageOrders } from "./ui/voyage";
 import { initWallet, showWallet } from "./ui/wallet";
 
@@ -36,6 +36,14 @@ function renderRanks(): void {
   );
 }
 
+/** 空闲时再跑（首帧之后的非关键初始化）。没有 requestIdleCallback 就退化成 setTimeout。 */
+function idle(fn: () => void): void {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+    .requestIdleCallback;
+  if (typeof ric === "function") ric(fn, { timeout: 1200 });
+  else window.setTimeout(fn, 60);
+}
+
 // 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
 initPerf();
 
@@ -47,10 +55,7 @@ timed("init:ranks", () => renderRanks());
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
 timed("init:ships", () => initShipPicker());
 
-timed("init:me", () => initMe());
-timed("init:wallet", () => initWallet());
-timed("init:pay", () => initPay());
-timed("init:identity", () => initIdentity());
+// 「我的」页、钱包、支付、认证这四个只在对应页面用到，首帧后再装（见下方 idle）
 
 // 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
 timed("init:sky", () => initSky());
@@ -70,7 +75,18 @@ timed("init:lang", () => initLang());
 // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
 requestAnimationFrame(() => {
   markFirstFrame();
-  // 首帧已经画出来了：淡出启动占位
+  // 首帧已经画出来了：淡出启动占位，并让窗口显示（窗口是 visible:false 建的）
   bootReady();
+  // 背景星图：首帧之后再挂，图解码好才淡入（首屏因此不用等这张 2560 图）
+  revealSky();
+  // 「我的 / 钱包 / 支付 / 认证」只有打开对应页面才用到，放到空闲时初始化
+  idle(() => {
+    timed("init:pages", () => {
+      initMe();
+      initWallet();
+      initPay();
+      initIdentity();
+    });
+  });
   void finishPerf();
 });

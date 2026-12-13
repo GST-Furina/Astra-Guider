@@ -16,6 +16,25 @@ export function initSky(): void {
   layer = document.querySelector<HTMLElement>("#sky");
 }
 
+/** 首帧之后再把背景图挂上：首屏不必等这张 2560 图解码，图到之前是纯色底。
+ *  用 Image + decode() 预解码，好了再打 data-ready，靠 CSS transition 淡入。 */
+export function revealSky(): void {
+  const el = layer;
+  if (!el || el.dataset.ready === "1") return;
+  const image = new Image();
+  image.decoding = "async";
+  const done = (): void => {
+    el.dataset.ready = "1";
+  };
+  image.src = "/starmap-2020-2560.webp";
+  if (typeof image.decode === "function") {
+    void image.decode().then(done, done);
+  } else {
+    image.onload = done;
+    image.onerror = done;
+  }
+}
+
 /** 星图镜头变化时调用；每轴限幅后写成一次 translate3d。 */
 export function moveSky(cx: number, cy: number): void {
   if (!layer) return;
