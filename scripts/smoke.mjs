@@ -398,6 +398,28 @@ async function smokeBackground(page, requests) {
   truthy("#sky 存在且有背景图", sky && sky.bg.includes("starmap"), sky?.bg ?? "missing");
   truthy("深色下不透明度 0.7", sky && Math.abs(sky.opacity - 0.7) < 0.01, `opacity=${sky?.opacity}`);
 
+  // 图是首帧之后才挂的：等它真的挂上（data-ready=1），别只看到占位底色就算过
+  const ready = await page.waitFor("document.querySelector('#sky')?.dataset.ready === '1'", 3000);
+  truthy("首帧后背景图挂上了", ready === true, String(ready));
+
+  // 浅色主题下压到 0.13，且必须仍是同一张本地图
+  await page.click('[data-p="me"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'me'");
+  await page.click("#theme");
+  await page.click('[data-p="home"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
+  const lightSky = await page.eval(`(() => {
+    const el = document.querySelector('#sky');
+    return { bg: getComputedStyle(el).backgroundImage, opacity: Number(getComputedStyle(el).opacity) };
+  })()`);
+  truthy("浅色下不透明度 0.13", lightSky && Math.abs(lightSky.opacity - 0.13) < 0.01, `opacity=${lightSky?.opacity}`);
+  truthy("浅色下还是同一张本地图", Boolean(lightSky?.bg.includes("starmap")), String(lightSky?.bg));
+  await page.click('[data-p="me"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'me'");
+  await page.click("#theme");
+  await page.click('[data-p="home"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
+
   const fetched = await page.eval(`performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => name.includes('starmap'))`);
   truthy("背景图被真实请求过", (fetched ?? []).length >= 1, JSON.stringify(fetched));
 

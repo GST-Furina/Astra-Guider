@@ -261,18 +261,13 @@ h1 {
      淡入用 --sky-visible 这个系数，主题亮度仍然由 --sky-opacity 决定 */
   --sky-opacity: 0.13;
   --sky-visible: 0;
+  /* 图没上来之前先露纯色底：background-image 挂上后自然盖住它，
+     不能用 ::before 铺底——伪元素画在背景图之上，会把图整个遮掉 */
+  background-color: var(--bg);
   opacity: calc(var(--sky-opacity) * var(--sky-visible));
   transition: opacity 260ms ease-out;
   pointer-events: none;
   will-change: transform;
-}
-
-/* 占位底色：图没上来之前不能让星图后面是空的 */
-#sky::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--bg);
 }
 
 #sky[data-ready="1"] {
