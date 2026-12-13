@@ -11,6 +11,7 @@ import {
   clampHistory,
   emptyBook,
   loadBook,
+  replanVoyageOrder,
   requestPickup,
   sanitizeBook,
   saveBook,
@@ -192,3 +193,42 @@ function order(patch: Partial<VoyageOrder> = {}): VoyageOrder {
     ...patch,
   };
 }
+
+test("重规划：等待中的预约直接丢弃，不进历史", () => {
+  const store = installStore();
+  saveBook(requestPickup(emptyBook(), sunToSirius, 1000));
+  saveBook(replanVoyageOrder(loadBook(), 2000));
+  const after = loadBook();
+  assert.equal(after.current, null);
+  assert.equal(after.history.length, 0);
+  store.clear();
+});
+
+test("重规划：飞行中的订单仍记 cancelled 进历史", () => {
+  const store = installStore();
+  saveBook(startVoyage(emptyBook(), sunToSirius, 1000));
+  const after = replanVoyageOrder(loadBook(), 2000);
+  assert.equal(after.current, null);
+  assert.equal(after.history.length, 1);
+  assert.equal(after.history[0].status, "cancelled");
+  assert.equal(after.history[0].toId, "sirius");
+  store.clear();
+});
+
+test("重规划：没有进行中订单时什么都不做", () => {
+  const store = installStore();
+  const book = emptyBook();
+  assert.deepEqual(replanVoyageOrder(book, 1000), book);
+  store.clear();
+});
+
+test("重规划：已到站的订单不受影响", () => {
+  const store = installStore();
+  saveBook(arriveVoyage(startVoyage(emptyBook(), sunToSirius, 1000), 2000));
+  const book = loadBook();
+  const after = replanVoyageOrder(book, 3000);
+  assert.equal(after.current, null);
+  assert.equal(after.history.length, 1);
+  assert.equal(after.history[0].status, "arrived");
+  store.clear();
+});

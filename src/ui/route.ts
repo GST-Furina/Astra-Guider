@@ -35,6 +35,7 @@ import {
   arriveVoyage,
   cancelVoyage,
   loadBook,
+  replanVoyageOrder,
   requestPickup,
   saveBook,
   startVoyage,
@@ -1194,7 +1195,13 @@ function arrive(): void {
 }
 
 /** 换起点/终点或改参数后统一重算。 */
-function restartRoute(): void {
+/** 订单卡「换回这一趟」期间为真：restartRoute 不要把它当成用户重规划。 */
+let restoring = false;
+
+function restartRoute(options: { keepOrder?: boolean } = {}): void {
+  // 重规划 = 取消这次预约：等待中的订单直接丢弃（不进历史）；飞行中的仍记 cancelled（走 cancelVoyage）。
+  // 首页订单卡里的「换回这一趟」只是把选项换回去，不是重规划，那一刻用 restoring 压住。
+  if (!options.keepOrder && !restoring) commitBook(replanVoyageOrder(loadBook(), Date.now()));
   solve(true);
   renderPlans();
   renderSegments();
@@ -1241,16 +1248,21 @@ export function restoreVoyageRoute(
   if (locked() || sysTimer !== null) return;
   if (!BY_ID.has(nextFrom) || !BY_ID.has(nextTo)) return;
 
-  const sameTarget = fromId === nextFrom && toId === nextTo && (nextSub ?? "") === subId;
-  if (!sameTarget) {
-    chooseFrom(nextFrom);
-    chooseTo(nextTo);
-    if (nextSub !== undefined && nextSub !== "") {
-      subId = nextSub;
-      const subSelect = document.querySelector<HTMLSelectElement>("#sub");
-      if (subSelect) subSelect.value = nextSub;
-      restartRoute();
+  restoring = true;
+  try {
+    const sameTarget = fromId === nextFrom && toId === nextTo && (nextSub ?? "") === subId;
+    if (!sameTarget) {
+      chooseFrom(nextFrom);
+      chooseTo(nextTo);
+      if (nextSub !== undefined && nextSub !== "") {
+        subId = nextSub;
+        const subSelect = document.querySelector<HTMLSelectElement>("#sub");
+        if (subSelect) subSelect.value = nextSub;
+        restartRoute();
+      }
     }
+  } finally {
+    restoring = false;
   }
 
   const index = plans.findIndex((plan) => plan.kind === planKind);

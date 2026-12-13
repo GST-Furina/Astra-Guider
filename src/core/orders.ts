@@ -209,3 +209,14 @@ export function cancelVoyage(book: OrderBook, now: number): OrderBook {
 export function clearHistory(book: OrderBook): OrderBook {
   return { current: book.current, history: [] };
 }
+
+/** 重规划：用户改了起点 / 终点 / 细分目标 / 方案 / 半径 / 虫洞开关。
+ *  等待中的预约视为取消——直接丢弃，不进历史（还没出发，没有可回看的一趟）；
+ *  飞行中的订单仍走 cancelVoyage，记 cancelled 进历史（与「停止」一致）。
+ *  首页订单卡里点「当前订单」只是换选，不是重规划，调用方不要调这个函数。 */
+export function replanVoyageOrder(book: OrderBook, now: number): OrderBook {
+  const live = book.current;
+  if (!live) return book;
+  if (live.status === "waiting") return { current: null, history: book.history };
+  return cancelVoyage(book, now);
+}

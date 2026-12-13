@@ -146,7 +146,6 @@ export function renderVoyage(): void {
 }
 
 function setTab(next: "current" | "history"): void {
-  document.title = `TAB=${next} open=${open}`; // 临时诊断
   tab = next;
   const isCurrent = next === "current";
   tabCurrent?.classList.toggle("on", isCurrent);
