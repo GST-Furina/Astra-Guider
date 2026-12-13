@@ -9,6 +9,7 @@ import { initGreeting } from "./ui/greeting";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
 import { initPay } from "./ui/pay";
+import { finishPerf, initPerf, markFirstFrame, timed } from "./ui/perf";
 import { initIdentity } from "./ui/identity";
 import { initMe } from "./ui/me";
 import { initRoute, place, refreshText, setShipPx } from "./ui/route";
@@ -34,29 +35,39 @@ function renderRanks(): void {
   );
 }
 
-// 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
-clearLegacyBoarding();
+// 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
+initPerf();
 
-renderRanks();
+// 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
+timed("init:boarding", () => clearLegacyBoarding());
+
+timed("init:ranks", () => renderRanks());
 
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
-initShipPicker();
+timed("init:ships", () => initShipPicker());
 
-// 「我的」页：账户 / 设置 / 订阅 / 资格；钱包与支付各自成页
-initMe();
-initWallet();
-initPay();
-initIdentity();
+timed("init:me", () => initMe());
+timed("init:wallet", () => initWallet());
+timed("init:pay", () => initPay());
+timed("init:identity", () => initIdentity());
 
 // 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
-initSky();
+timed("init:sky", () => initSky());
 
-initRoute();
+timed("init:route", () => initRoute());
 
 // 首页四件套里的三件：问候语、地址栏、航程订单
-initGreeting();
-initSearchBar();
-initVoyageOrders();
-initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx });
-initNav({ onShowRoute: place, onOpenWallet: () => showWallet() });
-initLang();
+timed("init:greeting", () => initGreeting());
+timed("init:searchbar", () => initSearchBar());
+timed("init:voyage", () => initVoyageOrders());
+timed("init:settings", () =>
+  initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx }),
+);
+timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
+timed("init:lang", () => initLang());
+
+// 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
+requestAnimationFrame(() => {
+  markFirstFrame();
+  void finishPerf();
+});
