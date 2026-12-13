@@ -15,6 +15,7 @@ import { initRoute, place, refreshText, setShipPx } from "./ui/route";
 import { initSettings } from "./ui/settings";
 import { initSearchBar } from "./ui/searchbar";
 import { initShipPicker } from "./ui/ships";
+import { initSky } from "./ui/sky";
 import { initVoyageOrders } from "./ui/voyage";
 import { initWallet, showWallet } from "./ui/wallet";
 
@@ -46,6 +47,9 @@ initMe();
 initWallet();
 initPay();
 initIdentity();
+
+// 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
+initSky();
 
 initRoute();
 

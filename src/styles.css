@@ -243,6 +243,35 @@ h1 {
   color: var(--panel);
 }
 
+/* ---------- 远景星空 ---------- */
+#stage {
+  background: var(--bg);
+}
+
+/* 真实全天星图，压在星图后面；深色亮一些，浅色只留一点点，别抢线路与标签 */
+#sky {
+  position: absolute;
+  inset: -6%;
+  z-index: 0;
+  background-image: url("/starmap-2020-2560.webp");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.13;
+  pointer-events: none;
+  will-change: transform;
+}
+
+:root[data-theme="dark"] #sky {
+  opacity: 0.7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #sky {
+    opacity: 0.7;
+  }
+}
+
 /* ---------- 首页：问候语与地址栏式搜索框 ---------- */
 .home-top {
   position: relative;
@@ -476,6 +505,13 @@ h1 {
 }
 
 /* “我的”页底部：背景星图致谢 */
+.credits {
+  margin: 14px 0 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mute);
+}
+
 /* ---------- 星图 ---------- */
 #map {
   width: 100%;
@@ -1589,7 +1625,8 @@ main[data-page="route"] #stage {
   height: 100%;
   min-height: 0;
   display: block;
-  background: var(--bg);
+  /* 8D：星图自身透明，远景星空从 #sky 透上来；系内视图仍有自己的底色 */
+  background: transparent;
   border-radius: 0;
   box-shadow: none;
   touch-action: none;

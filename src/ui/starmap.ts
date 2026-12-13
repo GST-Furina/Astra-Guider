@@ -105,6 +105,8 @@ export interface StarMapHooks {
   selectPlan(index: number): void;
   /** 用户拖动/缩放地图后自动关闭跟随时通知 HUD */
   onFollowChange?(following: boolean): void;
+  /** 镜头真的变了才回调一次（世界坐标中心 + 缩放），远景视差靠它，不要每帧都调 */
+  onCameraMove?(cx: number, cy: number, scale: number): void;
 }
 
 export interface StarMapHandle {
@@ -1380,8 +1382,17 @@ export function initStarMap(
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  /** 上一次通知出去的镜头；只有变化时才喊 onCameraMove。 */
+  let notifiedCamera = "";
+
   function render(relayout = true): void {
     svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
+
+    const cameraKey = `${camera.cx.toFixed(3)},${camera.cy.toFixed(3)},${camera.scale.toFixed(4)}`;
+    if (hooks.onCameraMove && cameraKey !== notifiedCamera) {
+      notifiedCamera = cameraKey;
+      hooks.onCameraMove(camera.cx, camera.cy, camera.scale);
+    }
 
     for (const node of nodes) {
       node.screen = worldToScreen(camera, view, node.world);

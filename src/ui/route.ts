@@ -43,6 +43,7 @@ import {
 } from "../core/orders.ts";
 import { getUnit } from "./settings.ts";
 import { getActiveShip, onShipChange } from "./ships.ts";
+import { moveSky } from "./sky.ts";
 import {
   initStarMap,
   initSystemMap,
@@ -1345,7 +1346,8 @@ export function initRoute(): void {
         follow = on;
         if (ui) ui.hudFollow.checked = on;
       },
-        },
+      onCameraMove: (cx, cy) => moveSky(cx, cy),
+    },
     getActiveShip(),
   );
 
