@@ -243,30 +243,239 @@ h1 {
   color: var(--panel);
 }
 
-/* ---------- 首页 ---------- */
-.hero {
-  width: min(560px, 100%);
-  margin: 8vh auto 24px;
+/* ---------- 首页：问候语与地址栏式搜索框 ---------- */
+.home-top {
+  position: relative;
+  width: min(420px, 100%);
+  max-width: calc(100vw - 36px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.greeting {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  /* 星空上不加阴影就糊：两档很轻的暗边，浅色主题下也读得清 */
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 45%),
+    0 0 12px rgb(0 0 0 / 30%);
+}
+
+.searchbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 16px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  box-shadow: 0 2px 12px #0003;
+  backdrop-filter: blur(6px);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.searchbar:focus-within {
+  border-color: var(--go);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+.searchbar-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: var(--mute);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.searchbar-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.searchbar-input::placeholder {
+  color: var(--mute);
+}
+
+/* ---------- 首页右下角：航程订单 ---------- */
+.orders-btn {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 3;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--line) 62%, var(--ink) 38%);
+  background: color-mix(in srgb, var(--panel) 97%, transparent);
+  color: var(--ink);
+  box-shadow: 0 4px 16px #0006;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.orders-btn:hover,
+.orders-btn[aria-expanded="true"] {
+  border-color: var(--go);
+  color: var(--go);
+}
+
+.orders-btn:hover {
+  border-color: var(--go);
+}
+
+.orders-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.orders-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--go);
+  color: var(--panel);
+  font-size: 10px;
+  line-height: 16px;
   text-align: center;
 }
 
-.hero h1 {
-  font-size: 28px;
-  font-weight: 500;
-  margin-bottom: 20px;
-}
-
-.search {
-  width: 100%;
-  text-align: left;
-  color: var(--mute);
-  background: var(--panel);
+.orders-pop {
+  position: absolute;
+  right: 18px;
+  bottom: 66px;
+  z-index: 4;
+  width: min(320px, calc(100vw - 36px));
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
   border: 1px solid var(--line);
-  border-radius: 28px;
-  padding: 14px 22px;
-  box-shadow: 0 1px 6px #0002;
+  background: var(--panel);
+  box-shadow: 0 12px 32px #0004;
+  pointer-events: auto;
+  overflow: hidden;
 }
 
+.orders-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.orders-tab {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mute);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.orders-tab.on {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+.orders-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.orders-empty {
+  margin: 6px 4px;
+  font-size: 13px;
+  color: var(--mute);
+}
+
+.order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.order-card:hover {
+  border-color: var(--go);
+}
+
+.order-route {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.order-meta {
+  font-size: 11px;
+  color: var(--mute);
+}
+
+.orders-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.order-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--line) 28%, transparent);
+}
+
+.orders-foot {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+#orders-clear.pending {
+  border-color: #d93025;
+  color: #d93025;
+}
+
+/* “我的”页底部：背景星图致谢 */
 /* ---------- 星图 ---------- */
 #map {
   width: 100%;
@@ -1759,15 +1968,15 @@ main[data-page="route"] > #route.on {
   pointer-events: none;
 }
 
-#home .hero {
-  margin: 8vh auto 18px;
-  pointer-events: auto;
+/* 首页浮层：左上角问候语 + 地址栏，右下角订单按钮，其余交给星图 */
+#home .home-top {
+  margin: 6px 0 auto;
 }
 
-#home > .box {
-  width: min(560px, 100%);
-  align-self: center;
-  padding: 12px 16px;
+/* 首页只留四件套：星图工具条（回到全图 / 图例）留给路线页，免得压住问候语 */
+main[data-page="home"] #fit,
+main[data-page="home"] #map-legend {
+  display: none;
 }
 
 /* 路线页：控件收进右侧面板，地图占满整页 */
@@ -2047,13 +2256,21 @@ main[data-page="route"] > #route.on {
     max-height: 56%;
   }
 
-  #home .hero {
-    margin: 4vh auto 12px;
+  #home .home-top {
+    width: 100%;
+    max-width: none;
+    margin: 2px 0 auto;
   }
 
-  #home > .box {
-    width: 100%;
-    font-size: 13px;
+  .orders-btn {
+    right: 12px;
+    bottom: 72px;
+  }
+
+  .orders-pop {
+    right: 12px;
+    bottom: 120px;
+    max-height: min(360px, calc(100vh - 200px));
   }
 
   .map-card {
@@ -2420,3 +2637,4 @@ main[data-page="route"] > #route.on {
   gap: 4px;
 }
 .plan-title .route-icon { margin-right: 0; }
+

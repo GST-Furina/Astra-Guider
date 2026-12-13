@@ -79,12 +79,42 @@
         </div>
       </div>
       <section id="home" class="on">
-        <div class="hero">
-          <h1 data-en="Where to, Captain?">舰长，去哪颗星？</h1>
-          <button class="search" id="search" type="button" data-en="Plan a route">规划一条航线</button>
+        <div class="home-top">
+          <p class="greeting" id="greeting"></p>
+          <div class="searchbar" id="searchbar">
+            <svg class="searchbar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="10.5" cy="10.5" r="6.2"></circle>
+              <path d="M15.2 15.2 21 21"></path>
+            </svg>
+            <input
+              id="route-search"
+              class="searchbar-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              enterkeyhint="search"
+            />
+          </div>
         </div>
-        <div class="box" data-en="Current order: Sol to Sirius, waiting for departure">当前订单：太阳 → 天狼星，等待出发</div>
-        <div class="box" data-en="Past orders: none yet. Plan a route to start.">历史订单：还没有，去规划第一条航线吧。</div>
+
+        <button class="orders-btn" id="orders-open" type="button" aria-expanded="false" aria-controls="orders-pop">
+          <svg class="orders-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 7.5h16v3a2.2 2.2 0 0 0 0 4.4v2.6H4v-2.6a2.2 2.2 0 0 0 0-4.4z"></path>
+            <path d="M9.5 7.5v9"></path>
+          </svg>
+          <span class="orders-badge" id="orders-badge" hidden></span>
+        </button>
+
+        <div class="orders-pop" id="orders-pop" role="dialog" hidden>
+          <div class="orders-tabs" role="tablist">
+            <button class="orders-tab on" id="orders-tab-current" type="button" role="tab" aria-selected="true" data-en="Current">当前</button>
+            <button class="orders-tab" id="orders-tab-history" type="button" role="tab" aria-selected="false" data-en="History">历史</button>
+          </div>
+          <div class="orders-body" id="orders-body"></div>
+          <div class="orders-foot" id="orders-foot" hidden>
+            <button class="pick" id="orders-clear" type="button" data-en="Clear history">清空历史</button>
+          </div>
+        </div>
       </section>
 
       <section id="route">
@@ -187,6 +217,7 @@
         <div class="box" id="subscribe"></div>
         <div class="box" id="subscribe-log"></div>
         <div class="box" id="qualification"></div>
+
       </section>
 
       <section id="wallet">

@@ -5,6 +5,7 @@
 
 import { clearLegacyBoarding } from "./core/boarding";
 import { RANK_ROWS } from "./data/sample";
+import { initGreeting } from "./ui/greeting";
 import { initLang } from "./ui/lang";
 import { initNav } from "./ui/nav";
 import { initPay } from "./ui/pay";
@@ -12,7 +13,9 @@ import { initIdentity } from "./ui/identity";
 import { initMe } from "./ui/me";
 import { initRoute, place, refreshText, setShipPx } from "./ui/route";
 import { initSettings } from "./ui/settings";
+import { initSearchBar } from "./ui/searchbar";
 import { initShipPicker } from "./ui/ships";
+import { initVoyageOrders } from "./ui/voyage";
 import { initWallet, showWallet } from "./ui/wallet";
 
 /** 扫星榜的示例行由数据生成，避免示例数字散落在 HTML 里。 */
@@ -45,6 +48,11 @@ initPay();
 initIdentity();
 
 initRoute();
+
+// 首页四件套里的三件：问候语、地址栏、航程订单
+initGreeting();
+initSearchBar();
+initVoyageOrders();
 initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx });
 initNav({ onShowRoute: place, onOpenWallet: () => showWallet() });
 initLang();

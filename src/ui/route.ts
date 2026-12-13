@@ -31,6 +31,16 @@ import {
   type SystemTarget,
 } from "../data/systems.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
+import {
+  arriveVoyage,
+  cancelVoyage,
+  loadBook,
+  requestPickup,
+  saveBook,
+  startVoyage,
+  type OrderBook,
+  type VoyageRoute,
+} from "../core/orders.ts";
 import { getUnit } from "./settings.ts";
 import { getActiveShip, onShipChange } from "./ships.ts";
 import {
@@ -55,7 +65,7 @@ const SUPPLY_STARS = new Set<string>(
     .map((target) => target.starId),
 );
 
-const PLAN_LABELS: Record<PlanKind, Bilingual> = {
+export const PLAN_LABELS: Record<PlanKind, Bilingual> = {
   recommended: { zh: "推荐", en: "Recommended" },
   "cruise-shortest": { zh: "纯巡航最短", en: "Shortest cruise-only" },
   wormhole: { zh: "虫洞优先", en: "Wormhole first" },
@@ -158,6 +168,26 @@ let shipHeading = 0;
 let headingLeg = -1;
 /** 本次飞行的峰值速度，用来把尾焰强度归一化到 0–1。 */
 let peakSpeed = 0;
+
+// —— 航程订单（第八步D）：只在出发/到站/停止/叫船四个节点上记账，飞行逻辑一律不动 ——
+
+/** 当前选择的方案种类；没有方案时按推荐记。 */
+function selectedKind(): PlanKind {
+  return plans[selected]?.kind ?? "recommended";
+}
+
+/** 把当前起终点与方案折成下单需要的那几个字段。 */
+function currentVoyageRoute(): VoyageRoute {
+  const route: VoyageRoute = { fromId, toId, planKind: selectedKind() };
+  if (subId !== "") route.subId = subId;
+  return route;
+}
+
+/** 存盘并通知首页的订单浮层刷新（浮层自己监听 astra:orders）。 */
+function commitBook(book: OrderBook): void {
+  saveBook(book);
+  document.dispatchEvent(new CustomEvent("astra:orders"));
+}
 let running = false;
 
 /** 星际段还是系内段。两边共用 flight/fstate，只换驱动与画法。 */
@@ -438,6 +468,10 @@ function setHudCollapsed(collapsed: boolean): void {
 }
 
 function stopFlight(): void {
+  // 只有确实停下了一趟（在飞、暂停中、已设过帧）才记 cancelled；
+  // 初始化与换语言也会走到这里，那不该动用户等待中的订单。
+  const wasRunning = flightActive() || fstate !== null || progress > 0 || sysTimer !== null;
+  if (wasRunning) commitBook(cancelVoyage(loadBook(), Date.now()));
   stopLoop();
   clearSystemTimer();
   flight = null;
@@ -1154,6 +1188,7 @@ function arrive(): void {
     };
   }
 
+  commitBook(arriveVoyage(loadBook(), Date.now()));
   renderInfo();
 }
 
@@ -1192,6 +1227,33 @@ function chooseFrom(id: string): void {
   fromId = id;
   if (ui) ui.from.value = id;
   restartRoute();
+}
+
+/** 首页订单浮层点「当前订单」：把起终点与方案换回订单上记的那一趟。
+ *  只做「换选」这一件事，不启动飞行；在飞或过渡期时不动，避免打断。 */
+export function restoreVoyageRoute(
+  nextFrom: string,
+  nextTo: string,
+  nextSub: string | undefined,
+  planKind: string,
+): void {
+  if (locked() || sysTimer !== null) return;
+  if (!BY_ID.has(nextFrom) || !BY_ID.has(nextTo)) return;
+
+  const sameTarget = fromId === nextFrom && toId === nextTo && (nextSub ?? "") === subId;
+  if (!sameTarget) {
+    chooseFrom(nextFrom);
+    chooseTo(nextTo);
+    if (nextSub !== undefined && nextSub !== "") {
+      subId = nextSub;
+      const subSelect = document.querySelector<HTMLSelectElement>("#sub");
+      if (subSelect) subSelect.value = nextSub;
+      restartRoute();
+    }
+  }
+
+  const index = plans.findIndex((plan) => plan.kind === planKind);
+  if (index >= 0) choosePlan(index);
 }
 
 function chooseTo(id: string): void {
@@ -1283,7 +1345,7 @@ export function initRoute(): void {
         follow = on;
         if (ui) ui.hudFollow.checked = on;
       },
-    },
+        },
     getActiveShip(),
   );
 
@@ -1325,6 +1387,7 @@ export function initRoute(): void {
 
   call.addEventListener("click", () => {
     message = ROUTE_MESSAGES.shipAssigned;
+    commitBook(requestPickup(loadBook(), currentVoyageRoute(), Date.now()));
     renderInfo();
   });
 
@@ -1337,6 +1400,9 @@ export function initRoute(): void {
       resumeFlight();
     } else if (action === "begin") {
       beginFlight();
+      if (flightActive() || sysTimer !== null) {
+        commitBook(startVoyage(loadBook(), currentVoyageRoute(), Date.now()));
+      }
     }
   });
 

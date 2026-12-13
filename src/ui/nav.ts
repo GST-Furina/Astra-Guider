@@ -42,11 +42,6 @@ export function initNav(hooks: NavHooks): void {
     });
   });
 
-  // 首页那句「规划一条航线」等价于点侧栏的路线
-  document.querySelector("#search")?.addEventListener("click", () => {
-    document.querySelector<HTMLButtonElement>('[data-p="route"]')?.click();
-  });
-
   // 左栏收起 / 展开
   document.querySelector("#fold")?.addEventListener("click", () => {
     document.querySelector("#nav")?.classList.toggle("mini");
