@@ -80,6 +80,8 @@ const LEG_TYPE_LABELS: Record<"fold" | "wormhole", Bilingual> = {
 
 /** 系内只有一段巡航，阶段名单独给，不混进星际段的阶段表。 */
 const SYSTEM_PHASE: Bilingual = { zh: "恒星系内", en: "In-system" };
+/** 抵达帧的阶段名：飞行结束后残留的最后一帧（终点是系内目标时它还在 HUD 上挂一瞬） */
+const ARRIVED_PHASE: Bilingual = { zh: "抵达", en: "Arrived" };
 /** 星际段抵达恒星后淡入系内视图的时长；reduced-motion 下直接切 */
 const SYSTEM_SWITCH_MS = 900;
 /** 只用来算面板文案里的 AU 数：没有 orbitAu 的条目按这个名义视口估算 */
@@ -399,7 +401,7 @@ function renderHud(frame: FlightFrame, force = false): void {
 
   if (mode === "system") {
     // 系内速度是 AU/秒，只能标“演示”：它不是光速的物理换算
-    ui.hudPhase.textContent = t(SYSTEM_PHASE);
+    ui.hudPhase.textContent = t(frame.arrived ? ARRIVED_PHASE : SYSTEM_PHASE);
     ui.hudSpeed.textContent = isEnglish()
       ? `${frame.speedLyPerSec.toFixed(2)} AU/s (mock)`
       : `${frame.speedLyPerSec.toFixed(2)} AU/s（演示）`;
@@ -408,7 +410,8 @@ function renderHud(frame: FlightFrame, force = false): void {
     return;
   }
 
-  ui.hudPhase.textContent = t(PHASE_LABELS[frame.phase]);
+  // 抵达帧不再沿用最后一段的阶段名（纯虫洞路线会停在「离开虫洞」），速度固定 0.00 c
+  ui.hudPhase.textContent = t(frame.arrived ? ARRIVED_PHASE : PHASE_LABELS[frame.phase]);
   // 低于 1c 时多留一位小数，否则等待放行的显示下限 0.02c 会被四舍五入成 0.0c
   const speedC = hudSpeedC(frame);
   ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
@@ -1071,6 +1074,8 @@ function beginFlight(): void {
   }
   setHudCollapsed(window.innerWidth <= 640 && window.innerHeight < 420);
   map?.resetFlightFx();
+  // 换一轮特效：停止后再起飞，第一个虫洞口的绽开不会被上一轮吞掉
+  map?.startFlightFx();
   map?.setFollow(true);
   map?.fitRoute(80);
 
@@ -1087,6 +1092,7 @@ function beginFlight(): void {
 
 function resumeFlight(): void {
   if (!flightActive()) return;
+  map?.resumeFlightFx();
   startLoop();
   setGoLabel();
   renderPlans();

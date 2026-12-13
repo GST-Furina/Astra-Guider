@@ -8,6 +8,7 @@ import {
   followEase,
   panBy,
   screenToWorld,
+  slideCamera as slideCameraAt,
   worldToScreen,
   zoomAt,
   zoomLimits,
@@ -15,6 +16,14 @@ import {
   type ViewSize,
   type ZoomLimits,
 } from "../core/camera.ts";
+import {
+  FX_IDLE,
+  beginFxRun,
+  endFxRun,
+  pulseFor,
+  resumeFxRun,
+  type FxRunState,
+} from "../core/flight-fx.ts";
 import { distanceLy, projectTopDown, type Star, type Vec2 } from "../core/coords.ts";
 import { addPin, loadPins, nearestStar, savePins, type Pin } from "../core/pins.ts";
 import { buildTrack, sampleTrack, type Track, type TrackSample } from "../core/track.ts";
@@ -109,6 +118,10 @@ export interface StarMapHandle {
   clearFlight(): void;
   /** 只清转场/提示状态，不丢当前飞行帧；出发重建时间线时用 */
   resetFlightFx(): void;
+  /** 起飞时调用：换一轮特效（resetFlightFx 关轮，这里开新一轮） */
+  startFlightFx(): void;
+  /** 暂停后继续时调用：把同一轮特效重新打开 */
+  resumeFlightFx(): void;
   /** 把整条选中方案放进视口（出发时用） */
   fitRoute(padding?: number): void;
   /** 开关“跟随星舰”；打开时立即把镜头移到星舰 */
@@ -389,8 +402,8 @@ export function initStarMap(
   let flightLabel: string | null = null;
   let tailLevel = 0;
   let pulseKey = "";
-  /** 停止后的静默窗口：停止瞬间还会有一次重摆船（place()），不许它把图标重新点亮留下余火 */
-  let fxSilentUntil = 0;
+  /** 特效轮次：停止/清空时关轮，起飞时换轮。关着的轮次连残留帧都不渲染 */
+  let fxRun: FxRunState = FX_IDLE;
   let pulseTimer: number | null = null;
   let pulsing: string[] = [];
   let bodyScale = "1.000 1.000";
@@ -399,7 +412,7 @@ export function initStarMap(
   let shieldFx: ShieldKind = null;
   let tailColor: TailColor = "normal";
   // 虫洞穿越的镜头滑动：由阶段进度驱动，暂停/跳过/停止都不会留下半截动画
-  let slide: { to: Vec2; startCx: number; startCy: number; seconds: number; legIndex: number } | null = null;
+  let slide: { to: Vec2; start: Camera; seconds: number; legIndex: number } | null = null;
   // 虫洞常驻图标：wormKey 变了才重建节点，平移/缩放只改 translate
   let wormOn = false;
   let wormPairs: readonly WormholeLink[] = [];
@@ -1031,34 +1044,18 @@ export function initStarMap(
   /** 转场光环、白闪和出口提示；只在阶段切换时重建，不每帧堆节点。 */
   function updateEffects(): void {
     const frame = flightFrame;
-    if (!frame || page !== "route" || performance.now() < fxSilentUntil) {
+    // 关着的轮次（停止后残留的一次重摆船、清空后的预览帧）一律不渲染特效
+    if (!frame || page !== "route" || !fxRun.open) {
       effectLayer.replaceChildren();
       return;
     }
 
     // 虫洞口由常驻图标承担：进出口不再额外画紫色圆环
     // 进入时两端图标一起亮约 1 秒，出洞时出口图标再绽开一次
-    if (frame.type === "wormhole") {
-      if (frame.phase === "worm-approach") {
-        // 贴近虫洞口时入口图标先绽开一次
-        const key = `${frame.legIndex}:approach`;
-        if (pulseKey !== key) {
-          pulseKey = key;
-          pulseWormIcons([frame.from]);
-        }
-      } else if (frame.phase === "worm-entry") {
-        const key = `${frame.legIndex}:entry`;
-        if (pulseKey !== key) {
-          pulseKey = key;
-          pulseWormIcons([frame.from, frame.to]);
-        }
-      } else if (frame.phase === "worm-exit") {
-        const key = `${frame.legIndex}:exit-bloom`;
-        if (pulseKey !== key) {
-          pulseKey = key;
-          pulseWormIcons([frame.to]);
-        }
-      }
+    const pulse = frame.type === "wormhole" ? pulseFor(fxRun, frame) : null;
+    if (pulse && pulseKey !== pulse.key) {
+      pulseKey = pulse.key;
+      pulseWormIcons(pulse.ids);
     }
 
     // 出口提示：每次虫洞出口只弹一次，2 秒后收起
@@ -1556,26 +1553,22 @@ export function initStarMap(
     const px = Math.hypot(b.x - a.x, b.y - a.y);
     slide = {
       to: toWorld,
-      startCx: camera.cx,
-      startCy: camera.cy,
+      start: camera,
       seconds: clamp(px / SLIDE_PX_PER_SECOND, SLIDE_MIN_SECONDS, WORM_SWITCH_SECONDS),
       legIndex: frame.legIndex,
     };
   }
 
-  /** 把镜头推到当前进度。先慢后快再慢（三次缓动），结束时正好落在出口星。 */
+  /** 把镜头推到当前进度。缓动与落点都在 core/camera 的 slideCamera 里：
+      先慢后快再慢，progress 到 1 时镜头中心正好落在出口星上（视口正中）。 */
   function slideCamera(frame: FlightFrame): boolean {
     if (!slide || slide.legIndex !== frame.legIndex) return false;
     const progress = reducedMotion() || slide.seconds <= 0
       ? 1
       : clamp((frame.phaseT * WORM_SWITCH_SECONDS) / slide.seconds, 0, 1);
-    const eased = progress < 0.5
-      ? 4 * progress * progress * progress
-      : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-    const cx = slide.startCx + (slide.to.x - slide.startCx) * eased;
-    const cy = slide.startCy + (slide.to.y - slide.startCy) * eased;
-    if (Math.abs(cx - camera.cx) < 1e-9 && Math.abs(cy - camera.cy) < 1e-9) return false;
-    camera = { ...camera, cx, cy };
+    const next = slideCameraAt(slide.start, slide.to, progress);
+    if (Math.abs(next.cx - camera.cx) < 1e-9 && Math.abs(next.cy - camera.cy) < 1e-9) return false;
+    camera = { ...camera, cx: next.cx, cy: next.cy };
     return true;
   }
 
@@ -1688,7 +1681,8 @@ export function initStarMap(
     for (const node of wormNodes.values()) node.g.classList.remove("pulse");
     pulsing = [];
     pulseKey = "";
-    fxSilentUntil = performance.now() + 250;
+    // 关轮：此后任何残留帧都不再渲染特效；新一轮由 startFlightFx 打开
+    fxRun = endFxRun(fxRun);
     // 镜头滑动与局部闪光都挂在阶段上，阶段没了就一起收走，不留残影
     slide = null;
     slideLayer.style.display = "none";
@@ -1699,6 +1693,16 @@ export function initStarMap(
       sceneLabels.delete(flightLabel);
       flightLabel = null;
     }
+  }
+
+  /** 起飞：换一轮特效。resetFlightFx 之后必须调一次，否则本轮不渲染任何图标绽开。 */
+  function startFlightFx(): void {
+    fxRun = beginFxRun(fxRun);
+  }
+
+  /** 暂停后继续：同一轮重新打开（已经亮过的图标不重复点亮）。 */
+  function resumeFlightFx(): void {
+    fxRun = resumeFxRun(fxRun);
   }
 
   function clearFlight(): void {
@@ -1801,7 +1805,7 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, refresh };
+  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, refresh };
 }
 
 /* —— 恒星系视图：星图上方叠的一层 SVG ——

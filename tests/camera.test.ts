@@ -10,6 +10,8 @@ import {
   followStep,
   panBy,
   screenToWorld,
+  slideCamera,
+  slideEase,
   worldToScreen,
   zoomAt,
   zoomLimits,
@@ -213,4 +215,58 @@ test("followEase：出界后平滑逼近，多帧后进入安全框", () => {
   const screen = worldToScreen(camera, VIEW, target);
   assert.ok(screen.x >= VIEW.w * 0.3 - 1e-6 && screen.x <= VIEW.w * 0.7 + 1e-6, `目标进入安全框：${screen.x}`);
   near(camera.scale, CAM.scale);
+});
+
+test("穿越滑动：结束后出口星正好落在视口正中（多缩放 × 多视口 × 多距离）", () => {
+  const views: ViewSize[] = [
+    { w: 900, h: 640 },
+    { w: 1280, h: 720 },
+    { w: 390, h: 844 },
+    { w: 1920, h: 1080 },
+  ];
+  const scales = [0.6, 2.5, 6, 18, 120];
+  const shifts = [
+    { start: { cx: 0, cy: 0 }, to: { x: 1.2, y: -0.8 } },
+    { start: { cx: -13.5, cy: 9.25 }, to: { x: 41.5, y: 36.5 } },
+    { start: { cx: 2, cy: -2 }, to: { x: 2.001, y: -1.999 } },
+    { start: { cx: -40, cy: -40 }, to: { x: 40, y: 40 } },
+  ];
+
+  for (const view of views) {
+    for (const scale of scales) {
+      for (const shift of shifts) {
+        const start: Camera = { cx: shift.start.cx, cy: shift.start.cy, scale };
+        const end = slideCamera(start, shift.to, 1);
+        const screen = worldToScreen(end, view, shift.to);
+        near(screen.x, view.w / 2, 1e-9, `x ${view.w}×${view.h} scale=${scale}`);
+        near(screen.y, view.h / 2, 1e-9, `y ${view.w}×${view.h} scale=${scale}`);
+        near(end.scale, scale, 1e-12, "滑动不改缩放");
+      }
+    }
+  }
+});
+
+test("穿越滑动：progress 边界、退化输入与单调性", () => {
+  const start: Camera = { cx: 3, cy: -2, scale: 12 };
+  const to = { x: 7, y: 5 };
+
+  near(slideCamera(start, to, 0).cx, start.cx, 1e-12, "0 在起点");
+  near(slideCamera(start, to, 0).cy, start.cy, 1e-12, "0 在起点");
+  near(slideCamera(start, to, 1).cx, to.x, 1e-12, "1 在终点");
+  near(slideCamera(start, to, 1).cy, to.y, 1e-12, "1 在终点");
+  near(slideCamera(start, to, -3).cx, start.cx, 1e-12, "负进度夹到 0");
+  near(slideCamera(start, to, 4).cx, to.x, 1e-12, "超界进度夹到 1");
+  near(slideCamera(start, to, Number.NaN).cx, start.cx, 1e-12, "NaN 当 0");
+  near(slideEase(0.5), 0.5, 1e-12, "中点缓动为 0.5");
+  near(slideEase(0), 0, 1e-12);
+  near(slideEase(1), 1, 1e-12);
+
+  // 越接近结尾，离出口星越近（不会来回摆）
+  let previous = Number.POSITIVE_INFINITY;
+  for (let i = 0; i <= 40; i += 1) {
+    const camera = slideCamera(start, to, i / 40);
+    const distance = Math.hypot(camera.cx - to.x, camera.cy - to.y);
+    assert.ok(distance <= previous + 1e-12, `progress=${i / 40} 距离变大：${distance} > ${previous}`);
+    previous = distance;
+  }
 });

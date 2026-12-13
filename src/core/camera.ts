@@ -225,3 +225,31 @@ export function followEase(
     scale: safe.scale,
   };
 }
+
+/**
+ * 虫洞穿越滑动用的缓动：三次 in-out，进出都慢、中间快。
+ * progress 先夹到 0–1，退化输入（NaN）按 0 处理，不会给出 NaN 的镜头。
+ */
+export function slideEase(progress: number): number {
+  const p = Math.min(1, Math.max(0, num(progress, 0)));
+  return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+}
+
+/**
+ * 穿越滑动的镜头：只平移，缩放不动。
+ *
+ * 落点约定（滑动结束时出口星必须在视口正中）：progress = 1 时
+ * 镜头中心正好等于出口星的世界坐标，于是 worldToScreen 给出的屏幕坐标
+ * 就是 (w/2, h/2)。这条换算被 tests/camera.test.ts 逐点断言，
+ * 任何把终点写成「出口星附近」而不是「出口星本身」的改动都会在那里报错。
+ */
+export function slideCamera(start: Camera, to: Vec2, progress: number): Camera {
+  const eased = slideEase(progress);
+  const cx = num(start.cx, 0);
+  const cy = num(start.cy, 0);
+  return {
+    cx: cx + (num(to.x, 0) - cx) * eased,
+    cy: cy + (num(to.y, 0) - cy) * eased,
+    scale: safeScale(start.scale),
+  };
+}
