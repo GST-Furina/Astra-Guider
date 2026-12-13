@@ -7,6 +7,7 @@ import { clearLegacyBoarding } from "./core/boarding";
 import { RANK_ROWS } from "./data/sample";
 import { initGreeting } from "./ui/greeting";
 import { initLang } from "./ui/lang";
+import { bootReady } from "./ui/loading";
 import { initNav } from "./ui/nav";
 import { initPay } from "./ui/pay";
 import { finishPerf, initPerf, markFirstFrame, timed } from "./ui/perf";
@@ -69,5 +70,7 @@ timed("init:lang", () => initLang());
 // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
 requestAnimationFrame(() => {
   markFirstFrame();
+  // 首帧已经画出来了：淡出启动占位
+  bootReady();
   void finishPerf();
 });

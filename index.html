@@ -9,6 +9,56 @@
   </head>
 
   <body>
+  <!-- 启动占位：纯 HTML + 内联 CSS，JS 还没起来就能画出来；首帧后由 ui/loading.ts 淡出移除 -->
+  <style>
+    #boot {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      /* 固定深色：这时候主题还没应用 */
+      background: #0b0f17;
+      transition: opacity 200ms ease-out;
+    }
+    #boot.boot-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #boot .boot-ring {
+      position: relative;
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 1px solid rgba(150, 190, 240, 0.18);
+      border-top-color: rgba(170, 205, 255, 0.85);
+      animation: boot-spin 1.15s linear infinite;
+    }
+    #boot .boot-star {
+      position: absolute;
+      top: -2px;
+      left: 50%;
+      width: 4px;
+      height: 4px;
+      margin-left: -2px;
+      border-radius: 50%;
+      background: #d5e6ff;
+      box-shadow: 0 0 8px rgba(190, 220, 255, 0.9);
+    }
+    @keyframes boot-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #boot .boot-ring {
+        animation: none;
+      }
+    }
+  </style>
+  <div id="boot" aria-hidden="true">
+    <div class="boot-ring"><span class="boot-star"></span></div>
+  </div>
     <nav id="nav">
       <button class="b" id="fold" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></i>
