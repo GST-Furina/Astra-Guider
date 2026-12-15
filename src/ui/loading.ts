@@ -10,6 +10,8 @@
  * 素材：public/loading/manifest.json 描述默认占位。读不到、坏 JSON、未知 kind 一律回退 CSS 占位。
  */
 
+import { t } from "./lang.ts";
+
 export const LOADING_MIN_DELAY_MS = 150;
 export const LOADING_MIN_SHOW_MS = 400;
 const BOOT_FADE_MS = 200;
@@ -60,7 +62,7 @@ export function parseManifest(raw: unknown): LoadingEntry | null {
 
   // CSS 占位不需要素材
   if (typed === "css") {
-    return { kind: typed, src: "", width: 0, height: 0, loop: durationMs > 0 ? true : loop, durationMs };
+    return { kind: typed, src: "", width: 0, height: 0, loop, durationMs };
   }
 
   // 其余三种都要有可用的素材与尺寸
@@ -70,6 +72,19 @@ export function parseManifest(raw: unknown): LoadingEntry | null {
 
   const label = typeof data.label === "string" && data.label.trim() !== "" ? data.label : undefined;
   return { kind: typed, src, width, height, loop, durationMs, label };
+}
+
+let manifestCache: Promise<LoadingEntry | null> | null = null;
+
+/** showLoading 用：整个会话只读一次 manifest（失败也缓存下来，不再重复请求）。 */
+function cachedManifest(): Promise<LoadingEntry | null> {
+  if (!manifestCache) manifestCache = loadManifest();
+  return manifestCache;
+}
+
+/** 测试用：清掉 manifest 缓存。 */
+export function resetManifestCache(): void {
+  manifestCache = null;
 }
 
 /** 读 manifest；失败就当它是 css 占位。 */
@@ -147,9 +162,46 @@ export function showLoading(container: HTMLElement, options: { label?: string } 
     container.appendChild(node);
     state.node = node;
     state.shownAt = performance.now();
+    // 素材目前只影响 showLoading 覆盖层：#boot 始终是纯 CSS 圆环
+    void applyManifest(container, state, node, ring, options);
   }, LOADING_MIN_DELAY_MS);
 
   return () => hideLoading(container);
+}
+
+/** 按 manifest 把一个 svg/image 换成 <img>；任何失败都保持原来的 CSS 圆环。 */
+async function applyManifest(
+  container: HTMLElement,
+  state: LoaderState,
+  node: HTMLElement,
+  ring: HTMLElement,
+  options: { label?: string },
+): Promise<void> {
+  let entry: LoadingEntry | null = null;
+  try {
+    entry = await cachedManifest();
+  } catch {
+    entry = null;
+  }
+  if (!entry || (entry.kind !== "svg" && entry.kind !== "image")) return;
+  if (loaders.get(container) !== state || state.node !== node) return;
+  if (typeof document === "undefined") return;
+
+  const img = document.createElement("img");
+  img.className = "loading-asset";
+  img.setAttribute("decoding", "async");
+  img.decoding = "async";
+  img.width = entry.width;
+  img.height = entry.height;
+  img.alt = options.label ?? entry.label ?? t({ zh: "载入中", en: "Loading" });
+  img.addEventListener("load", () => {
+    if (loaders.get(container) !== state || state.node !== node) return;
+    if (ring.parentNode === node) node.replaceChild(img, ring);
+  });
+  img.addEventListener("error", () => {
+    // 图片加载失败：什么都不做，CSS 圆环还在
+  });
+  img.src = entry.src;
 }
 
 /** 收起覆盖层；已经显示出来的至少保持 400ms，避免一闪而过。 */

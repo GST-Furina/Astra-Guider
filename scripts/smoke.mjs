@@ -10,13 +10,19 @@
  * 退出码：全部通过 0；有断言失败 1；找不到浏览器 / 起不来开发服务器 0（打提示，不报错）。
  * 不新增任何依赖：WebSocket、fetch、child_process 都是 Node 自带的。 */
 
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const PROJECT_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const VITE_BIN = fileURLToPath(new URL("../node_modules/vite/bin/vite.js", import.meta.url));
 const APP_PORT = Number(process.env.SMOKE_PORT ?? 5179);
 const APP_URL = `http://127.0.0.1:${APP_PORT}/`;
+
+const SMOKE_BROWSER_DISABLE = process.env.SMOKE_BROWSER_DISABLE === "1";
+const VITE_STDERR_FILE = join(tmpdir(), `astra-smoke-vite-${process.pid}-${Date.now()}.log`);
 
 const argv = new Set(process.argv.slice(2));
 const HEADED = argv.has("--headed");
@@ -68,6 +74,8 @@ const BROWSER_CANDIDATES = [
 ].filter(Boolean);
 
 function findBrowser() {
+  // 自测开关：不依赖本机浏览器，直接走「找不到浏览器」分支
+  if (SMOKE_BROWSER_DISABLE) return null;
   return BROWSER_CANDIDATES.find((path) => existsSync(path)) ?? null;
 }
 
@@ -75,14 +83,35 @@ async function waitForHttp(url, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      // 连上之后不要中途 abort：vite 首个请求可能要先做依赖预构建（十几秒），
+      // 频繁超时中断反而会让它一直起不来。
+      const res = await fetch(url, { signal: AbortSignal.timeout(Math.max(1000, deadline - Date.now())) });
       if (res.ok) return true;
     } catch {
-      // 还没起来
+      // 还没起来（或整体超时）
     }
+    if (Date.now() >= deadline) break;
     await sleep(150);
   }
   return false;
+}
+
+async function probeHttp(url, timeoutMs) {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function lastLines(file, count = 10) {
+  try {
+    const lines = readFileSync(file, "utf8").trimEnd().split(/\r?\n/);
+    return lines.slice(-count).join("\n");
+  } catch {
+    return "";
+  }
 }
 
 /** 浏览器的调试端口由它自己挑：等 profile 目录里的 DevToolsActivePort 出现。
@@ -101,22 +130,82 @@ async function waitForDevToolsPort(profile, timeoutMs) {
 }
 
 function killTree(child) {
-  if (!child || child.killed) return;
+  if (!child || child.exitCode !== null) return;
   if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
   } else {
     child.kill("SIGTERM");
   }
 }
 
+/** 按端口找监听者的 PID（Windows 用 netstat -ano，POSIX 用 lsof）。 */
+function findListeningPids(port) {
+  try {
+    if (process.platform === "win32") {
+      const out = execFileSync("netstat", ["-ano", "-p", "TCP"], { encoding: "utf8", windowsHide: true });
+      const re = new RegExp(`:${port}\\s+\\S+\\s+LISTENING\\s+(\\d+)\\s*$`);
+      const pids = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        const match = line.match(re);
+        if (match) pids.add(Number(match[1]));
+      }
+      return [...pids];
+    }
+    const out = execFileSync("lsof", ["-ti", `tcp:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" });
+    return out
+      .split(/\s+/)
+      .map((text) => Number(text))
+      .filter((pid) => Number.isInteger(pid) && pid > 0);
+  } catch {
+    return [];
+  }
+}
+
+/** 收掉自己起的 vite 进程树；端口还被占就按端口找 PID 再杀。返回端口是否已释放。 */
+async function stopDevServer(child) {
+  if (!child) return true;
+  killTree(child);
+  for (let i = 0; i < 15; i += 1) {
+    if (findListeningPids(APP_PORT).length === 0) return true;
+    await sleep(200);
+  }
+  for (const pid of findListeningPids(APP_PORT)) {
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    } else {
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // 已经退了
+      }
+    }
+  }
+  await sleep(300);
+  return findListeningPids(APP_PORT).length === 0;
+}
+
 async function startDevServer() {
+  // 已经在监听（比如另开窗口的 npm run dev）就直接复用，不再起一份
+  if (await probeHttp(APP_URL, 800)) {
+    return { child: null, up: true, reused: true };
+  }
+  // 直接跑 node + vite 入口，不经过 npx/shell：进程树干净，也避免 Windows 上 shell 参数转义问题
   const child = spawn(
-    process.platform === "win32" ? "npx.cmd" : "npx",
-    ["vite", "--port", String(APP_PORT), "--strictPort", "--host", "127.0.0.1"],
-    { stdio: "ignore", shell: process.platform === "win32", windowsHide: true },
+    process.execPath,
+    [VITE_BIN, "--port", String(APP_PORT), "--strictPort", "--host", "127.0.0.1"],
+    { cwd: PROJECT_ROOT, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
   );
-  const up = await waitForHttp(APP_URL, 30000);
-  return { child, up };
+  const log = (chunk) => {
+    try {
+      appendFileSync(VITE_STDERR_FILE, chunk);
+    } catch {
+      // 临时文件写不了就算了，不影响启动
+    }
+  };
+  child.stdout?.on("data", log);
+  child.stderr?.on("data", log);
+  const up = await waitForHttp(APP_URL, 90000);
+  return { child, up, reused: false };
 }
 
 /* ---------- 极简 CDP 客户端 ---------- */
@@ -435,6 +524,21 @@ async function smokeBackground(page, requests) {
   eq("没有任何外网请求", external, []);
 }
 
+async function smokeDeferredPages(page) {
+  console.log("\n延迟初始化：idle 被拖延时点进「我的」也立即可用");
+
+  await page.click('[data-p="me"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'me'");
+  const state = await page.eval(`(() => {
+    const host = document.querySelector('#account');
+    return { children: host?.children.length ?? 0, text: host?.textContent?.trim() ?? "" };
+  })()`);
+  truthy("不经过 idle，「我的」页账户块已渲染", state.children > 0 && state.text.length > 0, JSON.stringify(state));
+
+  await page.click('[data-p="home"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
+}
+
 /* ---------- 主流程 ---------- */
 
 async function main() {
@@ -451,11 +555,16 @@ async function main() {
 
   const dev = await startDevServer();
   if (!dev.up) {
-    console.log("开发服务器 30 秒内没起来，跳过浏览器冒烟。");
+    console.log("开发服务器 90 秒内没起来，跳过浏览器冒烟。");
     console.log("先手动跑一次 `npm run dev` 看报错，再重试 `npm run smoke`。");
+    const tail = lastLines(VITE_STDERR_FILE, 10);
+    if (tail) console.log(`vite 输出末尾 10 行：\n${tail}`);
     killTree(dev.child);
+    await stopDevServer(dev.child);
+    rmSync(VITE_STDERR_FILE, { force: true });
     return 0;
   }
+  if (dev.reused) console.log("检测到该地址已有服务在监听，直接复用（结束后不会关它）。");
 
   const profile = mkdtempSync(join(tmpdir(), "astra-smoke-"));
   const args = [
@@ -496,8 +605,17 @@ async function main() {
     const requests = new Set();
     cdp.on("Network.requestWillBeSent", ({ request }) => requests.add(request.url), sessionId);
 
+    // 把 requestIdleCallback 拖住：验证 idle 还没跑时点进「我的」内容也立即可用
+    await cdp.send(
+      "Page.addScriptToEvaluateOnNewDocument",
+      { source: "window.requestIdleCallback = function () { return 0; };" },
+      sessionId,
+    );
+
     await page.load(APP_URL);
     await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 10000);
+
+    await smokeDeferredPages(page);
 
     await smokeGreeting(page);
     await smokeSearchbar(page);
@@ -512,13 +630,17 @@ async function main() {
     cdp?.close();
     if (!KEEP) {
       killTree(browser);
-      killTree(dev.child);
+      if (dev.child) {
+        const freed = await stopDevServer(dev.child);
+        if (!freed) console.log(`警告：端口 ${APP_PORT} 在清理后仍被占用。`);
+      }
       try {
         rmSync(profile, { recursive: true, force: true });
       } catch {
         // 浏览器还没退干净就下次再说
       }
     }
+    rmSync(VITE_STDERR_FILE, { force: true });
   }
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);

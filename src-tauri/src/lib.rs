@@ -74,10 +74,15 @@ fn perf_report(text: String) {
     }
 }
 
+/// 进程启动打点：main() 最前面调用，让 process_start 代表真实起点。
+pub fn mark_process_start() {
+    START.get_or_init(Instant::now);
+    boot_log("process_start");
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     START.get_or_init(Instant::now);
-    boot_log("process_start");
 
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![boot_clock, boot_ready, perf_report])

@@ -5,11 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <link rel="stylesheet" href="/src/styles.css" />
     <title>Astra Guider</title>
-    <script type="module" src="/src/main.ts" defer></script>
-  </head>
-
-  <body>
-  <!-- 启动占位：纯 HTML + 内联 CSS，JS 还没起来就能画出来；首帧后由 ui/loading.ts 淡出移除 -->
   <style>
     #boot {
       position: fixed;
@@ -55,10 +50,74 @@
         animation: none;
       }
     }
+
+    #boot .boot-sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    #boot-fail {
+      position: fixed;
+      inset: 0;
+      z-index: 10000;
+      display: grid;
+      place-content: center;
+      gap: 6px;
+      padding: 24px;
+      background: #0b0f17;
+      color: #d5e6ff;
+      text-align: center;
+      font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    #boot-fail[hidden] {
+      display: none;
+    }
+    #boot-fail p {
+      margin: 0;
+    }
+    #boot-fail p[lang="en"] {
+      color: #8da0b8;
+      font-size: 12px;
+    }
   </style>
-  <div id="boot" aria-hidden="true">
-    <div class="boot-ring"><span class="boot-star"></span></div>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+  <!-- 启动占位：纯 HTML + 内联 CSS，JS 还没起来就能画出来；首帧后由 ui/loading.ts 淡出移除 -->
+
+  <div id="boot" role="status" aria-live="polite">
+    <span class="boot-sr" data-en="Loading…">载入中…</span>
+    <div class="boot-ring" aria-hidden="true"><span class="boot-star"></span></div>
   </div>
+  <div id="boot-fail" role="alert" hidden>
+    <p>启动遇到问题，请重启应用</p>
+    <p lang="en">Startup failed. Please restart.</p>
+  </div>
+  <!-- 启动兜底：不依赖模块。8 秒后 #boot 还在（或期间有未捕获错误）就移除它并显示静态提示 -->
+  <script>
+    (function () {
+      function fail() {
+        var boot = document.getElementById("boot");
+        if (!boot) return;
+        boot.remove();
+        var hint = document.getElementById("boot-fail");
+        if (hint) hint.removeAttribute("hidden");
+      }
+      window.addEventListener("error", function () {
+        if (document.getElementById("boot")) fail();
+      });
+      window.setTimeout(function () {
+        if (document.getElementById("boot")) fail();
+      }, 8000);
+    })();
+  </script>
     <nav id="nav">
       <button class="b" id="fold" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></i>

@@ -55,7 +55,21 @@ timed("init:ranks", () => renderRanks());
 // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
 timed("init:ships", () => initShipPicker());
 
-// 「我的」页、钱包、支付、认证这四个只在对应页面用到，首帧后再装（见下方 idle）
+// 「我的」页、钱包、支付、认证这四个只在对应页面用到，首帧后再装（见下方 idle）；
+// 但用户可能在 idle 之前就点进对应页面，所以导航切页前也走同一个幂等入口。
+let pageInitsDone = false;
+function ensurePageInits(): void {
+  if (pageInitsDone) return;
+  pageInitsDone = true;
+  timed("init:pages", () => {
+    initMe();
+    initWallet();
+    initPay();
+    initIdentity();
+  });
+}
+
+document.addEventListener("astra:before-page", () => ensurePageInits());
 
 // 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
 timed("init:sky", () => initSky());
@@ -80,13 +94,6 @@ requestAnimationFrame(() => {
   // 背景星图：首帧之后再挂，图解码好才淡入（首屏因此不用等这张 2560 图）
   revealSky();
   // 「我的 / 钱包 / 支付 / 认证」只有打开对应页面才用到，放到空闲时初始化
-  idle(() => {
-    timed("init:pages", () => {
-      initMe();
-      initWallet();
-      initPay();
-      initIdentity();
-    });
-  });
+  idle(() => ensurePageInits());
   void finishPerf();
 });

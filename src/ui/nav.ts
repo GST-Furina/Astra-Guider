@@ -11,6 +11,8 @@ export interface NavHooks {
 
 /** 切页：只认 main 里的 section id；有同名侧栏项就一起高亮 */
 export function showPage(id: string): void {
+  // 页面显示前先让延迟初始化（「我的/钱包/支付/认证」）就位
+  document.dispatchEvent(new CustomEvent("astra:before-page", { detail: id }));
   document
     .querySelectorAll<HTMLElement>("main section")
     .forEach((section) => section.classList.toggle("on", section.id === id));
