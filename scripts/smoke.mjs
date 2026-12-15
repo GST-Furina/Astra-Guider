@@ -8,6 +8,7 @@
  *   npm run smoke -- --keep       # 跑完不关浏览器，方便手工看
  *
  * 退出码：全部通过 0；有断言失败 1；找不到浏览器 / 起不来开发服务器 0（打提示，不报错）。
+ * SMOKE_REQUIRE_BROWSER=1 时找不到浏览器直接算失败（退出码 1）；CI 的 smoke job 设了这个变量。
  * 不新增任何依赖：WebSocket、fetch、child_process 都是 Node 自带的。 */
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -22,6 +23,7 @@ const APP_PORT = Number(process.env.SMOKE_PORT ?? 5179);
 const APP_URL = `http://127.0.0.1:${APP_PORT}/`;
 
 const SMOKE_BROWSER_DISABLE = process.env.SMOKE_BROWSER_DISABLE === "1";
+const SMOKE_REQUIRE_BROWSER = process.env.SMOKE_REQUIRE_BROWSER === "1";
 const VITE_STDERR_FILE = join(tmpdir(), `astra-smoke-vite-${process.pid}-${Date.now()}.log`);
 
 const argv = new Set(process.argv.slice(2));
@@ -58,6 +60,20 @@ function truthy(name, actual, detail = "") {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 给清理步骤加个上限：超时就当它没做完，继续往下走（进程末尾还有看门狗兜底）。 */
+function withTimeout(promise, ms, label) {
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      console.log(`  清理超时（${ms}ms）：${label}`);
+      resolve(undefined);
+    }, ms);
+  });
+  return Promise.race([Promise.resolve(promise).catch(() => undefined), timeout]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
 }
 
 /* ---------- 浏览器与开发服务器 ---------- */
@@ -132,9 +148,22 @@ async function waitForDevToolsPort(profile, timeoutMs) {
 function killTree(child) {
   if (!child || child.exitCode !== null) return;
   if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    // taskkill 偶尔会卡在系统调用上；限时 5 秒，超时交给看门狗
+    try {
+      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 5000,
+      });
+    } catch {
+      // 杀不掉就算了，后面还有按端口清理和看门狗
+    }
   } else {
-    child.kill("SIGTERM");
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // 已经退了
+    }
   }
 }
 
@@ -171,7 +200,15 @@ async function stopDevServer(child) {
   }
   for (const pid of findListeningPids(APP_PORT)) {
     if (process.platform === "win32") {
-      spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      try {
+        spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true,
+          timeout: 5000,
+        });
+      } catch {
+        // 超时或杀不掉：下一轮再看
+      }
     } else {
       try {
         process.kill(pid, "SIGTERM");
@@ -262,12 +299,29 @@ class Cdp {
     this.#listeners.get(key).add(fn);
   }
 
-  close() {
-    try {
-      this.#ws.close();
-    } catch {
-      // 已经断了就算了
-    }
+  close(timeoutMs = 3000) {
+    return new Promise((resolve) => {
+      const ws = this.#ws;
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      try {
+        if (ws.readyState === WebSocket.CLOSED) {
+          done();
+          return;
+        }
+        ws.addEventListener("close", done, { once: true });
+        ws.close();
+      } catch {
+        // 已经断了就算了
+        done();
+      }
+    });
   }
 }
 
@@ -539,6 +593,47 @@ async function smokeDeferredPages(page) {
   await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
 }
 
+async function smokeBootFailRecovery(page, cdp, sessionId) {
+  console.log("\n启动兜底：非致命错误后首帧必须把错误提示收回去");
+  const source = `(() => {
+    window.__smokeBootFailShown = false;
+    const watch = (hint) => {
+      if (!hint || hint.__smokeWatched) return;
+      hint.__smokeWatched = true;
+      if (!hint.hidden) window.__smokeBootFailShown = true;
+      new MutationObserver(() => {
+        if (!hint.hidden) window.__smokeBootFailShown = true;
+      }).observe(hint, { attributes: true, attributeFilter: ["hidden"] });
+    };
+    const mo = new MutationObserver(() => watch(document.getElementById("boot-fail")));
+    mo.observe(document, { childList: true, subtree: true });
+    // 页面的内联兜底脚本注册 window error 监听的瞬间，微任务里抛一个非致命错误：
+    // 此时 #boot 还在、首帧还没画，fail() 会先把 #boot-fail 显示出来。
+    const origAdd = window.addEventListener;
+    window.addEventListener = function (type, fn, opts) {
+      const result = origAdd.call(this, type, fn, opts);
+      if (type === "error" && !window.__smokeThrown) {
+        window.__smokeThrown = true;
+        queueMicrotask(function () { throw new Error("smoke: non-fatal pre-first-frame error"); });
+      }
+      return result;
+    };
+  })();`;
+  const added = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source }, sessionId);
+  try {
+    await page.reload();
+    const ready = await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 10000);
+    truthy("注入非致命错误后应用仍正常起来", ready === true);
+    await page.waitFor("document.querySelector('#boot-fail')?.hidden === true", 3000);
+    eq("错误提示确实先被显示过", await page.eval("window.__smokeBootFailShown === true"), true);
+    eq("首帧完成后 #boot-fail 收起", await page.eval("document.querySelector('#boot-fail')?.hidden === true"), true);
+  } finally {
+    await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: added.identifier }, sessionId);
+    await page.reload();
+    await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 10000);
+  }
+}
+
 /* ---------- 主流程 ---------- */
 
 async function main() {
@@ -547,6 +642,10 @@ async function main() {
     console.log("没找到 Edge/Chrome，跳过浏览器冒烟。");
     console.log("用 SMOKE_BROWSER 指定浏览器可执行文件路径，例如：");
     console.log('  SMOKE_BROWSER="C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" npm run smoke');
+    if (SMOKE_REQUIRE_BROWSER) {
+      bad("找不到浏览器（SMOKE_REQUIRE_BROWSER=1，必须失败）", "用 SMOKE_BROWSER 指定浏览器路径");
+      return 1;
+    }
     return 0;
   }
 
@@ -560,8 +659,12 @@ async function main() {
     const tail = lastLines(VITE_STDERR_FILE, 10);
     if (tail) console.log(`vite 输出末尾 10 行：\n${tail}`);
     killTree(dev.child);
-    await stopDevServer(dev.child);
-    rmSync(VITE_STDERR_FILE, { force: true });
+    await withTimeout(stopDevServer(dev.child), 8000, "stop dev server");
+    try {
+      rmSync(VITE_STDERR_FILE, { force: true });
+    } catch {
+      // 临时日志删不掉不影响结果
+    }
     return 0;
   }
   if (dev.reused) console.log("检测到该地址已有服务在监听，直接复用（结束后不会关它）。");
@@ -615,6 +718,7 @@ async function main() {
     await page.load(APP_URL);
     await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 10000);
 
+    await smokeBootFailRecovery(page, cdp, sessionId);
     await smokeDeferredPages(page);
 
     await smokeGreeting(page);
@@ -627,20 +731,24 @@ async function main() {
   } catch (error) {
     bad("冒烟脚本自身出错", error instanceof Error ? error.message : String(error));
   } finally {
-    cdp?.close();
+    if (cdp) await withTimeout(cdp.close(3000), 4000, "cdp.close");
     if (!KEEP) {
       killTree(browser);
       if (dev.child) {
-        const freed = await stopDevServer(dev.child);
-        if (!freed) console.log(`警告：端口 ${APP_PORT} 在清理后仍被占用。`);
+        const freed = await withTimeout(stopDevServer(dev.child), 8000, "stop dev server");
+        if (freed === false) console.log(`警告：端口 ${APP_PORT} 在清理后仍被占用。`);
       }
       try {
-        rmSync(profile, { recursive: true, force: true });
+        rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       } catch {
         // 浏览器还没退干净就下次再说
       }
     }
-    rmSync(VITE_STDERR_FILE, { force: true });
+    try {
+      rmSync(VITE_STDERR_FILE, { force: true });
+    } catch {
+      // 临时日志删不掉不影响结果
+    }
   }
 
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
@@ -653,7 +761,16 @@ async function main() {
 }
 
 main()
-  .then((code) => process.exit(code))
+  .then((code) => {
+    // 看门狗：main() 已结束但还有句柄拖着不退出时，15 秒后强制结束。
+    // 故意不 unref：这个定时器要能撑到把进程叫醒。
+    const watchdog = setTimeout(() => {
+      console.error("冒烟脚本在 main() 结束后 15 秒仍未退出，强制退出。");
+      process.exit(code);
+    }, 15000);
+    void watchdog;
+    process.exit(code);
+  })
   .catch((error) => {
     console.error(error);
     process.exit(1);

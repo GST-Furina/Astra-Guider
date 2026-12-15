@@ -107,6 +107,9 @@ export function bootReady(): void {
     boot.classList.add("boot-out");
     window.setTimeout(() => boot.remove(), BOOT_FADE_MS);
   }
+  // 启动兜底是「遇到任何错误就先提示」；首帧既然画好了，之前的误报要收回去
+  const hint = document.querySelector<HTMLElement>("#boot-fail");
+  if (hint) hint.hidden = true;
   void showWindow();
 }
 
