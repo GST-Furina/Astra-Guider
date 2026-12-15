@@ -2793,44 +2793,19 @@ main[data-page="home"] #map-legend {
 .wh-icon[data-kind="maintenance"] { --wh-color: var(--wh-maintenance); }
 .wh-icon[data-kind="restricted"] { --wh-color: var(--wh-restricted); }
 
-.wh-icon .wh-ring {
-  fill: none;
-  stroke: var(--wh-color);
-  stroke-width: 2;
-}
-
-.wh-icon .wh-band {
-  fill: none;
-  stroke: var(--wh-color);
-  stroke-width: 2.1;
-}
-
-.wh-icon .wh-band-flat {
-  stroke-width: 1.5;
-  opacity: 0.85;
-}
-
-.wh-icon .wh-arm {
+/* 图形来自原图遮罩（public/wormhole/*.png），颜色仍由类型变量决定 */
+.wh-icon .wh-img {
   fill: var(--wh-color);
-  stroke: none;
-}
-
-.wh-icon .wh-slash {
-  stroke: var(--wh-color);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-
-.wh-icon .wh-wrench {
-  fill: var(--wh-color);
-  stroke: var(--wh-color);
-  stroke-width: 1.1;
-  stroke-linecap: round;
 }
 
 .wh-icon[data-kind="maintenance"] {
   opacity: 0.68;
   filter: saturate(0.55);
+}
+
+.wh-icon .wh-lock-bg {
+  fill: var(--panel);
+  opacity: 0.85;
 }
 
 .wh-icon .wh-lock-body {
@@ -2858,16 +2833,12 @@ main[data-page="home"] #map-legend {
   cursor: pointer;
 }
 
-#map .worm-icon.selected .wh-ring,
-#map .worm-icon.selected .wh-band,
-#map .worm-icon.selected .wh-slash {
-  stroke-width: 2.8;
+#map .worm-icon.selected .wh-icon {
+  transform: scale(1.12);
 }
 
-#map .worm-icon.on .wh-ring,
-#map .worm-icon.on .wh-band,
-#map .worm-icon.on .wh-slash {
-  filter: drop-shadow(0 0 3px var(--wh-color));
+#map .worm-icon.on .wh-icon {
+  filter: drop-shadow(0 0 3px var(--wh-color)) brightness(1.15);
 }
 
 #map .worm-order circle {

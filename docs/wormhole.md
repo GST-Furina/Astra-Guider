@@ -4,14 +4,14 @@
 
 ## 四种类型
 
-| kind | 名称 | 图标（静态 SVG） | 可用性 |
+| kind | 名称 | 图标（示例图遮罩 + 类型色） | 可用性 |
 | --- | --- | --- | --- |
-| `stable` | 星门 / Star Gate | 紫色圆环 + 略倾斜穿过前方的窄带 | 人人可用，进默认方案 |
-| `natural` | 游隙 / Drift Rift | 青绿色三臂螺旋，中心留空 | 人人可进；固定出口未知，只在自选序列末尾 |
-| `maintenance` | 检修门 / Maintenance Gate | 灰琥珀色圆环 + 水平扁盘 + 小扳手，降饱和/不透明度 | 维护中，一律不可用 |
-| `restricted` | 限制级虫洞 / Restricted Wormhole | 红色圆环 + 贯穿并伸出圆环的斜线，无权限时右下角小锁 | 需要 U 级执舰资格或官方舰队（当前占位，恒为否） |
+| `stable` | 星门 / Star Gate | `星门.png`：近侧视黑洞 + 斜穿宽环带 | 人人可用，进默认方案 |
+| `natural` | 游隙 / Drift Rift | `游隙.png`：多臂漩涡吸积流 | 人人可进；固定出口未知，只在自选序列末尾 |
+| `maintenance` | 检修门 / Maintenance Gate | `检修中.png`：正侧视黑洞 + 水平吸积盘，降不透明度 | 维护中，一律不可用 |
+| `restricted` | 限制级虫洞 / Restricted Wormhole | `限制级虫洞.png`：细环 + 斜向光刃，无权限时右下角小锁 | 需要 U 级执舰资格或官方舰队（当前占位，恒为否） |
 
-图标库在 `src/ui/wormhole-icon.ts`（`wormholeIconOf(type)` → `{ shapes }`，`createWormholeSvg(type, { size, locked?, title? })`），颜色全部走 CSS 变量（`--warp` / `--wh-natural` / `--wh-maintenance` / `--wh-restricted`），不写死。星图上每条虫洞常驻显示：固定两端各一个图标，游隙只在入口一个；悬停 `title` 给出中英文名称、端点与状态。
+图标库在 `src/ui/wormhole-icon.ts`（`wormholeIconOf(type)` → 图片地址，`createWormholeSvg(type, { size, locked?, title? })`）：图形来自 `design/wormhole/types/` 的四张示例图，裁掉白框、按内容居中裁成正方形并转成透明底（亮度→alpha）后放在 `public/wormhole/{stable,natural,maintenance,restricted}.png`；渲染时把图片当 SVG `<mask>` 用、盖一块矩形上色，颜色仍走 CSS 变量（`--warp` / `--wh-natural` / `--wh-maintenance` / `--wh-restricted`），不写死。星图上每条虫洞常驻显示：固定两端各一个图标，游隙只在入口一个；悬停 `title` 给出中英文名称、端点与状态。
 
 ## 数据格式
 

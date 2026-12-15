@@ -859,7 +859,7 @@ export function initStarMap(
         g.dataset.side = marker.side;
 
         const title = wormholeTitle(marker, self, byId);
-        g.append(createWormholeSvg(marker.kind, { size: 24, locked: marker.locked, title }));
+        g.append(createWormholeSvg(marker.kind, { size: 26, locked: marker.locked, title }));
 
         const hit = svgEl("circle");
         hit.setAttribute("class", "worm-hit");
