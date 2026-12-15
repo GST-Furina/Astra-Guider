@@ -31,13 +31,33 @@ export interface RouteWeights {
   perSegment: number;
 }
 
-/** 虚构虫洞：双向，两端星 id 与通行代价。 */
+export type WormholeKind = "stable" | "natural" | "maintenance" | "restricted";
+
+/** 通行状况（保留字段）：默认 normal；今后可用来给成本乘系数。 */
+export type WormholeCondition = "normal" | "busy" | "congested";
+
+/** 虫洞成本 = 数据里的基础 cost × 状况系数。
+    当前数据只用 normal；busy / congested 先预留，暂未使用。 */
+export const CONDITION_COST: Record<WormholeCondition, number> = {
+  normal: 1,
+  busy: 1.5,
+  congested: 2.5,
+};
+
+/** 虚构虫洞：双向，通行代价。
+    - stable / maintenance / restricted：固定两端 from ↔ to；
+    - natural（游隙）：只有入口 from，出口从 exits 里抽，没有 to。 */
 export interface Wormhole {
+  id: string;
+  kind: WormholeKind;
   from: string;
-  to: string;
+  to?: string;
+  /** 仅 natural：候选出口恒星 id 数组 */
+  exits?: string[];
   cost: number;
+  condition: WormholeCondition;
   /** 虫洞在本作里都是虚构设施；界面统一标注 */
-  fictional?: boolean;
+  fictional: true;
 }
 
 /** 一段航程。
@@ -122,13 +142,15 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
   }
 
   for (const hole of options.wormholes ?? []) {
+    // 游隙没有固定出口，不进普通寻路（由 planWithWormholes / resolveNaturalExit 单独处理）
+    if (hole.kind === "natural" || !hole.to) continue;
     const a = byId.get(hole.from);
     const b = byId.get(hole.to);
     // 端点不在星表里：这条虫洞没有意义，直接跳过，也不去猜它的位置
     if (!a || !b || a.id === b.id) continue;
 
     const spanLy = distanceLy(a, b);
-    const wormholeCost = Math.max(0, hole.cost);
+    const wormholeCost = Math.max(0, hole.cost) * CONDITION_COST[hole.condition ?? "normal"];
     graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
     graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
   }

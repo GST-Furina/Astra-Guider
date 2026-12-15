@@ -22,6 +22,8 @@ import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/headin
 import { layoutSystem } from "../core/system.ts";
 import { shipFxOf } from "../core/shipfx.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
+import { canUseWormhole, defaultRouteWormholes } from "../core/access.ts";
+import { loadAccount } from "../core/account.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import {
   findTarget,
@@ -119,8 +121,6 @@ interface Elements {
   sub: HTMLSelectElement;
   radius: HTMLInputElement;
   radiusOut: HTMLElement;
-  warp: HTMLInputElement;
-  warpLabel: HTMLElement;
   call: HTMLButtonElement;
   go: HTMLButtonElement;
   stop: HTMLButtonElement;
@@ -152,7 +152,6 @@ let toId = "sirius";
 /** 选定终点后的细分目的地（systems.json 的 id）；空串 = 恒星本身 */
 let subId = "";
 let radiusLy = 9;
-let wormholeOn = false;
 let plans: RoutePlan[] = [];
 let selected = 0;
 let expanded = false;
@@ -560,9 +559,15 @@ function solve(reset: boolean): void {
     return;
   }
 
+  const account = loadAccount();
+  const usable = defaultRouteWormholes(WORMHOLES, account);
+  const excluded = WORMHOLES.filter(
+    (hole) => hole.kind !== "natural" && !canUseWormhole(hole.kind, account).ok,
+  );
   plans = planRoutes(STARS, fromId, toId, {
     radiusLy,
-    wormholes: wormholeOn ? WORMHOLES : null,
+    wormholes: usable,
+    excludedWormholes: excluded,
     planetStars: PLANET_STARS,
     supplyStars: SUPPLY_STARS,
   });
@@ -890,10 +895,14 @@ function syncWormholeIcons(): void {
   for (const segment of current()?.segments ?? []) {
     if (segment.type === "wormhole") active.push({ from: segment.from, to: segment.to });
   }
-  const key = `${wormholeOn}|${active.map((pair) => `${pair.from}>${pair.to}`).join(",")}`;
+  const key = `${active.map((pair) => `${pair.from}>${pair.to}`).join(",")}`;
   if (key === wormIconsKey) return;
   wormIconsKey = key;
-  map.setWormholes(wormholeOn, WORMHOLES, active);
+  const pairs = WORMHOLES.filter((hole) => hole.to !== undefined).map((hole) => ({
+    from: hole.from,
+    to: hole.to as string,
+  }));
+  map.setWormholes(true, pairs, active);
 }
 
 /** 折跃用双箭头、虫洞用螺旋：图例、方案卡、航段行共用同一个 SVG 图标。 */
@@ -955,7 +964,6 @@ function renderAll(): void {
 
   fillSelects();
   fillSubs();
-  ui.warpLabel.textContent = isEnglish() ? "Wormholes (fiction)" : "虫洞（虚构）";
   ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
   setGoLabel();
   ui.call.textContent = isEnglish() ? "Call a ship" : "叫船";
@@ -1300,8 +1308,6 @@ export function initRoute(): void {
   const sub = document.querySelector<HTMLSelectElement>("#sub");
   const radius = document.querySelector<HTMLInputElement>("#radius");
   const radiusOut = document.querySelector<HTMLElement>("#radius-out");
-  const warp = document.querySelector<HTMLInputElement>("#warp");
-  const warpLabel = document.querySelector<HTMLElement>("#warp-label");
   const call = document.querySelector<HTMLButtonElement>("#call");
   const go = document.querySelector<HTMLButtonElement>("#go");
   const stop = document.querySelector<HTMLButtonElement>("#stop");
@@ -1327,7 +1333,7 @@ export function initRoute(): void {
 
   if (
     !mapEl || !systemMapEl || !systemBack
-    || !from || !to || !sub || !radius || !radiusOut || !warp || !warpLabel
+    || !from || !to || !sub || !radius || !radiusOut
     || !call || !go || !stop || !legend || !plansEl || !segments || !info
     || !panel || !panelToggle
     || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
@@ -1337,7 +1343,7 @@ export function initRoute(): void {
   }
 
   ui = {
-    from, to, sub, radius, radiusOut, warp, warpLabel, call, go, stop,
+    from, to, sub, radius, radiusOut, call, go, stop,
     map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
     hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
     hudSkip, hudFollow, hudFollowLabel, hudScales,
@@ -1392,11 +1398,6 @@ export function initRoute(): void {
     radiusLy = Number(radius.value);
     restartRoute();
     if (ui) ui.radiusOut.textContent = formatDistance(radiusLy, getUnit());
-  });
-
-  warp.addEventListener("change", () => {
-    wormholeOn = warp.checked;
-    restartRoute();
   });
 
   call.addEventListener("click", () => {

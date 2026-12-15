@@ -1,44 +1,92 @@
 [
   {
+    "id": "gate-sun-altair",
+    "kind": "stable",
     "from": "sun",
     "to": "altair",
     "cost": 0.1,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-sirius-ross248",
+    "kind": "stable",
     "from": "sirius",
     "to": "ross248",
     "cost": 0.1,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-taucet-epsind",
+    "kind": "stable",
     "from": "taucet",
     "to": "epsind",
     "cost": 0.1,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-proxima-barnard",
+    "kind": "stable",
     "from": "proxima",
     "to": "barnard",
     "cost": 0.12,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-sirius-procyon",
+    "kind": "stable",
     "from": "sirius",
     "to": "procyon",
     "cost": 0.15,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-taucet-altair",
+    "kind": "stable",
     "from": "taucet",
     "to": "altair",
     "cost": 0.18,
+    "condition": "normal",
     "fictional": true
   },
   {
+    "id": "gate-luytens-teegarden",
+    "kind": "maintenance",
     "from": "luytens",
     "to": "teegarden",
     "cost": 0.1,
+    "condition": "normal",
+    "fictional": true
+  },
+  {
+    "id": "gate-sun-epsind",
+    "kind": "restricted",
+    "from": "sun",
+    "to": "epsind",
+    "cost": 0.12,
+    "condition": "normal",
+    "fictional": true
+  },
+  {
+    "id": "rift-luytens",
+    "kind": "natural",
+    "from": "luytens",
+    "exits": ["sun", "sirius", "taucet", "altair", "procyon"],
+    "cost": 0.1,
+    "condition": "normal",
+    "fictional": true
+  },
+  {
+    "id": "rift-teegarden",
+    "kind": "natural",
+    "from": "teegarden",
+    "exits": ["sun", "sirius", "epsind", "ross248", "barnard"],
+    "cost": 0.1,
+    "condition": "normal",
     "fictional": true
   }
 ]

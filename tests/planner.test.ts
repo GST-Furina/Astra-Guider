@@ -1,4 +1,4 @@
-/* 多航线规划：方案顺序、标签与实际结果、去重、绕圈、折跃冷却、虫洞开关与确定性。 */
+/* 多航线规划：方案顺序、标签与实际结果、去重、绕圈、折跃冷却、可用星门列表、已避开提示与确定性。 */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -6,6 +6,8 @@ import { test } from "node:test";
 import type { Star } from "../src/core/coords.ts";
 import { PLAN_OVERLAP_LIMIT, planRoutes, type RoutePlan } from "../src/core/planner.ts";
 import { FOLD_MAX_LY, edgeKey } from "../src/core/router.ts";
+import { EMPTY_ACCOUNT } from "../src/core/account.ts";
+import { defaultRouteWormholes } from "../src/core/access.ts";
 import { STARS, WORMHOLES } from "../src/data/catalog.ts";
 import { SYSTEMS } from "../src/data/systems.ts";
 
@@ -16,8 +18,11 @@ function at(id: string, d: number): Star {
   return { id, nameZh: id, nameEn: id, raDeg: 0, decDeg: 0, distanceLy: d, source: "test" };
 }
 
+/** 默认方案可用虫洞 = access.ts 过滤后的 stable（restricted 无权限） */
+const USABLE = defaultRouteWormholes(WORMHOLES, EMPTY_ACCOUNT);
+
 function options(radiusLy: number, wormholes = true) {
-  return { radiusLy, wormholes: wormholes ? WORMHOLES : null, supplyStars: SUPPLY, planetStars: PLANETS };
+  return { radiusLy, wormholes: wormholes ? USABLE : null, supplyStars: SUPPLY, planetStars: PLANETS };
 }
 
 function signatures(plans: RoutePlan[]): Set<string>[] {
@@ -32,7 +37,7 @@ function overlap(a: Set<string>, b: Set<string>): number {
   return common / Math.max(a.size, b.size);
 }
 
-test("方案条数：太阳→天狼星（半径 9、虫洞开）至少有 3 条，且不超过 7 条", () => {
+test("方案条数：太阳→天狼星（半径 9、有星门）至少有 3 条，且不超过 7 条", () => {
   const plans = planRoutes(STARS, "sun", "sirius", options(9));
 
   assert.ok(plans.length >= 3, `只找到 ${plans.length} 条`);
@@ -82,7 +87,7 @@ test("去重：任意两条方案的边重合不超过 70%", () => {
   }
 });
 
-test("不绕圈：全部 650 个起终点、虫洞开/关，节点序列都不重复（终点不例外）", () => {
+test("不绕圈：全部 650 个起终点、有/无星门，节点序列都不重复（终点不例外）", () => {
   for (const wormholes of [false, true]) {
     for (const from of STARS) {
       for (const to of STARS) {
@@ -97,7 +102,7 @@ test("不绕圈：全部 650 个起终点、虫洞开/关，节点序列都不�
           assert.equal(
             new Set(nodes).size,
             nodes.length,
-            `${from.id}→${to.id}（虫洞${wormholes ? "开" : "关"}）绕圈：${nodes.join(">")}`,
+            `${from.id}→${to.id}（星门${wormholes ? "有" : "无"}）绕圈：${nodes.join(">")}`,
           );
           assert.equal(nodes[0], from.id);
           assert.equal(nodes.at(-1), to.id);
@@ -127,10 +132,50 @@ test("全部方案都守住单段半径与折跃上限，且没有连续折跃",
   }
 });
 
-test("回归：太阳→天狼星、虫洞关，方案非空且都没有虫洞段", () => {
+test("回归：太阳→天狼星、不传可用虫洞，方案非空且都没有虫洞段", () => {
   const plans = planRoutes(STARS, "sun", "sirius", options(9, false));
   assert.ok(plans.length > 0);
   assert.ok(plans.every((plan) => plan.wormholeCount === 0));
+});
+
+test("已避开不可用虫洞：起终点间有更便宜的被排除虫洞时计数", () => {
+  const excluded = WORMHOLES.filter((hole) => hole.kind === "restricted");
+  const plans = planRoutes(STARS, "sun", "epsind", {
+    ...options(9),
+    excludedWormholes: excluded,
+  });
+  assert.ok(plans.length > 0);
+  for (const plan of plans) {
+    assert.ok(plan.totalCost > 0.12, "不经过限制级虫洞的方案成本应高于虫洞成本");
+    assert.ok(plan.avoidedWormholes >= 1, `${plan.kind} 没有标出已避开`);
+  }
+
+  // 限制级虫洞可用时不进 excluded，也不应算作「已避开」
+  const allowed = planRoutes(STARS, "sun", "epsind", options(9));
+  for (const plan of allowed) {
+    if (plan.kind === "wormhole") continue;
+    assert.equal(plan.avoidedWormholes, 0);
+  }
+});
+
+test("检修门不在可用列表：默认方案不用它", () => {
+  const usable = defaultRouteWormholes(WORMHOLES, EMPTY_ACCOUNT);
+  assert.equal(usable.some((hole) => hole.kind === "maintenance"), false);
+  const plans = planRoutes(STARS, "luytens", "teegarden", options(9));
+  for (const plan of plans) {
+    for (const segment of plan.segments) {
+      if (segment.type === "wormhole") {
+        assert.ok(
+          usable.some(
+            (hole) =>
+              (hole.from === segment.from && hole.to === segment.to) ||
+              (hole.from === segment.to && hole.to === segment.from),
+          ),
+          "默认方案用了不在可用列表里的虫洞",
+        );
+      }
+    }
+  }
 });
 
 test("起终点相同或未知：返回空数组", () => {

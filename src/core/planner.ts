@@ -6,6 +6,7 @@
 
 import type { Star } from "./coords.ts";
 import {
+  CONDITION_COST,
   TRAVEL_COST,
   edgeKey,
   findRoute,
@@ -36,11 +37,16 @@ export interface RoutePlan {
   totalCost: number;
   /** 途经的中间恒星（不含起终点） */
   via: string[];
+  /** 这条方案避开了几个「本可缩短路线」的不可用虫洞（检修 / 无权限） */
+  avoidedWormholes: number;
 }
 
 export interface PlannerOptions {
   radiusLy: number;
+  /** 当前可用的虫洞（由调用方按权限过滤：stable，以及有权限时的 restricted） */
   wormholes?: Wormhole[] | null;
+  /** 被排除的不可用虫洞（检修 / 无权限的限制级），只用于方案卡上的「已避开」提示 */
+  excludedWormholes?: Wormhole[] | null;
   /** 恒星间补给站 / 中转站所在的恒星 id */
   supplyStars?: Iterable<string>;
   /** 有行星的恒星 id，供「观光」方案使用 */
@@ -82,7 +88,29 @@ const WORMHOLE_FIRST: RouteWeights = {
   foldPerLy: 1.4,
 };
 
-function toPlan(kind: PlanKind, route: RouteResult): RoutePlan {
+/**
+ * 「已避开」的简单口径：方案起终点之间有一条被排除的虫洞（检修 / 无权限的限制级），
+ * 且直接走这条虫洞的通行成本（基础 cost × 状况系数）低于方案总成本 —— 就用得上它。
+ * 可以有多条同端点的被排除虫洞，按条数计。
+ */
+export function avoidedWormholeCount(
+  fromId: string,
+  toId: string,
+  totalCost: number,
+  excluded: readonly Wormhole[] | null | undefined,
+): number {
+  let count = 0;
+  for (const hole of excluded ?? []) {
+    if (hole.kind === "natural" || !hole.to) continue;
+    const connects = (hole.from === fromId && hole.to === toId) || (hole.from === toId && hole.to === fromId);
+    if (!connects) continue;
+    const cost = Math.max(0, hole.cost) * CONDITION_COST[hole.condition ?? "normal"];
+    if (cost < totalCost) count += 1;
+  }
+  return count;
+}
+
+function toPlan(kind: PlanKind, route: RouteResult, avoided: number): RoutePlan {
   const via = route.segments.slice(1).map((segment) => segment.from);
   return {
     kind,
@@ -94,6 +122,7 @@ function toPlan(kind: PlanKind, route: RouteResult): RoutePlan {
     totalDistanceLy: route.totalDistanceLy,
     totalCost: route.totalCost,
     via,
+    avoidedWormholes: avoided,
   };
 }
 
@@ -185,6 +214,9 @@ export function planRoutes(
 
   const plans: RoutePlan[] = [];
   const signatures: Set<string>[] = [];
+  const excluded = options.excludedWormholes ?? null;
+  const planOf = (kind: PlanKind, route: RouteResult): RoutePlan =>
+    toPlan(kind, route, avoidedWormholeCount(fromId, toId, route.totalCost, excluded));
 
   const push = (plan: RoutePlan | null, require?: (plan: RoutePlan) => boolean): void => {
     if (!plan || plans.length >= MAX_PLANS) return;
@@ -200,20 +232,20 @@ export function planRoutes(
   };
 
   const recommended = findRoute(stars, fromId, toId, options);
-  push(recommended ? toPlan("recommended", recommended) : null);
+  push(recommended ? planOf("recommended", recommended) : null);
 
   const cruise = findRoute(stars, fromId, toId, options, CRUISE_ONLY);
-  push(cruise ? toPlan("cruise-shortest", cruise) : null, (plan) =>
+  push(cruise ? planOf("cruise-shortest", cruise) : null, (plan) =>
     plan.segments.every((segment) => segment.type === "cruise"));
 
   const wormhole = findRoute(stars, fromId, toId, options, WORMHOLE_FIRST);
-  push(wormhole ? toPlan("wormhole", wormhole) : null, (plan) => plan.wormholeCount > 0);
+  push(wormhole ? planOf("wormhole", wormhole) : null, (plan) => plan.wormholeCount > 0);
 
   const fewest = findRoute(stars, fromId, toId, options, FEWEST);
-  push(fewest ? toPlan("fewest", fewest) : null);
+  push(fewest ? planOf("fewest", fewest) : null);
 
   const fold = findRoute(stars, fromId, toId, options, FOLD_FIRST);
-  push(fold ? toPlan("fold", fold) : null, (plan) => plan.foldCount > 0);
+  push(fold ? planOf("fold", fold) : null, (plan) => plan.foldCount > 0);
 
   // 经补给站：逐个补给星算 from→via→to，取总代价最低且合法的一条
   let bestSupply: RouteResult | null = null;
@@ -223,7 +255,7 @@ export function planRoutes(
     if (!joined) continue;
     if (!bestSupply || joined.totalCost < bestSupply.totalCost) bestSupply = joined;
   }
-  push(bestSupply ? toPlan("supply", bestSupply) : null, (plan) =>
+  push(bestSupply ? planOf("supply", bestSupply) : null, (plan) =>
     plan.via.some((id) => new Set(options.supplyStars ?? []).has(id)));
 
   // 观光：途经有行星的恒星（不含起终点）
@@ -235,7 +267,7 @@ export function planRoutes(
     if (!joined) continue;
     if (!bestSight || joined.totalCost < bestSight.totalCost) bestSight = joined;
   }
-  push(bestSight ? toPlan("sightseeing", bestSight) : null, (plan) =>
+  push(bestSight ? planOf("sightseeing", bestSight) : null, (plan) =>
     plan.via.some((id) => planets.includes(id)));
 
   // 备选：把已用过的边加惩罚再跑，最多 12 轮，够 3 条即停。
@@ -253,7 +285,7 @@ export function planRoutes(
     const alternative = findRoute(stars, fromId, toId, options, TRAVEL_COST, penalties);
     if (!alternative) break;
 
-    push(toPlan("alternative", alternative));
+    push(planOf("alternative", alternative));
 
     for (const segment of alternative.segments) {
       const key = edgeKey({ to: segment.to, type: segment.type }, segment.from);
