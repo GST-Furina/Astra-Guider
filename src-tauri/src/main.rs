@@ -3,5 +3,6 @@
 
 fn main() {
     astra_guider_lib::mark_process_start();
+    astra_guider_lib::splash::show();
     astra_guider_lib::run()
 }

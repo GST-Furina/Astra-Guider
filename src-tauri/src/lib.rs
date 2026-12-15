@@ -2,6 +2,8 @@
 // 第八步E：加了启动时间戳与一个 boot_clock 命令，给前端把打点换算到「进程启动」这条时间线上。
 // 时间戳只在设了 ASTRA_PERF_LOG 环境变量时才输出，正常启动不写任何日志。
 
+pub mod splash;
+
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -48,6 +50,9 @@ fn boot_ready(window: tauri::WebviewWindow) {
     boot_log("boot_ready");
     if let Err(err) = window.show() {
         eprintln!("[boot] show window failed: {err}");
+    } else {
+        // 主窗口已经出现，原生启动画面立刻退场。
+        splash::destroy();
     }
     boot_log("window_shown");
 }
@@ -99,6 +104,9 @@ pub fn run() {
                     if !fallback.is_visible().unwrap_or(false) {
                         boot_log("window_shown_by_fallback");
                         let _ = fallback.show();
+                    }
+                    if fallback.is_visible().unwrap_or(false) {
+                        splash::destroy();
                     }
                 });
             }
