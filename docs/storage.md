@@ -15,7 +15,7 @@
 | `astra:account` | JSON 对象（白名单字段） | 认证后的本地账户档案：`verified`、`role`（`user`/`captain`）、`accountNo`、`name`、`nationality` 等；只存白名单字段，`boarding` 等旧字段会被清理。 | `src/core/account.ts` |
 | `astra:currency` | 币种代码字符串，如 `CNY` | 钱包当前选择的显示币种。 | `src/ui/wallet.ts` |
 | `astra:lang` | `zh` / `en` | 界面语言。 | `src/ui/lang.ts` |
-| `astra:orders` | JSON 数组 | 航程订单列表（订单簿）。 | `src/core/orders.ts` |
+| `astra:orders` | JSON 数组 | 航程订单列表（订单簿）；订单含 `planKind`，游隙冒险路线额外写可选 `landedAt`（实际落点恒星 id），旧数据缺省兼容。 | `src/core/orders.ts` |
 | `astra:pins` | JSON 数组 | 星图上固定/收藏的坐标点，最多保留最近若干条。 | `src/core/pins.ts` |
 | `astra:ship` | 舰船 id 字符串 | 当前选择的舰船。 | `src/ui/ships.ts` |
 | `astra:shipSize` | `small` / `medium` / `large` | 星图上舰身显示大小。 | `src/ui/settings.ts` |

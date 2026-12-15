@@ -2,8 +2,18 @@
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
 import { distanceLy, projectTopDown } from "../core/coords.ts";
-import { planRoutes, type PlanKind, type RoutePlan } from "../core/planner.ts";
-import type { SegmentType } from "../core/router.ts";
+import {
+  planRoutes,
+  planWithWormholes,
+  resolveNaturalExit,
+  MAX_CUSTOM_WORMHOLES,
+  type CustomPlanReason,
+  type PlanKind,
+  type RoutePlan,
+  type WormholeEntrySide,
+  type WormholeStep,
+} from "../core/planner.ts";
+import type { Segment, SegmentType, Wormhole, WormholeKind } from "../core/router.ts";
 import { formatDistance, formatSystemDistance } from "../core/units.ts";
 import {
   advance,
@@ -52,8 +62,9 @@ import {
   initSystemMap,
   type StarMapHandle,
   type SystemMapHandle,
-  type WormholeLink,
+  type WormholeMarker,
 } from "./starmap.ts";
+import { createWormholeSvg } from "./wormhole-icon.ts";
 
 const BY_ID = new Map(STARS.map((star) => [star.id, star]));
 /** 下拉框按距离排序，太阳在最前 */
@@ -78,6 +89,87 @@ export const PLAN_LABELS: Record<PlanKind, Bilingual> = {
   supply: { zh: "经补给站", en: "Via a depot" },
   sightseeing: { zh: "观光", en: "Sightseeing" },
   alternative: { zh: "备选", en: "Alternative" },
+  custom: { zh: "指定虫洞", en: "Custom wormhole" },
+  adventure: { zh: "冒险路线", en: "Adventure route" },
+};
+
+/** 四种虫洞的显示名（不写「虫洞」后缀时也用这个）。 */
+export const WORMHOLE_KIND_LABELS: Record<WormholeKind, Bilingual> = {
+  stable: { zh: "星门", en: "Star Gate" },
+  natural: { zh: "游隙", en: "Drift Rift" },
+  maintenance: { zh: "检修门", en: "Maintenance Gate" },
+  restricted: { zh: "限制级虫洞", en: "Restricted Wormhole" },
+};
+
+/** 方案卡 / HUD / 提示里的“虫洞（类型）”。 */
+function wormholeTypeLabel(kind: WormholeKind): Bilingual {
+  const name = WORMHOLE_KIND_LABELS[kind] ?? WORMHOLE_KIND_LABELS.stable;
+  return {
+    zh: `虫洞（${name.zh}）`,
+    en: `wormhole (${name.en})`,
+  };
+}
+
+function wormholeOf(id: string): Wormhole | null {
+  return WORMHOLES.find((hole) => hole.id === id) ?? null;
+}
+
+/** 虫洞显示名：类型 · 端点A ↔ 端点B（游隙只写入口）。 */
+function wormholeName(hole: Wormhole): string {
+  const kind = WORMHOLE_KIND_LABELS[hole.kind];
+  const en = isEnglish();
+  const head = en ? kind.en : kind.zh;
+  if (hole.kind === "natural" || !hole.to) {
+    return en ? `${head} · entry ${nameOf(hole.from)}` : `${head} · 入口 ${nameOf(hole.from)}`;
+  }
+  return `${head} · ${nameOf(hole.from)} ↔ ${nameOf(hole.to)}`;
+}
+
+/** 指定方向的虫洞名称：类型 · 入口 → 出口。 */
+function wormholeDirectionName(hole: Wormhole, entry: WormholeEntrySide): string {
+  const kind = WORMHOLE_KIND_LABELS[hole.kind];
+  const en = isEnglish();
+  const head = en ? kind.en : kind.zh;
+  if (hole.kind === "natural" || !hole.to) {
+    return en ? `${head} · entry ${nameOf(hole.from)} → ?` : `${head} · 入口 ${nameOf(hole.from)} → ?`;
+  }
+  const from = entry === "from" ? hole.from : hole.to;
+  const to = entry === "from" ? hole.to : hole.from;
+  return `${head} · ${nameOf(from)} → ${nameOf(to)}`;
+}
+
+/** 选择虫洞被拒绝（维护 / 无权限 / 上限等）时的双语提示。 */
+function wormholeDenyMessage(hole: Wormhole, account = loadAccount()): Bilingual | null {
+  const access = canUseWormhole(hole.kind, account);
+  if (access.ok) return null;
+  if (hole.kind === "maintenance" || access.reason === "维护中") {
+    return {
+      zh: "检修门维护中，暂不可用",
+      en: "The Maintenance Gate is under maintenance and unavailable.",
+    };
+  }
+  if (hole.kind === "restricted") {
+    return {
+      zh: "限制级虫洞需要 U 级执舰资格",
+      en: "Restricted Wormholes require Grade U command qualification.",
+    };
+  }
+  return {
+    zh: "这个虫洞暂不可用",
+    en: "This wormhole is unavailable.",
+  };
+}
+
+const CUSTOM_REASON_MESSAGES: Record<CustomPlanReason, Bilingual> = {
+  empty: { zh: "请先选择至少一个虫洞", en: "Select at least one wormhole first." },
+  tooMany: { zh: "最多选择 4 个虫洞", en: "You can select at most 4 wormholes." },
+  unknown: { zh: "所选虫洞不存在", en: "The selected wormhole does not exist." },
+  unavailable: { zh: "所选虫洞暂不可用", en: "The selected wormhole is unavailable." },
+  maintenance: { zh: "检修门维护中，暂不可用", en: "The Maintenance Gate is under maintenance and unavailable." },
+  restricted: { zh: "限制级虫洞需要 U 级执舰资格", en: "Restricted Wormholes require Grade U command qualification." },
+  naturalNotLast: { zh: "游隙只能排在最后", en: "The Drift Rift must be the last wormhole." },
+  unreachable: { zh: "无法按所选虫洞到达终点", en: "Cannot reach the destination through the selected wormholes." },
+  loop: { zh: "按所选虫洞走会绕圈，已放弃", en: "The selected wormholes would make the route loop." },
 };
 
 const TYPE_LABELS: Record<SegmentType, Bilingual> = {
@@ -144,6 +236,10 @@ interface Elements {
   hudScales: HTMLButtonElement[];
   systemMap: SVGSVGElement;
   systemBack: HTMLButtonElement;
+  wormList: HTMLElement;
+  wormAdd: HTMLSelectElement;
+  wormApply: HTMLButtonElement;
+  wormClear: HTMLButtonElement;
 }
 
 let ui: Elements | null = null;
@@ -152,7 +248,11 @@ let toId = "sirius";
 /** 选定终点后的细分目的地（systems.json 的 id）；空串 = 恒星本身 */
 let subId = "";
 let radiusLy = 9;
+/** 默认方案在前、指定虫洞路线在后；selected 是合并列表里的下标。 */
 let plans: RoutePlan[] = [];
+let defaultCount = 0;
+/** 用户选中的虫洞序列（最多 4 条，游隙只能在末尾）。 */
+let selection: WormholeStep[] = [];
 let selected = 0;
 let expanded = false;
 let map: StarMapHandle | null = null;
@@ -169,6 +269,8 @@ let shipHeading = 0;
 let headingLeg = -1;
 /** 本次飞行的峰值速度，用来把尾焰强度归一化到 0–1。 */
 let peakSpeed = 0;
+/** 游隙冒险路线本次出发抽到的出口；revealed 之前星图只画到入口。 */
+let adventureReveal: { plan: RoutePlan; exitId: string; segments: Segment[]; revealed: boolean } | null = null;
 
 // —— 航程订单（第八步D）：只在出发/到站/停止/叫船四个节点上记账，飞行逻辑一律不动 ——
 
@@ -181,6 +283,10 @@ function selectedKind(): PlanKind {
 function currentVoyageRoute(): VoyageRoute {
   const route: VoyageRoute = { fromId, toId, planKind: selectedKind() };
   if (subId !== "") route.subId = subId;
+  const plan = current();
+  if (plan?.kind === "adventure" && adventureReveal && adventureReveal.plan === plan) {
+    route.landedAt = adventureReveal.exitId;
+  }
   return route;
 }
 
@@ -344,6 +450,22 @@ function current(): RoutePlan | null {
   return plans[selected] ?? null;
 }
 
+/** 方案当前该画出来的航段：游隙揭晓前只有到入口的前缀，揭晓后才是整条路线。 */
+function segmentsOf(plan: RoutePlan | null): Segment[] {
+  if (!plan) return [];
+  if (plan.kind !== "adventure") return plan.segments;
+  if (adventureReveal && adventureReveal.plan === plan && adventureReveal.revealed) {
+    return adventureReveal.segments;
+  }
+  return plan.segments;
+}
+
+/** 游隙路线在本帧是否还没揭晓（入口旁要挂 ?）。 */
+function adventureHidden(plan: RoutePlan | null): boolean {
+  return plan !== null && plan.kind === "adventure" && plan.adventure !== undefined
+    && !(adventureReveal && adventureReveal.plan === plan && adventureReveal.revealed);
+}
+
 function frameNow(): FlightFrame | null {
   return flight && fstate ? frameOf(fstate) : null;
 }
@@ -357,8 +479,9 @@ function previewFrame(): FlightFrame | null {
   }
 
   const plan = current();
-  if (!plan || plan.segments.length === 0) return null;
-  return frameOf(initialState(buildFlight(plan.segments, 1)));
+  const segs = segmentsOf(plan);
+  if (!plan || segs.length === 0) return null;
+  return frameOf(initialState(buildFlight(segs, 1)));
 }
 
 /** 本帧应该朝向的角度。永不返回 null：折跃/虫洞转场中保持进入前的朝向，
@@ -377,7 +500,7 @@ let headingLegsCache: { plan: RoutePlan; legs: HeadingLeg[] } | null = null;
 function headingLegsOf(plan: RoutePlan): HeadingLeg[] {
   if (headingLegsCache && headingLegsCache.plan === plan) return headingLegsCache.legs;
   // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
-  const legs = buildHeadingLegs(plan.segments, (id) => {
+  const legs = buildHeadingLegs(segmentsOf(plan), (id) => {
     const star = BY_ID.get(id);
     return star ? projectTopDown(star) : null;
   });
@@ -448,7 +571,11 @@ function renderHud(frame: FlightFrame, force = false): void {
   ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
   ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
   const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;
-  const legNote = legType ? ` · ${t(LEG_TYPE_LABELS[legType])}` : "";
+  const legNote = legType === "fold"
+    ? ` · ${t(LEG_TYPE_LABELS.fold)}`
+    : legType === "wormhole"
+      ? ` · ${t(wormholeTypeLabel(frame.wormholeKind ?? "stable"))}`
+      : "";
   ui.hudLeg.textContent = `${frame.legIndex + 1}/${flight.legs.length}${legNote}`;
 }
 
@@ -518,7 +645,7 @@ export function place(): void {
 
 function labeledStars(): Set<string> {
   const labeled = new Set<string>(["sun", fromId, toId]);
-  for (const segment of current()?.segments ?? []) {
+  for (const segment of segmentsOf(current())) {
     labeled.add(segment.from);
     labeled.add(segment.to);
   }
@@ -531,13 +658,15 @@ function applyMap(): void {
   const from = BY_ID.get(fromId);
   const to = BY_ID.get(toId);
   const direct = from && to ? distanceLy(from, to) : 0;
-  map.setPlans(plans.map((plan) => plan.segments), selected, direct, labeledStars());
+  map.setPlans(plans.map((plan) => segmentsOf(plan)), selected, direct, labeledStars());
+  const plan = current();
+  map.setUnknownExit(adventureHidden(plan) && plan?.adventure ? plan.adventure.entryId : null);
   place();
 }
 
-/** 重新规划；reset 为真时回到起点并清掉临时消息。 */
-function solve(reset: boolean): void {
-  if (!ui) return;
+/** 重新规划；reset 为真时回到起点并清掉临时消息。返回指定虫洞路线失败的原因（没有失败为 null）。 */
+function solve(reset: boolean): CustomPlanReason | null {
+  if (!ui) return null;
 
   // 起终点相同：没有“航线”可规划。选了系内目标就只飞系内（从恒星中心出发）。
   if (fromId === toId) {
@@ -547,8 +676,10 @@ function solve(reset: boolean): void {
       stopFlight();
       progress = 0;
       plans = [];
+      defaultCount = 0;
       selected = 0;
       message = null;
+      adventureReveal = null;
     }
     if (inSystem) {
       sysLegs = 1;
@@ -556,7 +687,7 @@ function solve(reset: boolean): void {
     }
     setGoLabel();
     applyMap();
-    return;
+    return null;
   }
 
   const account = loadAccount();
@@ -564,22 +695,40 @@ function solve(reset: boolean): void {
   const excluded = WORMHOLES.filter(
     (hole) => hole.kind !== "natural" && !canUseWormhole(hole.kind, account).ok,
   );
-  plans = planRoutes(STARS, fromId, toId, {
+  const defaults = planRoutes(STARS, fromId, toId, {
     radiusLy,
     wormholes: usable,
     excludedWormholes: excluded,
     planetStars: PLANET_STARS,
     supplyStars: SUPPLY_STARS,
   });
+  defaultCount = defaults.length;
+
+  let extras: RoutePlan[] = [];
+  let reason: CustomPlanReason | null = null;
+  if (selection.length > 0) {
+    const custom = planWithWormholes(STARS, fromId, toId, selection, {
+      radiusLy,
+      availableWormholes: usable,
+      allWormholes: WORMHOLES,
+    });
+    extras = custom.plans;
+    reason = custom.reason ?? null;
+  }
+  plans = [...defaults, ...extras];
   if (selected >= plans.length) selected = 0;
 
   if (reset) {
     stopFlight();
     progress = 0;
     message = null;
+    selected = 0;
+    adventureReveal = null;
+    map?.setUnknownExit(null);
   }
 
   applyMap();
+  return reason;
 }
 
 function distanceSummary(kind: SegmentType, plan: RoutePlan): string {
@@ -617,7 +766,7 @@ function renderPlans(): void {
     return;
   }
 
-  const shown = expanded ? plans : plans.slice(0, 5);
+  const shownDefault = expanded ? plans.slice(0, defaultCount) : plans.slice(0, Math.min(5, defaultCount));
   const cards: HTMLElement[] = [];
 
   if (plans.length === 0 && fromId !== toId) {
@@ -627,53 +776,18 @@ function renderPlans(): void {
     cards.push(empty);
   }
 
-  for (const [index, plan] of shown.entries()) {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = index === selected ? "plan-card on" : "plan-card";
-    card.disabled = locked();
-    card.setAttribute("aria-pressed", String(index === selected));
-
-    const head = document.createElement("span");
-    head.className = "plan-head";
-    const title = document.createElement("span");
-    title.className = "plan-title";
-    if (plan.foldCount > 0) title.append(routeIcon("fold"));
-    if (plan.wormholeCount > 0) title.append(routeIcon("wormhole"));
-    const name = document.createElement("span");
-    name.className = "plan-name";
-    name.textContent = t(PLAN_LABELS[plan.kind]);
-    title.append(name);
-    head.append(title);
-
-    const stats = document.createElement("span");
-    stats.className = "plan-stats";
-    stats.textContent = isEnglish()
-      ? `cruise ${distanceSummary("cruise", plan)} · fold ${distanceSummary("fold", plan)} (${plan.foldCount}) · wormholes ${plan.wormholeCount}`
-      : `巡航 ${distanceSummary("cruise", plan)} · 折跃 ${distanceSummary("fold", plan)}（${plan.foldCount} 次）· 虫洞 ${plan.wormholeCount} 次`;
-
-    card.append(head, stats);
-
-    if (plan.via.length > 0) {
-      const via = document.createElement("span");
-      via.className = "plan-via";
-      const names = plan.via.map(nameOf);
-      const shownVia = names.length > 4 ? `${names.slice(0, 4).join(" · ")} …` : names.join(" · ");
-      via.textContent = `${isEnglish() ? "via" : "途经"} ${shownVia}`;
-      card.append(via);
-    }
-
-    card.addEventListener("click", () => choosePlan(index));
-    cards.push(card);
+  for (const plan of shownDefault) {
+    const index = plans.indexOf(plan);
+    cards.push(buildPlanCard(plan, index));
   }
 
-  if (plans.length > 5) {
+  if (defaultCount > 5) {
     const more = document.createElement("button");
     more.type = "button";
     more.className = "pick plan-more";
     more.textContent = expanded
       ? (isEnglish() ? "Show fewer" : "收起方案")
-      : (isEnglish() ? `Show all ${plans.length}` : `展开全部 ${plans.length} 条`);
+      : (isEnglish() ? `Show all ${defaultCount}` : `展开全部 ${defaultCount} 条`);
     more.addEventListener("click", () => {
       expanded = !expanded;
       renderPlans();
@@ -681,8 +795,129 @@ function renderPlans(): void {
     cards.push(more);
   }
 
+  // 额外路线单独成组：指定虫洞路线（N）
+  const custom = plans.slice(defaultCount);
+  if (custom.length > 0) {
+    const groupTitle = document.createElement("div");
+    groupTitle.className = "plan-group-title";
+    groupTitle.textContent = isEnglish()
+      ? `Custom wormhole routes (${custom.length})`
+      : `指定虫洞路线（${custom.length}）`;
+    cards.push(groupTitle);
+    for (const plan of custom) {
+      cards.push(buildPlanCard(plan, plans.indexOf(plan)));
+    }
+  }
+
   ui.plans.replaceChildren(...cards);
   syncWormholeIcons();
+}
+
+/** 一张方案卡：类型、统计、游隙冒险的出口/风险、已避开提示与途经恒星。 */
+function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = index === selected ? "plan-card on" : "plan-card";
+  card.disabled = locked();
+  card.setAttribute("aria-pressed", String(index === selected));
+
+  const head = document.createElement("span");
+  head.className = "plan-head";
+  const title = document.createElement("span");
+  title.className = "plan-title";
+  if (plan.foldCount > 0) title.append(routeIcon("fold"));
+  const kinds = wormholeKindCounts(plan);
+  for (const kind of kinds.keys()) {
+    title.append(createWormholeSvg(kind, { size: 18 }));
+  }
+  const name = document.createElement("span");
+  name.className = "plan-name";
+  name.textContent = t(PLAN_LABELS[plan.kind] ?? PLAN_LABELS.alternative);
+  title.append(name);
+  if (plan.kind === "adventure") {
+    const risk = document.createElement("span");
+    risk.className = "plan-tag risk";
+    risk.textContent = isEnglish() ? "Risky" : "有风险";
+    title.append(risk);
+  }
+  head.append(title);
+
+  const stats = document.createElement("span");
+  stats.className = "plan-stats";
+  const kindParts: string[] = [];
+  for (const [kind, count] of kinds) {
+    const label = WORMHOLE_KIND_LABELS[kind];
+    kindParts.push(isEnglish() ? `${label.en} ${count}` : `${label.zh} ${count}`);
+  }
+  const wormText = plan.wormholeCount > 0 && kindParts.length > 0
+    ? (isEnglish()
+      ? `wormholes ${plan.wormholeCount} (${kindParts.join(", ")})`
+      : `虫洞 ${plan.wormholeCount} 次（${kindParts.join("、")}）`)
+    : (isEnglish() ? "wormholes 0" : "虫洞 0 次");
+  stats.textContent = isEnglish()
+    ? `cruise ${distanceSummary("cruise", plan)} · fold ${distanceSummary("fold", plan)} (${plan.foldCount}) · ${wormText}`
+    : `巡航 ${distanceSummary("cruise", plan)} · 折跃 ${distanceSummary("fold", plan)}（${plan.foldCount} 次）· ${wormText}`;
+
+  card.append(head, stats);
+
+  if (plan.kind === "adventure" && plan.adventure) {
+    const adv = plan.adventure;
+    const unknown = document.createElement("span");
+    unknown.className = "plan-stats";
+    unknown.textContent = isEnglish()
+      ? `Exit unknown (${adv.candidates.length} candidate${adv.candidates.length === 1 ? "" : "s"})`
+      : `出口未知（候选 ${adv.candidates.length} 个）`;
+    const range = document.createElement("span");
+    range.className = "plan-stats";
+    const durations = adv.candidates.map((candidate) => buildFlight(candidate.segments, 1).duration);
+    const min = Math.min(...durations);
+    const max = Math.max(...durations);
+    range.textContent = isEnglish()
+      ? `Estimated time ${formatDuration(min)}–${formatDuration(max)}`
+      : `预计耗时 ${formatDuration(min)}–${formatDuration(max)}`;
+    card.append(unknown, range);
+  }
+
+  if (plan.avoidedWormholes > 0) {
+    const avoided = document.createElement("span");
+    avoided.className = "plan-stats plan-avoided";
+    avoided.textContent = isEnglish()
+      ? `Avoided ${plan.avoidedWormholes} unavailable wormhole${plan.avoidedWormholes === 1 ? "" : "s"}`
+      : `已避开 ${plan.avoidedWormholes} 个不可用虫洞`;
+    card.append(avoided);
+  }
+
+  if (plan.via.length > 0) {
+    const via = document.createElement("span");
+    via.className = "plan-via";
+    const names = plan.via.map(nameOf);
+    const shownVia = names.length > 4 ? `${names.slice(0, 4).join(" · ")} …` : names.join(" · ");
+    via.textContent = `${isEnglish() ? "via" : "途经"} ${shownVia}`;
+    card.append(via);
+  }
+
+  card.addEventListener("click", () => choosePlan(index));
+  return card;
+}
+
+/** 方案里用到的虫洞按类型计数（星门 / 游隙 / 限制级…）。 */
+function wormholeKindCounts(plan: RoutePlan): Map<WormholeKind, number> {
+  const counts = new Map<WormholeKind, number>();
+  for (const segment of segmentsOf(plan)) {
+    if (segment.type !== "wormhole") continue;
+    const kind = segment.wormholeKind ?? "stable";
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** 时长文案：秒 / 分秒。 */
+function formatDuration(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  if (total < 60) return `${total}s`;
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  return `${m}m ${sec}s`;
 }
 
 /** 航段列表（按选中方案）。 */
@@ -719,12 +954,15 @@ function renderSegments(): void {
     return;
   }
 
-  for (const segment of plan?.segments ?? []) {
+  for (const segment of segmentsOf(plan)) {
     const row = document.createElement("div");
     row.className = `seg ${segment.type}`;
 
     const leg = document.createElement("span");
-    leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${t(TYPE_LABELS[segment.type])}`;
+    const typeText = segment.type === "wormhole"
+      ? t(wormholeTypeLabel(segment.wormholeKind ?? "stable"))
+      : t(TYPE_LABELS[segment.type]);
+    leg.textContent = `${nameOf(segment.from)} → ${nameOf(segment.to)}　${typeText}`;
 
     const distance = document.createElement("span");
     // 虫洞不吃距离：显示两端星的真实直线距离，总距离只统计真正飞过的巡航 + 折跃
@@ -732,6 +970,20 @@ function renderSegments(): void {
       ? `${isEnglish() ? "spans" : "跨越"} ${formatDistance(segment.spanLy, unit)}`
       : formatDistance(segment.distanceLy, unit);
 
+    row.append(leg, distance);
+    rows.push(row);
+  }
+
+  // 游隙还没揭晓：只画到入口，下一段出口未知
+  if (plan?.kind === "adventure" && plan.adventure && adventureHidden(plan)) {
+    const row = document.createElement("div");
+    row.className = "seg wormhole unknown";
+    const leg = document.createElement("span");
+    leg.textContent = isEnglish()
+      ? `? exit unknown (${plan.adventure.candidates.length} candidate${plan.adventure.candidates.length === 1 ? "" : "s"})`
+      : `? 出口未知（候选 ${plan.adventure.candidates.length} 个）`;
+    const distance = document.createElement("span");
+    distance.textContent = "?";
     row.append(leg, distance);
     rows.push(row);
   }
@@ -762,7 +1014,7 @@ function renderSegments(): void {
       rows.push(fold);
     }
 
-    const wormholes = plan?.segments.filter((segment) => segment.type === "wormhole") ?? [];
+    const wormholes = segmentsOf(plan).filter((segment) => segment.type === "wormhole");
     if (wormholes.length > 0) {
       const span = wormholes.reduce((sum, segment) => sum + segment.spanLy, 0);
       const warp = document.createElement("div");
@@ -886,23 +1138,41 @@ function setPanelText(): void {
   ui.panelToggle.setAttribute("aria-expanded", String(!folded));
 }
 
-/** 虫洞常驻图标：开关状态 + 当前方案里用到的虫洞；状态没变就不碰 DOM。 */
-let wormIconsKey = "";
-
+/** 虫洞常驻图标：四条虫洞的端点 + 当前方案用到的虫洞 + 自选序列的序号。 */
 function syncWormholeIcons(): void {
   if (!map) return;
-  const active: WormholeLink[] = [];
-  for (const segment of current()?.segments ?? []) {
-    if (segment.type === "wormhole") active.push({ from: segment.from, to: segment.to });
+  const account = loadAccount();
+  const orderOf = new Map<string, number>();
+  selection.forEach((step, index) => orderOf.set(step.wormholeId, index + 1));
+
+  const markers: WormholeMarker[] = [];
+  for (const hole of WORMHOLES) {
+    const order = orderOf.get(hole.id);
+    if (hole.kind === "natural") {
+      const marker: WormholeMarker = { id: hole.id, kind: hole.kind, starId: hole.from, side: "from" };
+      if (order !== undefined) marker.order = order;
+      markers.push(marker);
+      continue;
+    }
+    if (!hole.to) continue;
+    const locked = hole.kind === "restricted" && !canUseWormhole(hole.kind, account).ok;
+    for (const side of ["from", "to"] as const) {
+      const starId = side === "from" ? hole.from : hole.to;
+      const peerId = side === "from" ? hole.to : hole.from;
+      const marker: WormholeMarker = { id: hole.id, kind: hole.kind, starId, side, peerId };
+      if (locked) marker.locked = true;
+      if (order !== undefined) marker.order = order;
+      markers.push(marker);
+    }
   }
-  const key = `${active.map((pair) => `${pair.from}>${pair.to}`).join(",")}`;
-  if (key === wormIconsKey) return;
-  wormIconsKey = key;
-  const pairs = WORMHOLES.filter((hole) => hole.to !== undefined).map((hole) => ({
-    from: hole.from,
-    to: hole.to as string,
-  }));
-  map.setWormholes(true, pairs, active);
+
+  const active = new Set<string>(selection.map((step) => step.wormholeId));
+  for (const segment of segmentsOf(current())) {
+    if (segment.type === "wormhole" && segment.wormholeId) active.add(segment.wormholeId);
+  }
+  map.setWormholes(markers, [...active]);
+  const plan = current();
+  map.setUnknownExit(adventureHidden(plan) && plan?.adventure ? plan.adventure.entryId : null);
 }
 
 /** 折跃用双箭头、虫洞用螺旋：图例、方案卡、航段行共用同一个 SVG 图标。 */
@@ -932,23 +1202,28 @@ function routeIcon(kind: "fold" | "wormhole"): SVGElement {
 function renderLegend(): void {
   if (!ui) return;
 
-  const items: { cls: string; zh: string; en: string }[] = [
+  const items: { cls: string; zh: string; en: string; kind?: WormholeKind }[] = [
     { cls: "cruise", zh: "巡航", en: "Cruise" },
     { cls: "fold", zh: "折跃", en: "Fold" },
-    { cls: "worm", zh: "虫洞（虚构）", en: "Wormhole (fiction)" },
+    { cls: "worm", zh: "星门", en: "Star Gate", kind: "stable" },
+    { cls: "worm", zh: "游隙", en: "Drift Rift", kind: "natural" },
+    { cls: "worm", zh: "检修门", en: "Maintenance Gate", kind: "maintenance" },
+    { cls: "worm", zh: "限制级虫洞", en: "Restricted Wormhole", kind: "restricted" },
     { cls: "direct", zh: "三维直线", en: "3D direct" },
   ];
 
   const nodes = items.map((item) => {
     const span = document.createElement("span");
     span.className = "legend-item";
-    const marker = item.cls === "fold" || item.cls === "worm"
-      ? routeIcon(item.cls === "fold" ? "fold" : "wormhole")
-      : (() => {
-        const dash = document.createElement("i");
-        dash.className = `legend-line ${item.cls}`;
-        return dash;
-      })();
+    const marker = item.kind
+      ? createWormholeSvg(item.kind, { size: 18, title: isEnglish() ? item.en : item.zh })
+      : item.cls === "fold"
+        ? routeIcon("fold")
+        : (() => {
+          const dash = document.createElement("i");
+          dash.className = `legend-line ${item.cls}`;
+          return dash;
+        })();
     const text = document.createElement("span");
     text.textContent = isEnglish() ? item.en : item.zh;
     span.append(marker, text);
@@ -956,6 +1231,195 @@ function renderLegend(): void {
   });
 
   ui.legend.replaceChildren(...nodes);
+}
+
+// —— 自选虫洞序列（任务 5） ——
+
+const SELECTION_CLEARED: Bilingual = {
+  zh: "起终点已变，虫洞选择已清空",
+  en: "Route changed; wormhole selection cleared.",
+};
+
+function isNaturalStep(step: WormholeStep): boolean {
+  return wormholeOf(step.wormholeId)?.kind === "natural";
+}
+
+/** 虫洞序列区：每行 [序号][图标][名称 A→B][上移][下移][移除] + 添加虫洞下拉 + 生成/清除按钮。 */
+function renderWormholeList(): void {
+  if (!ui) return;
+  const en = isEnglish();
+  const rows: HTMLElement[] = [];
+  if (selection.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "worm-selected-empty";
+    empty.textContent = en ? "No wormholes selected" : "未选择虫洞";
+    rows.push(empty);
+  }
+  selection.forEach((step, index) => {
+    const hole = wormholeOf(step.wormholeId);
+    if (!hole) return;
+    const row = document.createElement("div");
+    row.className = "worm-selected-row";
+    row.dataset.id = hole.id;
+    const num = document.createElement("span");
+    num.className = "worm-order";
+    num.textContent = String(index + 1);
+    const icon = createWormholeSvg(hole.kind, { size: 18 });
+    const name = document.createElement("span");
+    name.className = "worm-name";
+    name.textContent = wormholeDirectionName(hole, step.entry);
+
+    const makeBtn = (text: string, label: string, action: () => void): HTMLButtonElement => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "pick small worm-btn";
+      btn.textContent = text;
+      btn.setAttribute("aria-label", label);
+      btn.disabled = locked();
+      btn.addEventListener("click", action);
+      return btn;
+    };
+    const up = makeBtn("↑", en ? "Move up" : "上移", () => moveSelection(index, -1));
+    const down = makeBtn("↓", en ? "Move down" : "下移", () => moveSelection(index, 1));
+    const remove = makeBtn("×", en ? "Remove" : "移除", () => removeSelection(index));
+    row.append(num, icon, name, up, down, remove);
+    rows.push(row);
+  });
+  ui.wormList.replaceChildren(...rows);
+
+  const selectedIds = new Set(selection.map((step) => step.wormholeId));
+  const options: HTMLOptionElement[] = [];
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = en ? "Add a wormhole…" : "添加虫洞…";
+  options.push(placeholder);
+  if (selection.length < MAX_CUSTOM_WORMHOLES) {
+    const account = loadAccount();
+    for (const hole of WORMHOLES) {
+      if (selectedIds.has(hole.id)) continue;
+      const option = document.createElement("option");
+      option.value = hole.id;
+      option.textContent = wormholeName(hole);
+      option.disabled = !canUseWormhole(hole.kind, account).ok;
+      options.push(option);
+    }
+  }
+  ui.wormAdd.replaceChildren(...options);
+  ui.wormAdd.value = "";
+  ui.wormAdd.disabled = locked() || selection.length >= MAX_CUSTOM_WORMHOLES;
+  ui.wormApply.disabled = locked() || selection.length === 0;
+  ui.wormClear.disabled = locked() || selection.length === 0;
+  ui.wormApply.textContent = en ? "Build custom routes" : "按所选虫洞生成路线";
+  ui.wormClear.textContent = en ? "Clear selection" : "清除选择";
+}
+
+/** 选择变化后：重算方案、重刷面板与星图。 */
+function afterSelectionChange(): void {
+  solve(false);
+  renderPlans();
+  renderSegments();
+  renderInfo();
+  renderWormholeList();
+}
+
+/** 地图上点虫洞图标：点一端 = 以这一端为入口；再点另一端换方向；再点同端取消。 */
+function toggleWormhole(id: string, side: WormholeEntrySide): void {
+  if (locked()) return;
+  const hole = wormholeOf(id);
+  if (!hole) return;
+  const deny = wormholeDenyMessage(hole);
+  if (deny) {
+    message = deny;
+    renderInfo();
+    return;
+  }
+
+  const entry: WormholeEntrySide = hole.kind === "natural" ? "from" : side;
+  const index = selection.findIndex((step) => step.wormholeId === id);
+  if (index >= 0) {
+    if (selection[index]!.entry === entry) selection.splice(index, 1);
+    else selection[index] = { wormholeId: id, entry };
+  } else {
+    if (selection.length >= MAX_CUSTOM_WORMHOLES) {
+      message = CUSTOM_REASON_MESSAGES.tooMany;
+      renderInfo();
+      return;
+    }
+    const step: WormholeStep = { wormholeId: id, entry };
+    const naturalIndex = selection.findIndex((item) => isNaturalStep(item));
+    if (naturalIndex >= 0) selection.splice(naturalIndex, 0, step);
+    else selection.push(step);
+  }
+  message = null;
+  afterSelectionChange();
+}
+
+/** 上移 / 下移：游隙只能排在最后，不能越过其他虫洞。 */
+function moveSelection(index: number, dir: -1 | 1): void {
+  if (locked()) return;
+  const target = index + dir;
+  if (target < 0 || target >= selection.length) return;
+  if (dir < 0 && isNaturalStep(selection[index]!)) {
+    message = CUSTOM_REASON_MESSAGES.naturalNotLast;
+    renderInfo();
+    return;
+  }
+  if (dir > 0 && isNaturalStep(selection[target]!)) {
+    message = CUSTOM_REASON_MESSAGES.naturalNotLast;
+    renderInfo();
+    return;
+  }
+  const tmp = selection[index]!;
+  selection[index] = selection[target]!;
+  selection[target] = tmp;
+  message = null;
+  afterSelectionChange();
+}
+
+function removeSelection(index: number): void {
+  if (locked()) return;
+  if (index < 0 || index >= selection.length) return;
+  selection.splice(index, 1);
+  message = null;
+  afterSelectionChange();
+}
+
+function clearSelection(): void {
+  if (locked() || selection.length === 0) return;
+  selection = [];
+  message = null;
+  afterSelectionChange();
+}
+
+/** “按所选虫洞生成路线”：成功选中第一条指定虫洞路线，失败把原因写在状态行。 */
+function generateCustom(): void {
+  if (locked()) return;
+  if (selection.length === 0) {
+    message = CUSTOM_REASON_MESSAGES.empty;
+    renderInfo();
+    return;
+  }
+  message = null;
+  const reason = solve(false);
+  if (reason ?? plans.length <= defaultCount) {
+    message = CUSTOM_REASON_MESSAGES[reason ?? "unreachable"];
+    renderInfo();
+    renderWormholeList();
+    return;
+  }
+  selected = defaultCount;
+  applyMap();
+  renderPlans();
+  renderSegments();
+  renderInfo();
+  renderWormholeList();
+}
+
+/** 起终点变化时清空选择；返回是否真的清过（用于状态行说明）。 */
+function clearSelectionOnRouteChange(): boolean {
+  if (selection.length === 0) return false;
+  selection = [];
+  return true;
 }
 
 /** 所有随语言变化的节点：下拉框选项、按钮标签、方案卡、航段、状态行。 */
@@ -983,6 +1447,7 @@ function renderAll(): void {
   renderSegments();
   renderInfo();
   renderLegend();
+  renderWormholeList();
 }
 
 function fillSelects(): void {
@@ -1006,6 +1471,19 @@ function fillSelects(): void {
 
 function currentPage(): string {
   return document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
+}
+
+/** 游隙出口揭晓：整条路线（含出口之后）画到星图上，清掉 ?。 */
+function revealAdventure(): void {
+  if (!adventureReveal || adventureReveal.revealed) return;
+  adventureReveal.revealed = true;
+  if (!map) return;
+  const from = BY_ID.get(fromId);
+  const to = BY_ID.get(toId);
+  const direct = from && to ? distanceLy(from, to) : 0;
+  map.setPlans(plans.map((plan) => segmentsOf(plan)), selected, direct, labeledStars());
+  map.setUnknownExit(null);
+  renderSegments();
 }
 
 function startLoop(): void {
@@ -1039,6 +1517,18 @@ function tick(ts: number): void {
     updateShipFx(frame);
   }
   renderHud(frame);
+
+  // 游隙穿越完成瞬间揭晓出口：画出出口之后的路线、清掉 ? 标记。
+  const activePlan = current();
+  if (
+    mode === "star" && flightActive() && activePlan?.kind === "adventure" && activePlan.adventure
+    && adventureReveal && adventureReveal.plan === activePlan && !adventureReveal.revealed
+  ) {
+    const naturalLeg = activePlan.segments.length - 1;
+    const crossed = frame.legIndex > naturalLeg
+      || (frame.legIndex === naturalLeg && (frame.phase === "worm-exit" || frame.phase === "worm-settle"));
+    if (crossed) revealAdventure();
+  }
 
   if (frame.arrived) {
     progress = 1;
@@ -1106,8 +1596,25 @@ function beginFlight(): void {
   message = null;
   renderInfo();
 
+  // 游隙冒险路线：出发时用出发时间作种子抽出口，整条路线就此固定；重新出发才重抽。
+  let segs = segmentsOf(plan);
+  adventureReveal = null;
+  if (plan.kind === "adventure" && plan.adventure) {
+    const adv = plan.adventure;
+    const natural = wormholeOf(adv.naturalId);
+    const seed = Date.now();
+    const exitId = natural
+      ? resolveNaturalExit(natural, seed, (id) => adv.candidates.some((c) => c.exitId === id))
+      : null;
+    const candidate = exitId ? adv.candidates.find((c) => c.exitId === exitId) : null;
+    if (exitId && candidate) {
+      adventureReveal = { plan, exitId, segments: candidate.segments, revealed: false };
+      segs = candidate.segments;
+    }
+  }
+
   // 每次出发都用新 seed；暂停后继续沿用原来的 fstate/seed
-  flight = buildFlight(plan.segments, Date.now());
+  flight = buildFlight(segs, Date.now());
   fstate = initialState(flight);
   progress = 0;
   peakSpeed = 0;
@@ -1148,6 +1655,7 @@ function skipFlight(): void {
   stopLoop();
   fstate = skipToEnd(fstate);
   progress = 1;
+  if (adventureReveal && !adventureReveal.revealed) revealAdventure();
   const frame = frameOf(fstate);
   if (mode === "system") {
     sysView?.frame(frame, 0);
@@ -1215,6 +1723,7 @@ function restartRoute(options: { keepOrder?: boolean } = {}): void {
   renderSegments();
   renderInfo();
   renderLegend();
+  renderWormholeList();
   // solve(true) 会停表并清零进度，按钮文案要跟着回到“开始”。
   setGoLabel();
 }
@@ -1231,18 +1740,25 @@ function choosePlan(index: number): void {
   if (index === selected) return;
   selected = index;
   message = null;
+  adventureReveal = null;
   // 已到站时切换方案：清掉结束帧、回到起点，避免飞船出现在旧方案终点。
   if (progress >= 1) stopFlight();
   applyMap();
   renderPlans();
   renderSegments();
   renderInfo();
+  renderWormholeList();
 }
 
 function chooseFrom(id: string): void {
   fromId = id;
   if (ui) ui.from.value = id;
+  const hadSelection = clearSelectionOnRouteChange();
   restartRoute();
+  if (hadSelection) {
+    message = SELECTION_CLEARED;
+    renderInfo();
+  }
 }
 
 /** 首页订单浮层点「当前订单」：把起终点与方案换回订单上记的那一趟。
@@ -1284,7 +1800,12 @@ function chooseTo(id: string): void {
     ui.to.value = id;
     fillSubs();
   }
+  const hadSelection = clearSelectionOnRouteChange();
   restartRoute();
+  if (hadSelection) {
+    message = SELECTION_CLEARED;
+    renderInfo();
+  }
 }
 
 /** 单位切换后要重刷的数字：半径读数、方案卡、航段、状态行与打开的星卡。 */
@@ -1315,6 +1836,10 @@ export function initRoute(): void {
   const plansEl = document.querySelector<HTMLElement>("#plans");
   const segments = document.querySelector<HTMLElement>("#segments");
   const info = document.querySelector<HTMLElement>("#info");
+  const wormList = document.querySelector<HTMLElement>("#worm-list");
+  const wormAdd = document.querySelector<HTMLSelectElement>("#wormhole-add");
+  const wormApply = document.querySelector<HTMLButtonElement>("#wormhole-apply");
+  const wormClear = document.querySelector<HTMLButtonElement>("#wormhole-clear");
   const panel = document.querySelector<HTMLElement>("#route-panel");
   const panelToggle = document.querySelector<HTMLButtonElement>("#panel-toggle");
   const hud = document.querySelector<HTMLElement>("#flight-hud");
@@ -1335,6 +1860,7 @@ export function initRoute(): void {
     !mapEl || !systemMapEl || !systemBack
     || !from || !to || !sub || !radius || !radiusOut
     || !call || !go || !stop || !legend || !plansEl || !segments || !info
+    || !wormList || !wormAdd || !wormApply || !wormClear
     || !panel || !panelToggle
     || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
     || !hudLeg || !hudSkip || !hudFollow || !hudFollowLabel || hudScales.length === 0
@@ -1348,6 +1874,7 @@ export function initRoute(): void {
     hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
     hudSkip, hudFollow, hudFollowLabel, hudScales,
     systemMap: systemMapEl, systemBack,
+    wormList, wormAdd, wormApply, wormClear,
   };
 
   map = initStarMap(
@@ -1359,6 +1886,7 @@ export function initRoute(): void {
       getTo: () => toId,
       setFrom: chooseFrom,
       setTo: chooseTo,
+      onWormholeClick: (id, side) => toggleWormhole(id, side),
       selectPlan: choosePlan,
       onFollowChange: (on) => {
         follow = on;
@@ -1383,6 +1911,16 @@ export function initRoute(): void {
 
   from.addEventListener("change", () => chooseFrom(from.value));
   to.addEventListener("change", () => chooseTo(to.value));
+
+  wormAdd.addEventListener("change", () => {
+    const id = wormAdd.value;
+    if (id === "") return;
+    wormAdd.value = "";
+    const hole = wormholeOf(id);
+    if (hole) toggleWormhole(hole.id, "from");
+  });
+  wormApply.addEventListener("click", generateCustom);
+  wormClear.addEventListener("click", clearSelection);
 
   sub.addEventListener("change", () => {
     subId = sub.value;

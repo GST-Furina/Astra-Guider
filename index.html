@@ -264,6 +264,19 @@
               <select id="sub"></select>
             </label>
 
+            <div class="box" id="wormhole-panel">
+              <strong id="wormhole-head" data-en="Wormhole sequence">虫洞序列</strong>
+              <div id="worm-list" aria-live="polite"></div>
+              <label class="ctl">
+                <span data-en="Add wormhole">添加虫洞</span>
+                <select id="wormhole-add"></select>
+              </label>
+              <div class="row actions">
+                <button class="pick small" id="wormhole-apply" type="button">按所选虫洞生成路线</button>
+                <button class="pick small" id="wormhole-clear" type="button">清除选择</button>
+              </div>
+            </div>
+
             <div id="plans" aria-live="polite"></div>
             <div class="box" id="segments" aria-live="polite"></div>
             <div class="box" id="info" aria-live="polite"></div>

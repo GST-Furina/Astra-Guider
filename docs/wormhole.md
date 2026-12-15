@@ -1,0 +1,60 @@
+# 虫洞（第 10 步）
+
+虫洞是本作里的虚构结构，不占真实天文数据。所有虫洞数据在 `src/data/wormholes.json`，由 `src/data/wormholes.ts` 的 `sanitizeWormholes` 校验后经 `src/data/catalog.ts` 导出。视觉示例图在 `design/wormhole/types/`。
+
+## 四种类型
+
+| kind | 名称 | 图标（静态 SVG） | 可用性 |
+| --- | --- | --- | --- |
+| `stable` | 星门 / Star Gate | 紫色圆环 + 略倾斜穿过前方的窄带 | 人人可用，进默认方案 |
+| `natural` | 游隙 / Drift Rift | 青绿色三臂螺旋，中心留空 | 人人可进；固定出口未知，只在自选序列末尾 |
+| `maintenance` | 检修门 / Maintenance Gate | 灰琥珀色圆环 + 水平扁盘 + 小扳手，降饱和/不透明度 | 维护中，一律不可用 |
+| `restricted` | 限制级虫洞 / Restricted Wormhole | 红色圆环 + 贯穿并伸出圆环的斜线，无权限时右下角小锁 | 需要 U 级执舰资格或官方舰队（当前占位，恒为否） |
+
+图标库在 `src/ui/wormhole-icon.ts`（`wormholeIconOf(type)` → `{ shapes }`，`createWormholeSvg(type, { size, locked?, title? })`），颜色全部走 CSS 变量（`--warp` / `--wh-natural` / `--wh-maintenance` / `--wh-restricted`），不写死。星图上每条虫洞常驻显示：固定两端各一个图标，游隙只在入口一个；悬停 `title` 给出中英文名称、端点与状态。
+
+## 数据格式
+
+固定两端的类型：
+
+```json
+{ "id": "sun-sirius", "kind": "stable", "from": "sun", "to": "sirius", "cost": 0.1, "condition": "normal", "fictional": true }
+```
+
+游隙（没有 `to`，`exits` 是 ≥3 个互不相同、不含入口本身的候选出口恒星 id 数组）：
+
+```json
+{ "id": "tyc-drift", "kind": "natural", "from": "altair", "exits": ["vega", "deneb", "sun"], "cost": 0.3, "condition": "normal", "fictional": true }
+```
+
+`sanitizeWormholes` 坏条目静默丢弃：必需字段不合法、id 重复、`from === to`、`condition` 非法、`fictional !== true`、非游隙缺 `to`、游隙写了 `to`、`exits` 不足 3 个或含入口自身等都会被丢掉。`condition` 缺省 `"normal"`（保留字段 `busy` / `congested` 暂未使用）。
+
+## 通行成本与权限
+
+- 虫洞成本 = 数据里的 `cost` × `CONDITION_COST[condition]`（`normal: 1`、`busy: 1.5`、`congested: 2.5`，集中在 `src/core/router.ts`）。
+- 权限在 `src/core/access.ts`：`canUseWormhole(kind, account)` → `{ ok, reason? }`；`hasGradeU` / `isOfficialFleet` 是第 12 步接入真正等级/舰队前的占位（恒 false）。仅 `import.meta.env.DEV` 下可用 `astra:dev-grade=U` 模拟 U 级。详见 `docs/access.md`。
+- 默认方案（`planRoutes`）由调用方传入可用虫洞：`defaultRouteWormholes` 只给 `stable` 与有权限的 `restricted`；`maintenance` 与 `natural` 不进默认方案。不再有全局虫洞勾选。
+- 默认方案照旧出 `recommended` / `cruise-shortest` / `wormhole` / `fewest` / `fold` / `supply` / `sightseeing` / `alternative` 等，标签与实际构成一致。方案卡上的“已避开 N 个不可用虫洞”口径：起终点之间存在一条被排除（维护或无权限）的虫洞，且单独用它比本方案更省成本。
+
+## 自选虫洞路线（`planWithWormholes`）
+
+纯函数 `planWithWormholes(stars, fromId, toId, selection, options)`：
+
+- `selection` 是有序 `{ wormholeId, entry: "from" | "to" }`，最多 4 条；游隙必须在末位且只能从入口进。
+- 路线结构：起点 → 到第 1 个入口 → 虫洞 1 → 出口到第 2 个入口 → … → 终点；连接段用 `findRoute` 按现有规则找最优。三条变体：①连接段只允许巡航；②允许折跃；③连接段还允许用其他可用星门（排除本次已指定的虫洞）。
+- 去重沿用 70% 重合规则；同一颗星重复经过的绕圈直接拒绝。返回 0–3 条 `kind: "custom"` 路线；做不到时 `{ plans: [], reason }`，`reason` 取值 `empty | tooMany | unknown | unavailable | maintenance | restricted | naturalNotLast | unreachable | loop`。
+- 检修门与无权限的限制级被拒绝；确定性（同样输入同样输出）。
+
+## 游隙冒险路线
+
+- 选中含游隙（末位）的序列时，额外生成一条 `kind: "adventure"` 路线：`plan.segments` 是到游隙入口的前缀，`plan.adventure = { naturalId, entryId, candidates }`，每个候选是 `{ exitId, segments }`（从出口到终点的完整可走路线）。卡片显示“出口未知（候选 N 个）”“有风险”和预计耗时范围（最短–最长，来自各候选整条路线的时间线时长）。
+- 出发时（点开始）以出发时间作为种子调用 `resolveNaturalExit(wormhole, seed, canReach)`，只在能到达终点的候选出口里加权随机（`NATURAL_EXIT_WEIGHTS` 缺省全相等，可调）。整条路线在出发时确定，飞行沿用提前建好的时间线，不动态改建。重新出发（停止后再开始）重抽；暂停/继续不重抽。
+- 揭晓前星图只画到入口（`plan.segments`），入口旁有 “?” 标记（`StarMapHandle.setUnknownExit`）；穿越完成（`worm-exit` 帧）瞬间揭晓：星图补上出口之后的路线、清掉 ?，并弹出“游隙把你送到了 {恒星名}”提示（星图 toast）。HUD 航段显示“虫洞（游隙）”。
+- 航程订单记 `planKind: "adventure"`，并写入可选 `landedAt`（实际落点恒星 id）；旧订单没有该字段仍可读。
+
+## 界面（路线页）
+
+- 点击星图虫洞图标：选中并以点击端为入口；点同一条的另一端换方向（保持顺序位置）；再点同一端取消。选中的图标高亮并显示顺序数字。点检修门或无权限的限制级不选中，状态行提示原因。
+- 路线面板“虫洞序列”区：每行 [序号][图标][名称 A→B][上移][下移][移除]，最多 4 条；“添加虫洞”下拉是键盘/触屏替代入口；“按所选虫洞生成路线”“清除选择”按钮。游隙加入时自动排末位，上移越过其他虫洞会给提示。改起点/终点会清空选择并在状态行说明。
+- 指定虫洞路线单独成组：标题“指定虫洞路线（N）/ Custom wormhole routes (N)”，卡片标签“指定虫洞”，同样可点选、可开始导航，飞行中锁定规则与默认方案一致。
+- 方案卡虫洞统计：“虫洞 N 次（星门 a、游隙 b…）”；HUD / 航段 / 图例使用具体类型名（虫洞（星门）/（游隙）/（限制级虫洞））。图例列出四种虫洞图标与名称。

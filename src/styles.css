@@ -2758,3 +2758,245 @@ main[data-page="home"] #map-legend {
     transform: translate(-50%, 0);
   }
 }
+
+/* ---------- 第 10 步：四种虫洞图标与自选序列 ---------- */
+:root {
+  --wh-natural: #128f8f;
+  --wh-maintenance: #a67c1e;
+  --wh-restricted: #c62828;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --wh-natural: #4fd6d0;
+    --wh-maintenance: #d6ae62;
+    --wh-restricted: #ff6b6b;
+  }
+}
+
+:root[data-theme="dark"] {
+  --wh-natural: #4fd6d0;
+  --wh-maintenance: #d6ae62;
+  --wh-restricted: #ff6b6b;
+}
+
+.wh-icon {
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+  vertical-align: middle;
+  --wh-color: var(--warp);
+}
+
+.wh-icon[data-kind="stable"] { --wh-color: var(--warp); }
+.wh-icon[data-kind="natural"] { --wh-color: var(--wh-natural); }
+.wh-icon[data-kind="maintenance"] { --wh-color: var(--wh-maintenance); }
+.wh-icon[data-kind="restricted"] { --wh-color: var(--wh-restricted); }
+
+.wh-icon .wh-ring {
+  fill: none;
+  stroke: var(--wh-color);
+  stroke-width: 2;
+}
+
+.wh-icon .wh-band {
+  fill: none;
+  stroke: var(--wh-color);
+  stroke-width: 2.1;
+}
+
+.wh-icon .wh-band-flat {
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
+.wh-icon .wh-arm {
+  fill: var(--wh-color);
+  stroke: none;
+}
+
+.wh-icon .wh-slash {
+  stroke: var(--wh-color);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.wh-icon .wh-wrench {
+  fill: var(--wh-color);
+  stroke: var(--wh-color);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.wh-icon[data-kind="maintenance"] {
+  opacity: 0.68;
+  filter: saturate(0.55);
+}
+
+.wh-icon .wh-lock-body {
+  fill: var(--wh-color);
+}
+
+.wh-icon .wh-lock-shackle {
+  fill: none;
+  stroke: var(--wh-color);
+  stroke-width: 1.3;
+}
+
+/* 星图上的常驻虫洞图标：可点击（选中入口 / 换向 / 取消），顺序徽标 */
+#map .worm-icon {
+  pointer-events: auto;
+}
+
+#map .worm-icon .wh-glyph {
+  pointer-events: none;
+}
+
+#map .worm-hit {
+  fill: rgba(0, 0, 0, 0);
+  pointer-events: all;
+  cursor: pointer;
+}
+
+#map .worm-icon.selected .wh-ring,
+#map .worm-icon.selected .wh-band,
+#map .worm-icon.selected .wh-slash {
+  stroke-width: 2.8;
+}
+
+#map .worm-icon.on .wh-ring,
+#map .worm-icon.on .wh-band,
+#map .worm-icon.on .wh-slash {
+  filter: drop-shadow(0 0 3px var(--wh-color));
+}
+
+#map .worm-order circle {
+  fill: var(--go);
+  stroke: var(--panel);
+  stroke-width: 1;
+}
+
+#map .worm-order text {
+  fill: #fff;
+  font-size: 8px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+#map .worm-range {
+  fill: none;
+  stroke: var(--warp);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.55;
+}
+
+#map .unknown-exit .unknown-mark {
+  fill: var(--panel);
+  stroke: var(--warp);
+  stroke-width: 1.2;
+}
+
+#map .unknown-exit text {
+  fill: var(--warp);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* 方案卡：指定虫洞路线分组、风险标签、已避开提示 */
+.plan-group-title {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.plan-tag.risk {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--wh-restricted);
+  border: 1px solid currentColor;
+}
+
+.plan-avoided {
+  color: var(--mute);
+}
+
+/* 路线面板：虫洞序列区 */
+#wormhole-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#worm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#worm-list .worm-selected-empty {
+  font-size: 12px;
+  color: var(--mute);
+}
+
+#worm-list .worm-selected-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#worm-list .worm-order {
+  min-width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--go);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+#worm-list .worm-name {
+  flex: 1 1 120px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#worm-list .worm-btn {
+  padding: 0 6px;
+  min-width: 24px;
+}
+
+#wormhole-panel .row {
+  flex-wrap: wrap;
+}
+
+#wormhole-panel .ctl {
+  flex: 1 1 160px;
+}
+
+@media (max-width: 640px) {
+  #wormhole-panel {
+    max-height: 38vh;
+    overflow-y: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wh-icon,
+  #map .worm-icon .wh-glyph {
+    animation: none !important;
+    transition: none !important;
+  }
+}
