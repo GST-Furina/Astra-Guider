@@ -16,6 +16,8 @@ export interface VoyageOrder {
   toId: string;
   subId?: string;
   planKind: OrderPlanKind;
+  /** 冒险路线出发时抽到的实际落点（游隙出口）；旧数据没有这个字段 */
+  landedAt?: string;
   status: OrderStatus;
   createdAt: number;
   updatedAt: number;
@@ -27,6 +29,8 @@ export interface VoyageRoute {
   toId: string;
   subId?: string;
   planKind: OrderPlanKind;
+  /** 冒险路线抽签得到的实际落点 */
+  landedAt?: string;
 }
 
 export interface OrderBook {
@@ -83,6 +87,8 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
   };
   const subId = trimText(input.subId);
   if (subId !== "") order.subId = subId;
+  const landedAt = trimText(input.landedAt);
+  if (landedAt !== "") order.landedAt = landedAt;
   return order;
 }
 
@@ -125,14 +131,18 @@ export function saveBook(book: OrderBook): OrderBook {
   return safe;
 }
 
-function routeOf(route: VoyageRoute): { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string } {
-  const out: { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string } = {
+function routeOf(
+  route: VoyageRoute,
+): { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string; landedAt?: string } {
+  const out: { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string; landedAt?: string } = {
     fromId: route.fromId,
     toId: route.toId,
     planKind: route.planKind.trim() === "" ? "recommended" : route.planKind,
   };
   const subId = route.subId?.trim() ?? "";
   if (subId !== "") out.subId = subId;
+  const landedAt = route.landedAt?.trim() ?? "";
+  if (landedAt !== "") out.landedAt = landedAt;
   return out;
 }
 

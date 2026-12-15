@@ -4,12 +4,14 @@
    去重规则：两条方案的边（含航行方式，方向无关）重合超过 70% 只保留先出现的一条。
    绕圈检查：一条方案里同一颗星只能出现一次（起点、终点各一次）。 */
 
-import type { Star } from "./coords.ts";
+import { distanceLy, type Star } from "./coords.ts";
 import {
   CONDITION_COST,
   TRAVEL_COST,
   edgeKey,
   findRoute,
+  routeFromSegments,
+  type RouteOptions,
   type RouteResult,
   type RouteWeights,
   type Segment,
@@ -24,7 +26,9 @@ export type PlanKind =
   | "fold"
   | "supply"
   | "sightseeing"
-  | "alternative";
+  | "alternative"
+  | "custom"
+  | "adventure";
 
 export interface RoutePlan {
   kind: PlanKind;
@@ -39,6 +43,10 @@ export interface RoutePlan {
   via: string[];
   /** 这条方案避开了几个「本可缩短路线」的不可用虫洞（检修 / 无权限） */
   avoidedWormholes: number;
+  /** 指定虫洞路线：经过的有序虫洞与进入端（仅 custom / adventure） */
+  wormholeSequence?: WormholeStep[];
+  /** 游隙冒险路线：候选出口与每个出口的完整路线（仅 adventure） */
+  adventure?: AdventurePlanData;
 }
 
 export interface PlannerOptions {
@@ -298,3 +306,349 @@ export function planRoutes(
 
 /** 方案去重阈值，导出给测试用（> 0.7 表示两条方案太像）。 */
 export const PLAN_OVERLAP_LIMIT = 0.7;
+
+/* ======================== 指定虫洞路线（第 10 步） ======================== */
+
+/** 虫洞可从哪一端进入：from = 数据里的入口端，to = 另一端 */
+export type WormholeEntrySide = "from" | "to";
+
+export interface WormholeStep {
+  wormholeId: string;
+  entry: WormholeEntrySide;
+}
+
+/** 游隙候选出口：同一个游隙入口，每个可达出口对应一条完整路线（含出口之后的路段） */
+export interface AdventureCandidate {
+  exitId: string;
+  segments: Segment[];
+}
+
+export interface AdventurePlanData {
+  naturalId: string;
+  entryId: string;
+  candidates: AdventureCandidate[];
+}
+
+/** 指定虫洞序列上限 */
+export const MAX_CUSTOM_WORMHOLES = 4;
+
+export type CustomPlanReason =
+  | "empty"
+  | "tooMany"
+  | "unknown"
+  | "unavailable"
+  | "maintenance"
+  | "restricted"
+  | "naturalNotLast"
+  | "unreachable"
+  | "loop";
+
+export interface CustomPlannerOptions {
+  radiusLy: number;
+  /** 当前可用的虫洞（已由 access.ts 过滤：stable，以及有权限时的 restricted） */
+  availableWormholes: Wormhole[];
+  /** 完整虫洞列表（可选，用于区分检修 / 无权限限制级的拒绝原因） */
+  allWormholes?: Wormhole[];
+}
+
+export interface CustomPlanResult {
+  plans: RoutePlan[];
+  /** 没生成任何路线时的原因；成功时有路线就没有这个字段 */
+  reason?: CustomPlanReason;
+}
+
+/** 游隙出口权重（恒星 id → 权重）；缺省全部相等。第 11 步可按版本在此调整。 */
+export const NATURAL_EXIT_WEIGHTS: Record<string, number> = {};
+
+/** 确定性 PRNG（mulberry32），与 flight.ts 同款；seed 相同结果相同。 */
+function seedRandom(seed: number): () => number {
+  let state = (Number.isFinite(seed) ? Math.floor(seed) : 0) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * 游隙出口抽取：只从 exits 里能到达终点（canReach 为真）的候选中，按权重随机抽一个。
+ * 权重相同（默认 1）；seed 相同 → 结果相同；候选为空返回 null。
+ */
+export function resolveNaturalExit(
+  wormhole: Wormhole,
+  seed: number,
+  canReach: (exitId: string) => boolean,
+  weights: Readonly<Record<string, number>> = NATURAL_EXIT_WEIGHTS,
+): string | null {
+  if (!wormhole || wormhole.kind !== "natural" || !Array.isArray(wormhole.exits)) return null;
+  const candidates = wormhole.exits.filter(
+    (exitId) => exitId !== wormhole.from && canReach(exitId),
+  );
+  if (candidates.length === 0) return null;
+
+  const ws = candidates.map((exitId) => {
+    const w = weights[exitId];
+    return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 1;
+  });
+  const total = ws.reduce((sum, w) => sum + w, 0);
+  const rand = seedRandom(seed);
+  let roll = rand() * total;
+  for (let i = 0; i < candidates.length; i += 1) {
+    roll -= ws[i]!;
+    if (roll < 0) return candidates[i]!;
+  }
+  return candidates[candidates.length - 1]!;
+}
+
+function holeSegment(stars: Star[], hole: Wormhole, fromId: string, toId: string): Segment | null {
+  const a = stars.find((star) => star.id === fromId);
+  const b = stars.find((star) => star.id === toId);
+  if (!a || !b || fromId === toId) return null;
+  return {
+    from: fromId,
+    to: toId,
+    type: "wormhole",
+    distanceLy: 0,
+    spanLy: distanceLy(a, b),
+    cost: Math.max(0, hole.cost) * CONDITION_COST[hole.condition ?? "normal"],
+    wormholeId: hole.id,
+    wormholeKind: hole.kind,
+  };
+}
+
+/** 追加一段连接航线（起点 → 下一个入口），要求不经过已访问的星。 */
+function appendConnector(
+  stars: Star[],
+  fromStar: string,
+  toStar: string,
+  routeOptions: RouteOptions,
+  visited: Set<string>,
+  segments: Segment[],
+): { ok: boolean; loop: boolean } {
+  if (fromStar === toStar) return { ok: true, loop: false };
+  const route = findRoute(stars, fromStar, toStar, routeOptions, TRAVEL_COST);
+  if (!route) return { ok: false, loop: false };
+  for (const segment of route.segments) {
+    if (visited.has(segment.to)) return { ok: false, loop: true };
+  }
+  for (const segment of route.segments) {
+    visited.add(segment.to);
+  }
+  segments.push(...route.segments);
+  return { ok: true, loop: false };
+}
+
+/** 沿固定顺序的虫洞（不含游隙）拼出完整路线；失败时给出是否因绕圈失败。 */
+function assembleFixed(
+  stars: Star[],
+  fromId: string,
+  toId: string,
+  holes: Wormhole[],
+  steps: WormholeStep[],
+  routeOptions: RouteOptions,
+): { segments: Segment[] | null; loop: boolean } {
+  const segments: Segment[] = [];
+  const visited = new Set<string>([fromId]);
+  let cursor = fromId;
+
+  for (let i = 0; i < holes.length; i += 1) {
+    const hole = holes[i]!;
+    const step = steps[i]!;
+    const entry = step.entry === "from" ? hole.from : hole.to;
+    const exit = step.entry === "from" ? hole.to : hole.from;
+    if (!entry || !exit) return { segments: null, loop: false };
+    const linked = appendConnector(stars, cursor, entry, routeOptions, visited, segments);
+    if (!linked.ok) return { segments: null, loop: linked.loop };
+    if (visited.has(exit)) return { segments: null, loop: true };
+    const seg = holeSegment(stars, hole, entry, exit);
+    if (!seg) return { segments: null, loop: false };
+    segments.push(seg);
+    visited.add(exit);
+    cursor = exit;
+  }
+
+  const linked = appendConnector(stars, cursor, toId, routeOptions, visited, segments);
+  if (!linked.ok) return { segments: null, loop: linked.loop };
+  return { segments, loop: false };
+}
+
+/** 指定虫洞序列 + 起终点 → 0–3 条额外路线（连接段分别只巡航 / 允许折跃 / 允许其他星门）。
+    纯函数；做不到时返回空列表并给出 reason。 */
+export function planWithWormholes(
+  stars: Star[],
+  fromId: string,
+  toId: string,
+  selection: readonly WormholeStep[],
+  options: CustomPlannerOptions,
+): CustomPlanResult {
+  const fail = (reason: CustomPlanReason): CustomPlanResult => ({ plans: [], reason });
+
+  if (fromId === toId) return fail("unreachable");
+  const known = new Set(stars.map((star) => star.id));
+  if (!known.has(fromId) || !known.has(toId)) return fail("unreachable");
+  if (selection.length === 0) return fail("empty");
+  if (selection.length > MAX_CUSTOM_WORMHOLES) return fail("tooMany");
+
+  const availableIds = new Set(options.availableWormholes.map((hole) => hole.id));
+  const all = options.allWormholes ?? options.availableWormholes;
+
+  const holes: Wormhole[] = [];
+  for (let i = 0; i < selection.length; i += 1) {
+    const step = selection[i]!;
+    const hole = all.find((item) => item.id === step.wormholeId);
+    if (!hole) return fail("unknown");
+    if (hole.kind === "maintenance") return fail("maintenance");
+    if (hole.kind === "natural") {
+      // 游隙不走普通寻路，也不在 availableWormholes 里；单独校验后由冒险路线处理
+      if (i !== selection.length - 1) return fail("naturalNotLast");
+      if (step.entry !== "from") return fail("unavailable");
+      holes.push(hole);
+      continue;
+    }
+    if (!availableIds.has(hole.id)) {
+      return fail(hole.kind === "restricted" ? "restricted" : "unavailable");
+    }
+    if (step.entry === "from" ? !hole.from : !hole.to) {
+      return fail("unavailable");
+    }
+    holes.push(hole);
+  }
+
+  const natural = holes[holes.length - 1]?.kind === "natural" ? holes[holes.length - 1]! : null;
+  const fixedHoles = natural ? holes.slice(0, -1) : holes;
+  const fixedSteps = natural ? selection.slice(0, -1) : [...selection];
+
+  // 连接段允许的星门：可用虫洞里的非游隙；排除本次已指定的虫洞，避免重复使用
+  const selectedIds = new Set(holes.map((hole) => hole.id));
+  const gateList = options.availableWormholes.filter(
+    (hole) => hole.kind !== "natural" && !selectedIds.has(hole.id),
+  );
+
+  if (natural) {
+    // 冒险路线：先拼到游隙入口（默认允许折跃），再为每个可达出口拼出出口之后的路段
+    const baseOptions: RouteOptions = { radiusLy: options.radiusLy, wormholes: null, allowFold: true };
+    const segments: Segment[] = [];
+    const visited = new Set<string>([fromId]);
+    let cursor = fromId;
+    let loop = false;
+    let unreachable = false;
+
+    for (let i = 0; i < fixedHoles.length; i += 1) {
+      const hole = fixedHoles[i]!;
+      const step = fixedSteps[i]!;
+      const entry = step.entry === "from" ? hole.from : hole.to;
+      const exit = step.entry === "from" ? hole.to : hole.from;
+      if (!entry || !exit) return fail("unavailable");
+      const linked = appendConnector(stars, cursor, entry, baseOptions, visited, segments);
+      if (!linked.ok) {
+        if (linked.loop) loop = true; else unreachable = true;
+        break;
+      }
+      if (visited.has(exit)) { loop = true; break; }
+      const seg = holeSegment(stars, hole, entry, exit);
+      if (!seg) return fail("unavailable");
+      segments.push(seg);
+      visited.add(exit);
+      cursor = exit;
+    }
+    if (loop) return fail("loop");
+    if (unreachable) return fail("unreachable");
+    const toNatural = appendConnector(stars, cursor, natural.from, baseOptions, visited, segments);
+    if (!toNatural.ok) return fail(toNatural.loop ? "loop" : "unreachable");
+    const prefix = [...segments];
+    const entryVisited = new Set(visited);
+
+    const candidates: AdventureCandidate[] = [];
+    const suffixRouteOptions: RouteOptions = { radiusLy: options.radiusLy, wormholes: gateList, allowFold: true };
+    for (const exitId of natural.exits ?? []) {
+      if (exitId === natural.from || !known.has(exitId)) continue;
+      if (entryVisited.has(exitId)) continue;
+      const natSeg = holeSegment(stars, natural, natural.from, exitId);
+      if (!natSeg) continue;
+
+      const suffix: Segment[] = [];
+      if (exitId !== toId) {
+        const route = findRoute(stars, exitId, toId, suffixRouteOptions, TRAVEL_COST);
+        if (!route) continue;
+        const seen = new Set(entryVisited);
+        seen.add(exitId);
+        let bad = false;
+        for (const segment of route.segments) {
+          if (seen.has(segment.to)) { bad = true; break; }
+          seen.add(segment.to);
+        }
+        if (bad) continue;
+        suffix.push(...route.segments);
+      }
+      candidates.push({ exitId, segments: [...prefix, natSeg, ...suffix] });
+    }
+
+    if (candidates.length === 0) return fail("unreachable");
+
+    const representative = routeFromSegments(candidates[0]!.segments);
+    const plan: RoutePlan = {
+      kind: "adventure",
+      segments: prefix,
+      cruiseDistanceLy: representative.cruiseDistanceLy,
+      foldDistanceLy: representative.foldDistanceLy,
+      foldCount: representative.foldCount,
+      wormholeCount: representative.wormholeCount,
+      totalDistanceLy: representative.totalDistanceLy,
+      totalCost: representative.totalCost,
+      via: prefix.slice(1).map((segment) => segment.from),
+      avoidedWormholes: 0,
+      wormholeSequence: [...selection],
+      adventure: { naturalId: natural.id, entryId: natural.from, candidates },
+    };
+    return { plans: [plan] };
+  }
+
+  const variants: { allowFold: boolean; gates: boolean }[] = [
+    { allowFold: false, gates: false },
+    { allowFold: true, gates: false },
+    { allowFold: true, gates: true },
+  ];
+
+  const plans: RoutePlan[] = [];
+  const signatures: Set<string>[] = [];
+  let sawLoop = false;
+  let sawUnreachable = false;
+
+  for (const variant of variants) {
+    const routeOptions: RouteOptions = {
+      radiusLy: options.radiusLy,
+      wormholes: variant.gates ? gateList : null,
+      allowFold: variant.allowFold,
+    };
+    const { segments, loop } = assembleFixed(stars, fromId, toId, fixedHoles, fixedSteps, routeOptions);
+    if (loop) sawLoop = true;
+    if (!segments || segments.length === 0) {
+      if (!loop) sawUnreachable = true;
+      continue;
+    }
+    const route = routeFromSegments(segments);
+    const plan: RoutePlan = {
+      kind: "custom",
+      segments: route.segments,
+      cruiseDistanceLy: route.cruiseDistanceLy,
+      foldDistanceLy: route.foldDistanceLy,
+      foldCount: route.foldCount,
+      wormholeCount: route.wormholeCount,
+      totalDistanceLy: route.totalDistanceLy,
+      totalCost: route.totalCost,
+      via: route.segments.slice(1).map((segment) => segment.from),
+      avoidedWormholes: 0,
+      wormholeSequence: [...selection],
+    };
+    if (hasLoop(plan, fromId)) { sawLoop = true; continue; }
+    const signature = edgeSet(plan);
+    if (signatures.some((other) => overlapRatio(other, signature) > PLAN_OVERLAP_LIMIT)) continue;
+    plans.push(plan);
+    signatures.push(signature);
+  }
+
+  if (plans.length === 0) return fail(sawLoop ? "loop" : sawUnreachable ? "unreachable" : "unreachable");
+  return { plans };
+}

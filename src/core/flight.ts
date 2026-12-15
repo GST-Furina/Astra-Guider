@@ -4,7 +4,8 @@
    这里只描述「什么时候、在哪、多快、看不看得见」，绘制由 UI 负责。
    速度的单位是光年/秒；显示成光速倍数时用 SIM_YEARS_PER_SECOND 换算。 */
 
-import type { Segment, SegmentType } from "./router.ts";
+import type { Segment, SegmentType, WormholeKind } from "./router.ts";
+
 
 /** 演示换算：1 现实秒 = 0.1 模拟年，所以 0.1 ly/s 记为 1c。
     这不是物理常量，只是让 HUD 上的光速倍数落在好看的区间。 */
@@ -78,6 +79,9 @@ export interface FlightLeg {
   shapeIntegral: number;
   shapePhase: number;
   shapeCycles: number;
+  /** 虫洞航段的虫洞类型 / id（其余航段没有） */
+  wormholeKind?: WormholeKind;
+  wormholeId?: string;
 }
 
 export interface Flight {
@@ -122,6 +126,9 @@ export interface FlightFrame {
   /** 当前航段两端，UI 用来算朝向和光环位置 */
   from: string;
   to: string;
+  /** 虫洞航段的虫洞类型 / id（其余航段没有） */
+  wormholeKind?: WormholeKind;
+  wormholeId?: string;
   arrived: boolean;
 }
 
@@ -222,7 +229,7 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
   const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 0;
   const rng = mulberry32(safeSeed);
 
-  const raw: { cruise: number; flex: number; fixed: number; type: SegmentType; distanceLy: number }[] = [];
+  const raw: { cruise: number; flex: number; fixed: number; type: SegmentType; distanceLy: number; wormholeKind?: WormholeKind; wormholeId?: string }[] = [];
   let travelDistanceLy = 0;
 
   for (const segment of segments) {
@@ -245,6 +252,8 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
         fixed: WORM_APPROACH_SECONDS + WORM_ENTRY_SECONDS + WORM_SWITCH_SECONDS + WORM_EXIT_SECONDS,
         type: segment.type,
         distanceLy: visualDistance,
+        ...(segment.wormholeKind !== undefined ? { wormholeKind: segment.wormholeKind } : {}),
+        ...(segment.wormholeId !== undefined ? { wormholeId: segment.wormholeId } : {}),
       });
     }
   }
@@ -315,6 +324,8 @@ export function buildFlight(segments: readonly Segment[], seed: number): Flight 
       shapeIntegral: integrateShape(shapePhase, shapeCycles),
       shapePhase,
       shapeCycles,
+      ...(entry.wormholeKind !== undefined ? { wormholeKind: entry.wormholeKind } : {}),
+      ...(entry.wormholeId !== undefined ? { wormholeId: entry.wormholeId } : {}),
     });
     cursor += duration;
   });
@@ -555,6 +566,8 @@ export function frameOf(state: FlightState): FlightFrame {
     phaseT,
     from: leg.from,
     to: leg.to,
+    ...(leg.wormholeKind !== undefined ? { wormholeKind: leg.wormholeKind } : {}),
+    ...(leg.wormholeId !== undefined ? { wormholeId: leg.wormholeId } : {}),
     arrived,
   };
 }

@@ -71,6 +71,9 @@ export interface Segment {
   distanceLy: number;
   spanLy: number;
   cost: number;
+  /** 虫洞段的虫洞 id 与类型（巡航/折跃段没有） */
+  wormholeId?: string;
+  wormholeKind?: WormholeKind;
 }
 
 export interface RouteResult {
@@ -89,6 +92,8 @@ export interface RouteOptions {
   radiusLy: number;
   /** 传 null / 省略表示不启用虫洞 */
   wormholes?: Wormhole[] | null;
+  /** 是否允许折跃，默认 true；planWithWormholes 的「只允许巡航」连接段会传 false */
+  allowFold?: boolean;
 }
 
 export interface Edge {
@@ -98,6 +103,8 @@ export interface Edge {
   spanLy: number;
   /** 虫洞数据里的通行代价；巡航 / 折跃为 0 */
   wormholeCost: number;
+  wormholeId?: string;
+  wormholeKind?: WormholeKind;
 }
 
 /** 边在惩罚表里的键：同一条边不管方向都算一条。 */
@@ -134,7 +141,7 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
       }
 
       // 折跃：星舰自带短距瞬移，不看半径，只看 5 光年上限
-      if (d <= FOLD_MAX_LY) {
+      if (options.allowFold !== false && d <= FOLD_MAX_LY) {
         graph.get(a.id)?.push({ to: b.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
         graph.get(b.id)?.push({ to: a.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
       }
@@ -151,8 +158,8 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
 
     const spanLy = distanceLy(a, b);
     const wormholeCost = Math.max(0, hole.cost) * CONDITION_COST[hole.condition ?? "normal"];
-    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
-    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, wormholeCost });
+    graph.get(hole.from)?.push({ to: hole.to, type: "wormhole", distanceLy: 0, spanLy, wormholeCost, wormholeId: hole.id, wormholeKind: hole.kind });
+    graph.get(hole.to)?.push({ to: hole.from, type: "wormhole", distanceLy: 0, spanLy, wormholeCost, wormholeId: hole.id, wormholeKind: hole.kind });
   }
 
   return graph;
@@ -250,36 +257,44 @@ export function findRoute(
       const step = steps.get(cursor);
       if (!step) break;
 
-      segments.unshift({
+      const segment: Segment = {
         from: step.from.split("|")[0],
         to: cursor.split("|")[0],
         type: step.edge.type,
         distanceLy: step.edge.distanceLy,
         spanLy: step.edge.spanLy,
         cost: edgeCost(step.edge, weights),
-      });
+      };
+      if (step.edge.wormholeId !== undefined) segment.wormholeId = step.edge.wormholeId;
+      if (step.edge.wormholeKind !== undefined) segment.wormholeKind = step.edge.wormholeKind;
+      segments.unshift(segment);
       cursor = step.from;
     }
 
-    const cruiseDistanceLy = segments.reduce(
-      (sum, segment) => (segment.type === "cruise" ? sum + segment.distanceLy : sum),
-      0,
-    );
-    const foldDistanceLy = segments.reduce(
-      (sum, segment) => (segment.type === "fold" ? sum + segment.distanceLy : sum),
-      0,
-    );
-
-    return {
-      segments,
-      totalDistanceLy: cruiseDistanceLy + foldDistanceLy,
-      cruiseDistanceLy,
-      foldDistanceLy,
-      foldCount: segments.filter((segment) => segment.type === "fold").length,
-      wormholeCount: segments.filter((segment) => segment.type === "wormhole").length,
-      totalCost: segments.reduce((sum, segment) => sum + segment.cost, 0),
-    };
+    return routeFromSegments(segments);
   }
+}
+
+/** 由一串航段汇总出 RouteResult（寻路与指定虫洞路线共用）。 */
+export function routeFromSegments(segments: Segment[]): RouteResult {
+  const cruiseDistanceLy = segments.reduce(
+    (sum, segment) => (segment.type === "cruise" ? sum + segment.distanceLy : sum),
+    0,
+  );
+  const foldDistanceLy = segments.reduce(
+    (sum, segment) => (segment.type === "fold" ? sum + segment.distanceLy : sum),
+    0,
+  );
+
+  return {
+    segments,
+    totalDistanceLy: cruiseDistanceLy + foldDistanceLy,
+    cruiseDistanceLy,
+    foldDistanceLy,
+    foldCount: segments.filter((segment) => segment.type === "fold").length,
+    wormholeCount: segments.filter((segment) => segment.type === "wormhole").length,
+    totalCost: segments.reduce((sum, segment) => sum + segment.cost, 0),
+  };
 }
 
 function stateKey(id: string, lastFold: boolean): string {
