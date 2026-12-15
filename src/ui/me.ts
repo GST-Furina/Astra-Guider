@@ -6,6 +6,7 @@ import { loadAccount, resetDemo } from "../core/account.ts";
 import { endBoarding } from "../core/boarding.ts";
 import { resetCredentials } from "../core/credentials.ts";
 import { clearPasscode } from "../core/passcode.ts";
+import { appVersion, buildDiagnostics, copyText } from "./errors.ts";
 import { onLangChange, t } from "./lang.ts";
 import { openIdentity } from "./identity.ts";
 import { refreshQualifications } from "./qualification.ts";
@@ -86,8 +87,35 @@ function renderAccount(): void {
   host.replaceChildren(...children);
 }
 
+/** 「我的」页底部的「复制诊断信息」小按钮（版本、系统/WebView、最近错误）。 */
+function ensureDiagnosticsButton(): void {
+  const host = document.querySelector<HTMLElement>("#me");
+  if (!host) return;
+  let button = host.querySelector<HTMLButtonElement>("#diagnostics-copy");
+  if (!button) {
+    button = el("button", "pick small");
+    button.id = "diagnostics-copy";
+    button.type = "button";
+    const target = button;
+    target.addEventListener("click", async () => {
+      const ok = await copyText(buildDiagnostics({ version: appVersion() }));
+      target.textContent = ok
+        ? t({ zh: "已复制", en: "Copied" })
+        : t({ zh: "复制失败", en: "Copy failed" });
+      window.setTimeout(() => {
+        target.textContent = t({ zh: "复制诊断信息", en: "Copy diagnostics" });
+      }, 1500);
+    });
+    const credits = host.querySelector(".credits");
+    if (credits) credits.after(button);
+    else host.append(button);
+  }
+  button.textContent = t({ zh: "复制诊断信息", en: "Copy diagnostics" });
+}
+
 function refreshAll(): void {
   renderAccount();
+  ensureDiagnosticsButton();
   refreshSubscribe();
   refreshQualifications();
 }

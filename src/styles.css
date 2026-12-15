@@ -2727,3 +2727,34 @@ main[data-page="home"] #map-legend {
     animation: none;
   }
 }
+
+/* ---------- 全局错误提示（errors.ts 创建） ---------- */
+.error-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(540px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 6px 24px color-mix(in srgb, #000 18%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+  animation: error-toast-in 0.18s ease-out;
+}
+
+@keyframes error-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}

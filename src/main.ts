@@ -4,6 +4,8 @@
    语音播报与航线存档尚未实现。 */
 
 import { clearLegacyBoarding } from "./core/boarding";
+import { ensureSchema } from "./core/store.ts";
+import { installErrorHandlers } from "./ui/errors.ts";
 import { RANK_ROWS } from "./data/sample";
 import { initGreeting } from "./ui/greeting";
 import { initLang } from "./ui/lang";
@@ -43,6 +45,10 @@ function idle(fn: () => void): void {
   if (typeof ric === "function") ric(fn, { timeout: 1200 });
   else window.setTimeout(fn, 60);
 }
+
+// 全局错误兜底与本地存储版本：越早越好（错误提示不依赖后面的初始化）
+installErrorHandlers();
+ensureSchema();
 
 // 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
 initPerf();
