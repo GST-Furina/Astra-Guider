@@ -426,9 +426,10 @@ function appendConnector(
   routeOptions: RouteOptions,
   visited: Set<string>,
   segments: Segment[],
+  weights: RouteWeights = TRAVEL_COST,
 ): { ok: boolean; loop: boolean } {
   if (fromStar === toStar) return { ok: true, loop: false };
-  const route = findRoute(stars, fromStar, toStar, routeOptions, TRAVEL_COST);
+  const route = findRoute(stars, fromStar, toStar, routeOptions, weights);
   if (!route) return { ok: false, loop: false };
   for (const segment of route.segments) {
     if (visited.has(segment.to)) return { ok: false, loop: true };
@@ -448,6 +449,7 @@ function assembleFixed(
   holes: Wormhole[],
   steps: WormholeStep[],
   routeOptions: RouteOptions,
+  weights: RouteWeights = TRAVEL_COST,
 ): { segments: Segment[] | null; loop: boolean } {
   const segments: Segment[] = [];
   const visited = new Set<string>([fromId]);
@@ -459,7 +461,7 @@ function assembleFixed(
     const entry = step.entry === "from" ? hole.from : hole.to;
     const exit = step.entry === "from" ? hole.to : hole.from;
     if (!entry || !exit) return { segments: null, loop: false };
-    const linked = appendConnector(stars, cursor, entry, routeOptions, visited, segments);
+    const linked = appendConnector(stars, cursor, entry, routeOptions, visited, segments, weights);
     if (!linked.ok) return { segments: null, loop: linked.loop };
     if (visited.has(exit)) return { segments: null, loop: true };
     const seg = holeSegment(stars, hole, entry, exit);
@@ -469,12 +471,12 @@ function assembleFixed(
     cursor = exit;
   }
 
-  const linked = appendConnector(stars, cursor, toId, routeOptions, visited, segments);
+  const linked = appendConnector(stars, cursor, toId, routeOptions, visited, segments, weights);
   if (!linked.ok) return { segments: null, loop: linked.loop };
   return { segments, loop: false };
 }
 
-/** 指定虫洞序列 + 起终点 → 0–3 条额外路线（连接段分别只巡航 / 允许折跃 / 允许其他星门）。
+/** 指定虫洞序列 + 起终点 → 至多三条额外路线（内部三种连接变体：只巡航 / 允许折跃 / 允许其他星门）。
     纯函数；做不到时返回空列表并给出 reason。 */
 export function planWithWormholes(
   stars: Star[],
@@ -587,16 +589,17 @@ export function planWithWormholes(
 
     if (candidates.length === 0) return fail("unreachable");
 
-    const representative = routeFromSegments(candidates[0]!.segments);
+    // 揭晓前只能展示前缀（到游隙入口为止）的真实数据，绝不能取某个候选出口的全程冒充
+    const prefixStats = routeFromSegments(prefix);
     const plan: RoutePlan = {
       kind: "adventure",
       segments: prefix,
-      cruiseDistanceLy: representative.cruiseDistanceLy,
-      foldDistanceLy: representative.foldDistanceLy,
-      foldCount: representative.foldCount,
-      wormholeCount: representative.wormholeCount,
-      totalDistanceLy: representative.totalDistanceLy,
-      totalCost: representative.totalCost,
+      cruiseDistanceLy: prefixStats.cruiseDistanceLy,
+      foldDistanceLy: prefixStats.foldDistanceLy,
+      foldCount: prefixStats.foldCount,
+      wormholeCount: prefixStats.wormholeCount,
+      totalDistanceLy: prefixStats.totalDistanceLy,
+      totalCost: prefixStats.totalCost,
       via: prefix.slice(1).map((segment) => segment.from),
       avoidedWormholes: 0,
       wormholeSequence: [...selection],
@@ -605,10 +608,11 @@ export function planWithWormholes(
     return { plans: [plan] };
   }
 
-  const variants: { allowFold: boolean; gates: boolean }[] = [
-    { allowFold: false, gates: false },
-    { allowFold: true, gates: false },
-    { allowFold: true, gates: true },
+  const variants: { allowFold: boolean; gates: boolean; weights: RouteWeights }[] = [
+    // ①连接段只巡航；②允许折跃；③允许其他星门（沿用 70% 去重）
+    { allowFold: false, gates: false, weights: TRAVEL_COST },
+    { allowFold: true, gates: false, weights: TRAVEL_COST },
+    { allowFold: true, gates: true, weights: TRAVEL_COST },
   ];
 
   const plans: RoutePlan[] = [];
@@ -622,7 +626,9 @@ export function planWithWormholes(
       wormholes: variant.gates ? gateList : null,
       allowFold: variant.allowFold,
     };
-    const { segments, loop } = assembleFixed(stars, fromId, toId, fixedHoles, fixedSteps, routeOptions);
+    const { segments, loop } = assembleFixed(
+      stars, fromId, toId, fixedHoles, fixedSteps, routeOptions, variant.weights,
+    );
     if (loop) sawLoop = true;
     if (!segments || segments.length === 0) {
       if (!loop) sawUnreachable = true;

@@ -121,6 +121,18 @@ async function probeHttp(url, timeoutMs) {
   }
 }
 
+/** 探测已有服务：冷启动的 Vite 首个响应可能超过 1 秒，所以每 300ms 重试一次，最多约 3 秒。 */
+async function probeServer(url, windowMs = 3000) {
+  const deadline = Date.now() + windowMs;
+  while (Date.now() < deadline) {
+    const left = deadline - Date.now();
+    if (await probeHttp(url, Math.max(300, Math.min(800, left)))) return true;
+    if (Date.now() >= deadline) break;
+    await sleep(300);
+  }
+  return false;
+}
+
 function lastLines(file, count = 10) {
   try {
     const lines = readFileSync(file, "utf8").trimEnd().split(/\r?\n/);
@@ -147,24 +159,69 @@ async function waitForDevToolsPort(profile, timeoutMs) {
 
 function killTree(child) {
   if (!child || child.exitCode !== null) return;
+  killPidTree(child.pid);
+}
+
+function killPidTree(pid) {
+  if (!pid) return;
   if (process.platform === "win32") {
     // taskkill 偶尔会卡在系统调用上；限时 5 秒，超时交给看门狗
     try {
-      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
         stdio: "ignore",
         windowsHide: true,
         timeout: 5000,
       });
     } catch {
-      // 杀不掉就算了，后面还有按端口清理和看门狗
+      // 杀不掉就算了，后面还有看门狗
     }
   } else {
     try {
-      child.kill("SIGTERM");
+      process.kill(pid, "SIGTERM");
     } catch {
       // 已经退了
     }
   }
+}
+
+/** 列出 rootPid 的全部后代 PID（不含 root 自己）。查不到就返回空集合。 */
+function descendantPids(rootPid) {
+  const found = new Set();
+  try {
+    if (process.platform === "win32") {
+      const script = `$all = @(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId); $set = @(${rootPid}); do { $next = @($all | Where-Object { $set -contains $_.ParentProcessId -and $set -notcontains $_.ProcessId } | ForEach-Object { [int]$_.ProcessId }); if ($next.Count -eq 0) { break }; $next | ForEach-Object { $set += $_; Write-Output $_ } } while ($true)`;
+      const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 8000,
+      });
+      for (const line of out.split(/\r?\n/)) {
+        const pid = Number(line.trim());
+        if (Number.isInteger(pid) && pid > 0) found.add(pid);
+      }
+      return found;
+    }
+    const out = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8" });
+    const children = new Map();
+    for (const line of out.split(/\r?\n/)) {
+      const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+      if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
+      if (!children.has(ppid)) children.set(ppid, []);
+      children.get(ppid).push(pid);
+    }
+    const queue = [rootPid];
+    while (queue.length > 0) {
+      const current = queue.shift();
+      for (const pid of children.get(current) ?? []) {
+        if (found.has(pid)) continue;
+        found.add(pid);
+        queue.push(pid);
+      }
+    }
+  } catch {
+    // 查不到进程树：宁可不动别人的进程
+  }
+  return found;
 }
 
 /** 按端口找监听者的 PID（Windows 用 netstat -ano，POSIX 用 lsof）。 */
@@ -190,40 +247,28 @@ function findListeningPids(port) {
   }
 }
 
-/** 收掉自己起的 vite 进程树；端口还被占就按端口找 PID 再杀。返回端口是否已释放。 */
+/** 收掉自己起的 vite 进程树。按端口找到的 PID 必须属于这棵子进程树才允许杀，否则不动。
+ *  返回端口是否已释放（被别人占着时返回 false，但不会去动别人的进程）。 */
 async function stopDevServer(child) {
   if (!child) return true;
+  const ownTree = new Set([child.pid, ...descendantPids(child.pid)]);
   killTree(child);
   for (let i = 0; i < 15; i += 1) {
     if (findListeningPids(APP_PORT).length === 0) return true;
     await sleep(200);
   }
   for (const pid of findListeningPids(APP_PORT)) {
-    if (process.platform === "win32") {
-      try {
-        spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true,
-          timeout: 5000,
-        });
-      } catch {
-        // 超时或杀不掉：下一轮再看
-      }
-    } else {
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        // 已经退了
-      }
-    }
+    if (!ownTree.has(pid)) continue;
+    killPidTree(pid);
   }
   await sleep(300);
   return findListeningPids(APP_PORT).length === 0;
 }
 
 async function startDevServer() {
-  // 已经在监听（比如另开窗口的 npm run dev）就直接复用，不再起一份
-  if (await probeHttp(APP_URL, 800)) {
+  // 已经在监听（比如另开窗口的 npm run dev）就直接复用，不再起一份。
+  // 冷启动的 Vite 可能 1 秒才回第一个响应，所以探测最多重试约 3 秒。
+  if (await probeServer(APP_URL, 3000)) {
     return { child: null, up: true, reused: true };
   }
   // 直接跑 node + vite 入口，不经过 npx/shell：进程树干净，也避免 Windows 上 shell 参数转义问题
@@ -241,8 +286,33 @@ async function startDevServer() {
   };
   child.stdout?.on("data", log);
   child.stderr?.on("data", log);
-  const up = await waitForHttp(APP_URL, 90000);
-  return { child, up, reused: false };
+  // 端口刚好被别的进程先占了：vite --strictPort 会退出，此时再探测一次，能通则复用。
+  const deadline = Date.now() + 90000;
+  let outcome = "timeout";
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      outcome = "exit";
+      break;
+    }
+    try {
+      const res = await fetch(APP_URL, { signal: AbortSignal.timeout(Math.max(1000, deadline - Date.now())) });
+      if (res.ok) {
+        outcome = "up";
+        break;
+      }
+    } catch {
+      // 还没起来，继续等
+    }
+    if (child.exitCode !== null) {
+      outcome = "exit";
+      break;
+    }
+    await sleep(150);
+  }
+  if (outcome === "exit" && (await probeServer(APP_URL, 3000))) {
+    return { child: null, up: true, reused: true };
+  }
+  return { child, up: outcome === "up", reused: false };
 }
 
 /* ---------- 极简 CDP 客户端 ---------- */
@@ -578,6 +648,71 @@ async function smokeBackground(page, requests) {
   eq("没有任何外网请求", external, []);
 }
 
+async function smokeWormholePulse(page, cdp, sessionId) {
+  console.log("\\n虫洞绽开：穿越时入口图标有动画，reduced-motion 下无动画");
+  const setSelect = (selector, value) =>
+    page.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      el.value = ${JSON.stringify(value)};
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+
+  await page.click('[data-p="route"]');
+  await page.waitFor("document.querySelector('main')?.dataset.page === 'route'");
+  truthy("选起点 proxima", await setSelect("#from", "proxima"));
+  truthy("选终点 barnard", await setSelect("#to", "barnard"));
+  truthy("加虫洞 gate-proxima-barnard", await setSelect("#wormhole-add", "gate-proxima-barnard"));
+  await page.click("#wormhole-apply");
+  const hasPlan = await page.waitFor("document.querySelectorAll('#plans .plan-card').length > 0", 3000);
+  truthy("指定虫洞路线生成", hasPlan === true);
+  const planText = await page.eval("document.querySelector('#plans').textContent");
+  truthy("方案里确实用了指定虫洞", planText.includes("指定虫洞") || planText.includes("custom"), planText.slice(0, 80));
+
+  const readPulse = async () => {
+    const pulsed = await page.waitFor("document.querySelector('.worm-icon.pulse .wh-glyph')", 6000);
+    if (!pulsed) return { pulsed: false, animationName: null, animations: -1 };
+    return page.eval(`(() => {
+      const icon = document.querySelector(".worm-icon.pulse .wh-glyph");
+      if (!icon) return { pulsed: false, animationName: null, animations: -1 };
+      return {
+        pulsed: true,
+        animationName: getComputedStyle(icon).animationName,
+        animations: icon.getAnimations().length,
+      };
+    })()`);
+  };
+
+  try {
+    await page.click("#call");
+    await page.click("#go");
+    const normal = await readPulse();
+    truthy("穿越时入口图标 pulse 出现", normal.pulsed, JSON.stringify(normal));
+    truthy(
+      "pulse 计算样式 animationName 不是 none",
+      normal.animationName !== null && normal.animationName !== "none",
+      JSON.stringify(normal),
+    );
+    truthy("pulse 确实挂了动画", normal.animations > 0, JSON.stringify(normal));
+    await page.click("#stop");
+    await sleep(250);
+
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+    await page.click("#call");
+    await page.click("#go");
+    const reduced = await readPulse();
+    truthy("reduced-motion 下 pulse 仍出现", reduced.pulsed, JSON.stringify(reduced));
+    eq("reduced-motion 下 animationName 是 none", reduced.animationName, "none");
+  } finally {
+    await cdp.send("Emulation.setEmulatedMedia", { features: [] }, sessionId).catch(() => undefined);
+    await page.click("#stop").catch(() => undefined);
+    await page.click("#wormhole-clear").catch(() => undefined);
+    await page.click('[data-p="home"]').catch(() => undefined);
+    await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 3000).catch(() => false);
+  }
+}
+
 async function smokeDeferredPages(page) {
   console.log("\n延迟初始化：idle 被拖延时点进「我的」也立即可用");
 
@@ -725,29 +860,41 @@ async function main() {
     await smokeSearchbar(page);
     await smokeOrders(page);
     await smokeBackground(page, requests);
+    await smokeWormholePulse(page, cdp, sessionId);
 
     console.log("\n清空冒烟留下的本地状态");
     await page.eval("localStorage.clear()");
   } catch (error) {
     bad("冒烟脚本自身出错", error instanceof Error ? error.message : String(error));
   } finally {
-    if (cdp) await withTimeout(cdp.close(3000), 4000, "cdp.close");
-    if (!KEEP) {
-      killTree(browser);
-      if (dev.child) {
-        const freed = await withTimeout(stopDevServer(dev.child), 8000, "stop dev server");
-        if (freed === false) console.log(`警告：端口 ${APP_PORT} 在清理后仍被占用。`);
+    exitCode = failures > 0 ? 1 : 0;
+    // 看门狗保护的是清理阶段：清理（taskkill / 删 profile / 等端口）本身可能挂住。
+    // 故意不 unref：这个定时器要能把进程叫醒。
+    const watchdog = setTimeout(() => {
+      console.error("冒烟脚本清理阶段 15 秒仍未完成，强制退出。");
+      process.exit(exitCode || 1);
+    }, 15000);
+    try {
+      if (cdp) await withTimeout(cdp.close(3000), 4000, "cdp.close");
+      if (!KEEP) {
+        killTree(browser);
+        if (dev.child) {
+          const freed = await withTimeout(stopDevServer(dev.child), 8000, "stop dev server");
+          if (freed === false) console.log(`警告：端口 ${APP_PORT} 在清理后仍被占用（不会去动不属于本次启动的进程）。`);
+        }
+        try {
+          rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        } catch {
+          // 浏览器还没退干净就下次再说
+        }
       }
       try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+        rmSync(VITE_STDERR_FILE, { force: true });
       } catch {
-        // 浏览器还没退干净就下次再说
+        // 临时日志删不掉不影响结果
       }
-    }
-    try {
-      rmSync(VITE_STDERR_FILE, { force: true });
-    } catch {
-      // 临时日志删不掉不影响结果
+    } finally {
+      clearTimeout(watchdog);
     }
   }
 
@@ -762,13 +909,6 @@ async function main() {
 
 main()
   .then((code) => {
-    // 看门狗：main() 已结束但还有句柄拖着不退出时，15 秒后强制结束。
-    // 故意不 unref：这个定时器要能撑到把进程叫醒。
-    const watchdog = setTimeout(() => {
-      console.error("冒烟脚本在 main() 结束后 15 秒仍未退出，强制退出。");
-      process.exit(code);
-    }, 15000);
-    void watchdog;
     process.exit(code);
   })
   .catch((error) => {

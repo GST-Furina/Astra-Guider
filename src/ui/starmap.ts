@@ -805,7 +805,7 @@ export function initStarMap(
   /** 每个虫洞（及其端点方向）常驻一个图标；数据、语言或单位变了才重建，平时只移动。 */
   function buildWormholes(): void {
     const key = `${wormMarkers
-      .map((m) => `${m.id}:${m.kind}:${m.starId}:${m.side}:${m.peerId ?? ""}:${m.locked ? 1 : 0}:${m.order ?? 0}`)
+      .map((m) => `${m.id}:${m.kind}:${m.starId}:${m.side}:${m.peerId ?? ""}:${m.locked ? 1 : 0}:${m.order ?? 0}:${m.order !== undefined ? 1 : 0}`)
       .join(",")}|${isEnglish() ? "en" : "zh"}|${getUnit()}`;
     if (key === wormKey) return;
     wormKey = key;
@@ -852,13 +852,22 @@ export function initStarMap(
           ? { x: 0, y: 0 }
           : { x: Math.cos(angle) * 13, y: Math.sin(angle) * 13 };
 
+        const title = wormholeTitle(marker, self, byId);
         const g = svgEl("g");
         g.setAttribute("class", "worm-icon");
         g.dataset.kind = marker.kind;
         g.dataset.id = marker.id;
         g.dataset.side = marker.side;
-
-        const title = wormholeTitle(marker, self, byId);
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
+        g.setAttribute("aria-pressed", String(marker.order !== undefined));
+        g.setAttribute("aria-label", title);
+        g.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          event.stopPropagation();
+          hooks.onWormholeClick?.(marker.id, marker.side);
+        });
         g.append(createWormholeSvg(marker.kind, { size: 26, locked: marker.locked, title }));
 
         const hit = svgEl("circle");

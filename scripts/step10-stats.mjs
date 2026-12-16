@@ -50,5 +50,6 @@ function run(label, wormholes) {
 }
 
 run("无虫洞（等价旧版“虫洞关闭”）", null);
-run("默认可用虫洞（star + 有权限 restricted）", usable);
-run("全部可用（含自然/维护，仅作对照，实际不会进默认方案）", WORMHOLES.filter((h) => h.kind !== "natural" && h.kind !== "maintenance"));
+run("零权限：仅星门（stable）可用 —— 55.3% 是含虫洞方案占比的下界", usable);
+run("星门 + 限制级（stable + restricted，未做权限校验，仅作对照）", WORMHOLES.filter((h) => h.kind !== "natural" && h.kind !== "maintenance"));
+run("模拟 U 级（stable + restricted，与开发环境 astra:dev-grade=U 的默认方案一致）", WORMHOLES.filter((h) => h.kind === "stable" || h.kind === "restricted"));

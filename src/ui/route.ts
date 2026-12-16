@@ -179,9 +179,8 @@ const TYPE_LABELS: Record<SegmentType, Bilingual> = {
 };
 
 /** HUD 航段字段里注明这类航段的性质：折跃是舰载能力，虫洞是虚构结构。 */
-const LEG_TYPE_LABELS: Record<"fold" | "wormhole", Bilingual> = {
+const LEG_TYPE_LABELS: Record<"fold", Bilingual> = {
   fold: { zh: "折跃（舰载）", en: "fold (ship)" },
-  wormhole: { zh: "虫洞（虚构）", en: "wormhole (fiction)" },
 };
 
 /** 系内只有一段巡航，阶段名单独给，不混进星际段的阶段表。 */
@@ -460,6 +459,45 @@ function segmentsOf(plan: RoutePlan | null): Segment[] {
   return plan.segments;
 }
 
+/** 按“当前展示的航段”计算统计：游隙揭晓前是前缀，揭晓后是整条真实路线。 */
+interface ShownStats {
+  cruiseDistanceLy: number;
+  foldDistanceLy: number;
+  foldCount: number;
+  wormholeCount: number;
+  totalDistanceLy: number;
+}
+
+function statsOfSegments(segments: readonly Segment[]): ShownStats {
+  let cruiseDistanceLy = 0;
+  let foldDistanceLy = 0;
+  let foldCount = 0;
+  let wormholeCount = 0;
+  for (const segment of segments) {
+    if (segment.type === "cruise") cruiseDistanceLy += segment.distanceLy;
+    else if (segment.type === "fold") {
+      foldDistanceLy += segment.distanceLy;
+      foldCount += 1;
+    } else if (segment.type === "wormhole") wormholeCount += 1;
+  }
+  return {
+    cruiseDistanceLy,
+    foldDistanceLy,
+    foldCount,
+    wormholeCount,
+    totalDistanceLy: cruiseDistanceLy + foldDistanceLy,
+  };
+}
+
+function shownStats(plan: RoutePlan): ShownStats {
+  return statsOfSegments(segmentsOf(plan));
+}
+
+function isAdventureRevealed(plan: RoutePlan | null): boolean {
+  return plan !== null && adventureReveal !== null
+    && adventureReveal.plan === plan && adventureReveal.revealed;
+}
+
 /** 游隙路线在本帧是否还没揭晓（入口旁要挂 ?）。 */
 function adventureHidden(plan: RoutePlan | null): boolean {
   return plan !== null && plan.kind === "adventure" && plan.adventure !== undefined
@@ -546,7 +584,9 @@ let hudLastKey = "";
 
 function renderHud(frame: FlightFrame, force = false): void {
   if (!ui || !flight) return;
-  const key = `${mode}:${frame.phase}:${frame.legIndex}:${frame.arrived}`;
+  const hiddenForHud = mode === "star" && adventureReveal !== null && !adventureReveal.revealed
+    && adventureReveal.plan === current();
+  const key = `${mode}:${frame.phase}:${frame.legIndex}:${frame.arrived}:${hiddenForHud ? "hidden" : "known"}`;
   const now = performance.now();
   // 文本最多 10Hz 刷新；阶段/航段变化或按钮状态变化时立即刷新
   if (!force && key === hudLastKey && now - hudLastAt < 100) return;
@@ -576,7 +616,8 @@ function renderHud(frame: FlightFrame, force = false): void {
     : legType === "wormhole"
       ? ` · ${t(wormholeTypeLabel(frame.wormholeKind ?? "stable"))}`
       : "";
-  ui.hudLeg.textContent = `${frame.legIndex + 1}/${flight.legs.length}${legNote}`;
+  // 游隙出口未知时不能泄露候选全程的段数，中英文都用 1/?
+  ui.hudLeg.textContent = hudLegText(frame.legIndex, flight.legs.length, hiddenForHud, legNote);
 }
 
 function showHud(frame: FlightFrame): void {
@@ -731,9 +772,9 @@ function solve(reset: boolean): CustomPlanReason | null {
   return reason;
 }
 
-function distanceSummary(kind: SegmentType, plan: RoutePlan): string {
-  if (kind === "cruise") return formatDistance(plan.cruiseDistanceLy, getUnit());
-  return formatDistance(plan.foldDistanceLy, getUnit());
+function distanceSummary(kind: SegmentType, stats: Pick<ShownStats, "cruiseDistanceLy" | "foldDistanceLy">): string {
+  if (kind === "cruise") return formatDistance(stats.cruiseDistanceLy, getUnit());
+  return formatDistance(stats.foldDistanceLy, getUnit());
 }
 
 /** 方案卡：类型、巡航/折跃距离与次数、虫洞次数、途经恒星。 */
@@ -821,12 +862,14 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
   card.disabled = locked();
   card.setAttribute("aria-pressed", String(index === selected));
 
+  const shown = shownStats(plan);
+  const shownSegments = segmentsOf(plan);
   const head = document.createElement("span");
   head.className = "plan-head";
   const title = document.createElement("span");
   title.className = "plan-title";
-  if (plan.foldCount > 0) title.append(routeIcon("fold"));
-  const kinds = wormholeKindCounts(plan);
+  if (shown.foldCount > 0) title.append(routeIcon("fold"));
+  const kinds = wormholeKindCounts(shownSegments);
   for (const kind of kinds.keys()) {
     title.append(createWormholeSvg(kind, { size: 18 }));
   }
@@ -844,38 +887,20 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
 
   const stats = document.createElement("span");
   stats.className = "plan-stats";
-  const kindParts: string[] = [];
-  for (const [kind, count] of kinds) {
-    const label = WORMHOLE_KIND_LABELS[kind];
-    kindParts.push(isEnglish() ? `${label.en} ${count}` : `${label.zh} ${count}`);
-  }
-  const wormText = plan.wormholeCount > 0 && kindParts.length > 0
-    ? (isEnglish()
-      ? `wormholes ${plan.wormholeCount} (${kindParts.join(", ")})`
-      : `虫洞 ${plan.wormholeCount} 次（${kindParts.join("、")}）`)
-    : (isEnglish() ? "wormholes 0" : "虫洞 0 次");
-  stats.textContent = isEnglish()
-    ? `cruise ${distanceSummary("cruise", plan)} · fold ${distanceSummary("fold", plan)} (${plan.foldCount}) · ${wormText}`
-    : `巡航 ${distanceSummary("cruise", plan)} · 折跃 ${distanceSummary("fold", plan)}（${plan.foldCount} 次）· ${wormText}`;
+  stats.textContent = planStatsText(plan, shownSegments);
 
   card.append(head, stats);
 
   if (plan.kind === "adventure" && plan.adventure) {
-    const adv = plan.adventure;
-    const unknown = document.createElement("span");
-    unknown.className = "plan-stats";
-    unknown.textContent = isEnglish()
-      ? `Exit unknown (${adv.candidates.length} candidate${adv.candidates.length === 1 ? "" : "s"})`
-      : `出口未知（候选 ${adv.candidates.length} 个）`;
-    const range = document.createElement("span");
-    range.className = "plan-stats";
-    const durations = adv.candidates.map((candidate) => buildFlight(candidate.segments, 1).duration);
-    const min = Math.min(...durations);
-    const max = Math.max(...durations);
-    range.textContent = isEnglish()
-      ? `Estimated time ${formatDuration(min)}–${formatDuration(max)}`
-      : `预计耗时 ${formatDuration(min)}–${formatDuration(max)}`;
-    card.append(unknown, range);
+    const reveal = isAdventureRevealed(plan) && adventureReveal
+      ? { exitId: adventureReveal.exitId, segments: adventureReveal.segments }
+      : null;
+    for (const line of adventureDetailText(plan, reveal)) {
+      const detail = document.createElement("span");
+      detail.className = "plan-stats";
+      detail.textContent = line;
+      card.append(detail);
+    }
   }
 
   if (plan.avoidedWormholes > 0) {
@@ -901,14 +926,84 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
 }
 
 /** 方案里用到的虫洞按类型计数（星门 / 游隙 / 限制级…）。 */
-function wormholeKindCounts(plan: RoutePlan): Map<WormholeKind, number> {
+function wormholeKindCounts(segments: readonly Segment[]): Map<WormholeKind, number> {
   const counts = new Map<WormholeKind, number>();
-  for (const segment of segmentsOf(plan)) {
+  for (const segment of segments) {
     if (segment.type !== "wormhole") continue;
     const kind = segment.wormholeKind ?? "stable";
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   return counts;
+}
+
+export interface AdventureRevealView {
+  exitId: string;
+  segments: readonly Segment[];
+}
+
+/** 方案卡统计行：只按给定航段计算，不读全局状态（便于测试揭晓前后的同一套规则）。 */
+export function planStatsText(plan: RoutePlan, segments: readonly Segment[] = plan.segments): string {
+  const shown = statsOfSegments(segments);
+  const kinds = wormholeKindCounts(segments);
+  const kindParts: string[] = [];
+  for (const [kind, count] of kinds) {
+    const label = WORMHOLE_KIND_LABELS[kind];
+    kindParts.push(isEnglish() ? `${label.en} ${count}` : `${label.zh} ${count}`);
+  }
+  const wormText = shown.wormholeCount > 0 && kindParts.length > 0
+    ? (isEnglish()
+      ? `wormholes ${shown.wormholeCount} (${kindParts.join(", ")})`
+      : `虫洞 ${shown.wormholeCount} 次（${kindParts.join("、")}）`)
+    : (isEnglish() ? "wormholes 0" : "虫洞 0 次");
+  return isEnglish()
+    ? `cruise ${distanceSummary("cruise", shown)} · fold ${distanceSummary("fold", shown)} (${shown.foldCount}) · ${wormText}`
+    : `巡航 ${distanceSummary("cruise", shown)} · 折跃 ${distanceSummary("fold", shown)}（${shown.foldCount} 次）· ${wormText}`;
+}
+
+/** 游隙方案卡的附加两行：未揭晓只给出口未知与耗时范围；揭晓后给出口与整条路线耗时。 */
+export function adventureDetailText(plan: RoutePlan, reveal: AdventureRevealView | null): string[] {
+  if (plan.kind !== "adventure" || !plan.adventure) return [];
+  if (reveal) {
+    return [
+      isEnglish() ? `Exit ${nameOf(reveal.exitId)}` : `出口 ${nameOf(reveal.exitId)}`,
+      isEnglish()
+        ? `Estimated time ${formatDuration(buildFlight([...reveal.segments], 1).duration)}`
+        : `预计耗时 ${formatDuration(buildFlight([...reveal.segments], 1).duration)}`,
+    ];
+  }
+  const adv = plan.adventure;
+  const durations = adv.candidates.map((candidate) => buildFlight(candidate.segments, 1).duration);
+  const min = Math.min(...durations);
+  const max = Math.max(...durations);
+  return [
+    isEnglish()
+      ? `Exit unknown (${adv.candidates.length} candidate${adv.candidates.length === 1 ? "" : "s"})`
+      : `出口未知（候选 ${adv.candidates.length} 个）`,
+    isEnglish()
+      ? `Estimated time ${formatDuration(min)}–${formatDuration(max)}`
+      : `预计耗时 ${formatDuration(min)}–${formatDuration(max)}`,
+  ];
+}
+
+/** #info 的统计行：段数与总距离只取传入的展示航段（揭晓前是前缀）。 */
+export function routeInfoText(
+  planCount: number,
+  segments: readonly Segment[],
+  hidden: boolean,
+): string {
+  const hops = segments.length;
+  const total = formatDistance(statsOfSegments(segments).totalDistanceLy, getUnit());
+  const base = isEnglish()
+    ? `${planCount} plan${planCount === 1 ? "" : "s"} · ${total} in ${hops} segment${hops === 1 ? "" : "s"}${hidden ? " · exit unknown" : ""}`
+    : `${planCount} 条方案 · 共 ${hops} 段，${total}${hidden ? " · 出口未知" : ""}`;
+  return planCount < 3
+    ? `${base} · ${isEnglish() ? "raise the single-leg range for more" : "调大单段航程半径可解锁更多"}`
+    : base;
+}
+
+/** HUD 段数：游隙未揭晓时隐藏总段数（中英文都是 1/?）。 */
+export function hudLegText(legIndex: number, legCount: number, hidden: boolean, legNote = ""): string {
+  return `${legIndex + 1}/${hidden ? "?" : legCount}${legNote}`;
 }
 
 /** 时长文案：秒 / 分秒。 */
@@ -926,6 +1021,7 @@ function renderSegments(): void {
 
   const unit = getUnit();
   const plan = current();
+  const shown = plan ? shownStats(plan) : null;
   const rows: HTMLElement[] = [];
 
   if (sameStarSystem()) {
@@ -999,17 +1095,17 @@ function renderSegments(): void {
     const travelLabel = document.createElement("span");
     travelLabel.textContent = t(ROUTE_MESSAGES.travelDistance);
     const travelValue = document.createElement("span");
-    travelValue.textContent = formatDistance(plan?.totalDistanceLy ?? 0, unit);
+    travelValue.textContent = formatDistance(shown?.totalDistanceLy ?? 0, unit);
     travel.append(travelLabel, travelValue);
     rows.push(travel);
 
-    if ((plan?.foldCount ?? 0) > 0) {
+    if ((shown?.foldCount ?? 0) > 0) {
       const fold = document.createElement("div");
       fold.className = "seg total fold";
       const foldLabel = document.createElement("span");
       foldLabel.textContent = t(ROUTE_MESSAGES.foldDistance);
       const foldValue = document.createElement("span");
-      foldValue.textContent = `${formatDistance(plan?.foldDistanceLy ?? 0, unit)} · ${plan?.foldCount ?? 0}`;
+      foldValue.textContent = `${formatDistance(shown?.foldDistanceLy ?? 0, unit)} · ${shown?.foldCount ?? 0}`;
       fold.append(foldLabel, foldValue);
       rows.push(fold);
     }
@@ -1053,14 +1149,9 @@ function renderInfo(): void {
     return;
   }
 
-  const hops = plan.segments.length;
-  const total = formatDistance(plan.totalDistanceLy, getUnit());
-  const base = isEnglish()
-    ? `${plans.length} plan${plans.length === 1 ? "" : "s"} · ${total} in ${hops} segment${hops === 1 ? "" : "s"}`
-    : `${plans.length} 条方案 · 共 ${hops} 段，${total}`;
-  ui.info.textContent = plans.length < 3
-    ? `${base} · ${isEnglish() ? "raise the single-leg range for more" : "调大单段航程半径可解锁更多"}`
-    : base;
+  const shownSegments = segmentsOf(plan);
+  const hidden = adventureHidden(plan);
+  ui.info.textContent = routeInfoText(plans.length, shownSegments, hidden);
 }
 
 /** 细分目的地列表：默认「恒星本身」，其余来自 systems.json。 */
@@ -1279,10 +1370,12 @@ function renderWormholeList(): void {
       btn.addEventListener("click", action);
       return btn;
     };
+    const reverse = makeBtn("⇄", en ? "Reverse direction" : "换方向", () => reverseSelection(index));
+    if (hole.kind === "natural") reverse.disabled = true;
     const up = makeBtn("↑", en ? "Move up" : "上移", () => moveSelection(index, -1));
     const down = makeBtn("↓", en ? "Move down" : "下移", () => moveSelection(index, 1));
     const remove = makeBtn("×", en ? "Remove" : "移除", () => removeSelection(index));
-    row.append(num, icon, name, up, down, remove);
+    row.append(num, icon, name, reverse, up, down, remove);
     rows.push(row);
   });
   ui.wormList.replaceChildren(...rows);
@@ -1350,6 +1443,21 @@ function toggleWormhole(id: string, side: WormholeEntrySide): void {
     if (naturalIndex >= 0) selection.splice(naturalIndex, 0, step);
     else selection.push(step);
   }
+  message = null;
+  afterSelectionChange();
+}
+
+/** 换方向：只切换进入端，不改变序列顺序（游隙只有唯一入口，不能换向）。 */
+function reverseSelection(index: number): void {
+  if (locked()) return;
+  const step = selection[index];
+  if (!step) return;
+  const hole = wormholeOf(step.wormholeId);
+  if (!hole || hole.kind === "natural" || !hole.from || !hole.to) return;
+  selection[index] = {
+    wormholeId: step.wormholeId,
+    entry: step.entry === "from" ? "to" : "from",
+  };
   message = null;
   afterSelectionChange();
 }
@@ -1473,17 +1581,22 @@ function currentPage(): string {
   return document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
 }
 
-/** 游隙出口揭晓：整条路线（含出口之后）画到星图上，清掉 ?。 */
+/** 游隙出口揭晓：整条路线（含出口之后）画到星图上，清掉 ?，并立即重绘所有数字。 */
 function revealAdventure(): void {
   if (!adventureReveal || adventureReveal.revealed) return;
   adventureReveal.revealed = true;
-  if (!map) return;
-  const from = BY_ID.get(fromId);
-  const to = BY_ID.get(toId);
-  const direct = from && to ? distanceLy(from, to) : 0;
-  map.setPlans(plans.map((plan) => segmentsOf(plan)), selected, direct, labeledStars());
-  map.setUnknownExit(null);
+  if (map) {
+    const from = BY_ID.get(fromId);
+    const to = BY_ID.get(toId);
+    const direct = from && to ? distanceLy(from, to) : 0;
+    map.setPlans(plans.map((plan) => segmentsOf(plan)), selected, direct, labeledStars());
+    map.setUnknownExit(null);
+  }
+  renderPlans();
   renderSegments();
+  renderInfo();
+  const frame = frameNow();
+  if (frame) renderHud(frame, true);
 }
 
 function startLoop(): void {

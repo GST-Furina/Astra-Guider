@@ -139,7 +139,7 @@ test("指定虫洞：检修门与无权限的限制级被拒绝", () => {
   assert.equal(restricted.reason, "restricted");
 });
 
-test("指定虫洞：三种变体（只巡航 / 折跃 / 其他星门），去重且无绕圈", () => {
+test("指定虫洞：连接变体至多三条（只巡航 / 折跃 / 其他星门），去重且无绕圈", () => {
   const selection: WormholeStep[] = [{ wormholeId: "gate-sun-epsind", entry: "from" }];
   const permitted = [...USABLE, ...WORMHOLES.filter((hole) => hole.id === "gate-sun-epsind")];
   const result = planWithWormholes(STARS, "sun", "sirius", selection, {

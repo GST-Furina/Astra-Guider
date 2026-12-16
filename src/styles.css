@@ -1901,29 +1901,10 @@ main[data-page="route"] #stage {
   fill: var(--warp);
 }
 
-/* —— 虫洞常驻图标：绕在恒星上的螺旋环，外圈虚线是虫洞口的真实尺度 ——
+/* —— 虫洞外圈虚线是虫洞口的真实尺度 ——
    图标用屏幕像素画（1 用户单位 = 1 px），缩放时大小不变、只跟着平移。 */
 #map .worm-icon {
   pointer-events: none;
-}
-
-#map .worm-spiral {
-  fill: none;
-  stroke: var(--warp);
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: worm-spin 12s linear infinite;
-}
-
-#map .worm-icon.dim .worm-spiral {
-  opacity: 0.42;
-}
-
-#map .worm-icon.on .worm-spiral {
-  stroke-width: 2.1;
-  opacity: 1;
 }
 
 #map .worm-range {
@@ -1944,24 +1925,13 @@ main[data-page="route"] #stage {
   opacity: 0.75;
 }
 
-@keyframes worm-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* 进出虫洞时两端图标亮起并绽开：旋转仍由螺旋自己做，绽开只动它外面的小组 */
-#map .worm-glyph {
+/* 进出虫洞时两端图标绽开：只动 wh-glyph 这一层（图标本体由 wormhole-icon.ts 生成） */
+#map .worm-icon .wh-glyph {
   transform-box: fill-box;
   transform-origin: center;
 }
 
-#map .worm-icon.pulse .worm-spiral {
-  stroke-width: 2.6;
-  opacity: 1;
-}
-
-#map .worm-icon.pulse .worm-glyph {
+#map .worm-icon.pulse .wh-glyph {
   animation: worm-bloom 0.9s ease-out both;
 }
 
@@ -1985,9 +1955,8 @@ main[data-page="route"] #stage {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #map .worm-spiral,
   #map .worm-range,
-  #map .worm-glyph {
+  #map .worm-icon.pulse .wh-glyph {
     animation: none;
   }
 }
@@ -2799,8 +2768,8 @@ main[data-page="home"] #map-legend {
 }
 
 .wh-icon[data-kind="maintenance"] {
-  opacity: 0.68;
-  filter: saturate(0.55);
+  opacity: 0.85;
+  filter: saturate(0.75);
 }
 
 .wh-icon .wh-lock-bg {
@@ -2831,6 +2800,14 @@ main[data-page="home"] #map-legend {
   fill: rgba(0, 0, 0, 0);
   pointer-events: all;
   cursor: pointer;
+}
+
+#map .worm-icon:focus {
+  outline: none;
+}
+
+#map .worm-icon:focus-visible .wh-icon {
+  filter: drop-shadow(0 0 3px var(--go));
 }
 
 #map .worm-icon.selected .wh-icon {
@@ -2918,8 +2895,8 @@ main[data-page="home"] #map-legend {
 #worm-list .worm-selected-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
   padding: 3px 4px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -2939,12 +2916,16 @@ main[data-page="home"] #map-legend {
 }
 
 #worm-list .worm-name {
-  flex: 1 1 120px;
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #worm-list .worm-btn {
+  flex: none;
   padding: 0 6px;
   min-width: 24px;
 }

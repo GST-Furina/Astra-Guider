@@ -1,0 +1,24 @@
+# 源码与文本统一使用 LF（step10 行尾修复：六个源码/测试文件曾被整体改成 CRLF）
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.rs text eol=lf
+*.sh text eol=lf
+
+# flight.ts 原本是 CRLF，暂不随本次修复改动，显式保留以免被 text=auto 再次搅动
+src/core/flight.ts text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
