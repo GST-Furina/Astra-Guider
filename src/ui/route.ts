@@ -282,10 +282,6 @@ function selectedKind(): PlanKind {
 function currentVoyageRoute(): VoyageRoute {
   const route: VoyageRoute = { fromId, toId, planKind: selectedKind() };
   if (subId !== "") route.subId = subId;
-  const plan = current();
-  if (plan?.kind === "adventure" && adventureReveal && adventureReveal.plan === plan) {
-    route.landedAt = adventureReveal.exitId;
-  }
   return route;
 }
 
@@ -415,7 +411,7 @@ function startSystemTransition(): void {
   const frame = frameNow();
   if (frame) renderHud(frame, true);
 
-  sysLegs = (current()?.segments.length ?? 1) + 1;
+  sysLegs = (current() ? segmentsOf(current()!).length : 1) + 1;
   const reduced = prefersReducedMotion();
   prepareSystemView(!reduced);
 
@@ -609,7 +605,7 @@ function renderHud(frame: FlightFrame, force = false): void {
   // 低于 1c 时多留一位小数，否则等待放行的显示下限 0.02c 会被四舍五入成 0.0c
   const speedC = hudSpeedC(frame);
   ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
-  ui.hudRemain.textContent = formatDistance(frame.remainingLy, getUnit());
+  ui.hudRemain.textContent = remainingText(frame, hiddenForHud);
   const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;
   const legNote = legType === "fold"
     ? ` · ${t(LEG_TYPE_LABELS.fold)}`
@@ -912,10 +908,11 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
     card.append(avoided);
   }
 
-  if (plan.via.length > 0) {
+  const viaIds = isAdventureRevealed(plan) ? shownSegments.slice(1).map(s => s.from) : plan.via;
+  if (viaIds.length > 0) {
     const via = document.createElement("span");
     via.className = "plan-via";
-    const names = plan.via.map(nameOf);
+    const names = viaIds.map(nameOf);
     const shownVia = names.length > 4 ? `${names.slice(0, 4).join(" · ")} …` : names.join(" · ");
     via.textContent = `${isEnglish() ? "via" : "途经"} ${shownVia}`;
     card.append(via);
@@ -1144,7 +1141,7 @@ function renderInfo(): void {
   }
 
   const plan = current();
-  if (!plan || plan.segments.length === 0) {
+  if (!plan || (!plan.adventure && plan.segments.length === 0)) {
     ui.info.textContent = `${t(ROUTE_MESSAGES.unreachable)} · ${isEnglish() ? "try a larger single-leg range" : "试试调大单段航程半径"}`;
     return;
   }
@@ -1581,10 +1578,48 @@ function currentPage(): string {
   return document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
 }
 
+export function remainingText(frame: FlightFrame, hidden: boolean): string {
+  const label = hidden ? " · " + t({ zh: "到游隙入口", en: "To Rift entrance" }) : "";
+  return formatDistance(frame.remainingLy, getUnit()) + label;
+}
+
+// 隐藏阶段用零跨度的入口占位。全程缩放、镜头平移和距离计算都接触不到出口。
+export function departureFlight(plan: RoutePlan, seed: number): Flight {
+  const adv = plan.adventure;
+  if (!adv) return buildFlight(plan.segments, seed);
+  return buildFlight([...plan.segments, {
+    type: "wormhole", wormholeKind: "natural", wormholeId: adv.naturalId,
+    from: adv.entryId, to: adv.entryId, distanceLy: 0, spanLy: 0, cost: 0,
+  }], 1); // 固定速度曲线，抽签时间不会改变同一时刻的 HUD。
+}
+
+export function crossedRift(plan: RoutePlan, frame: FlightFrame): boolean {
+  if (!plan.adventure) return false;
+  const index = plan.adventure.naturalLegIndex;
+  return frame.legIndex > index || (frame.legIndex === index &&
+    (frame.phase === "worm-exit" || frame.phase === "worm-settle"));
+}
+
+// 两条时间线的前缀缩放可能不同，按阶段边界对齐，不能直接复用 t。
+export function revealedState(plan: RoutePlan, segments: Segment[], seed: number, skip: boolean): FlightState {
+  const full = buildFlight(segments, seed);
+  if (skip) return skipToEnd(initialState(full));
+  const leg = full.legs[plan.adventure!.naturalLegIndex];
+  const exit = leg.phases.find(span => span.phase === "worm-exit")!;
+  return { flight: full, t: leg.start + exit.start + 1e-9, arrived: false };
+}
+
 /** 游隙出口揭晓：整条路线（含出口之后）画到星图上，清掉 ?，并立即重绘所有数字。 */
-function revealAdventure(): void {
+function revealAdventure(skip = false): void {
   if (!adventureReveal || adventureReveal.revealed) return;
   adventureReveal.revealed = true;
+  fstate = revealedState(adventureReveal.plan, adventureReveal.segments, flight!.seed, skip);
+  flight = fstate.flight;
+  headingLegsCache = null;
+  const book = loadBook();
+  if (book.current?.status === "flying") {
+    commitBook({ ...book, current: { ...book.current, landedAt: adventureReveal.exitId } });
+  }
   if (map) {
     const from = BY_ID.get(fromId);
     const to = BY_ID.get(toId);
@@ -1620,7 +1655,12 @@ function tick(ts: number): void {
   }
 
   fstate = advance(fstate, dt, timeScale);
-  const frame = frameOf(fstate);
+  let frame = frameOf(fstate);
+  if (mode === "star" && adventureReveal && !adventureReveal.revealed
+      && adventureReveal.plan === current() && crossedRift(adventureReveal.plan, frame)) {
+    revealAdventure();
+    frame = frameOf(fstate);
+  }
   progress = frame.overall;
   peakSpeed = Math.max(peakSpeed, frame.speedLyPerSec);
   if (mode === "system") {
@@ -1630,18 +1670,6 @@ function tick(ts: number): void {
     updateShipFx(frame);
   }
   renderHud(frame);
-
-  // 游隙穿越完成瞬间揭晓出口：画出出口之后的路线、清掉 ? 标记。
-  const activePlan = current();
-  if (
-    mode === "star" && flightActive() && activePlan?.kind === "adventure" && activePlan.adventure
-    && adventureReveal && adventureReveal.plan === activePlan && !adventureReveal.revealed
-  ) {
-    const naturalLeg = activePlan.segments.length - 1;
-    const crossed = frame.legIndex > naturalLeg
-      || (frame.legIndex === naturalLeg && (frame.phase === "worm-exit" || frame.phase === "worm-settle"));
-    if (crossed) revealAdventure();
-  }
 
   if (frame.arrived) {
     progress = 1;
@@ -1697,7 +1725,7 @@ function beginFlight(): void {
   }
 
   const plan = current();
-  if (!plan || plan.segments.length === 0) return;
+  if (!plan || (!plan.adventure && plan.segments.length === 0)) return;
 
   stopLoop();
   if (progress >= 1) {
@@ -1710,7 +1738,7 @@ function beginFlight(): void {
   renderInfo();
 
   // 游隙冒险路线：出发时用出发时间作种子抽出口，整条路线就此固定；重新出发才重抽。
-  let segs = segmentsOf(plan);
+  headingLegsCache = null;
   adventureReveal = null;
   if (plan.kind === "adventure" && plan.adventure) {
     const adv = plan.adventure;
@@ -1722,12 +1750,14 @@ function beginFlight(): void {
     const candidate = exitId ? adv.candidates.find((c) => c.exitId === exitId) : null;
     if (exitId && candidate) {
       adventureReveal = { plan, exitId, segments: candidate.segments, revealed: false };
-      segs = candidate.segments;
-    }
+    } else return;
+    applyMap();
+    renderInfo();
+    renderSegments();
   }
 
-  // 每次出发都用新 seed；暂停后继续沿用原来的 fstate/seed
-  flight = buildFlight(segs, Date.now());
+  // 普通航线每次出发用新 seed，暂停后沿用原来的 fstate
+  flight = departureFlight(plan, Date.now());
   fstate = initialState(flight);
   progress = 0;
   peakSpeed = 0;
@@ -1768,7 +1798,7 @@ function skipFlight(): void {
   stopLoop();
   fstate = skipToEnd(fstate);
   progress = 1;
-  if (adventureReveal && !adventureReveal.revealed) revealAdventure();
+  if (adventureReveal && !adventureReveal.revealed) revealAdventure(true);
   const frame = frameOf(fstate);
   if (mode === "system") {
     sysView?.frame(frame, 0);

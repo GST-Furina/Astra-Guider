@@ -64,6 +64,23 @@ const WORM_FLASH_PX = 60;
 const WORM_FLASH_SECONDS = 0.4;
 const WORM_FLASH_PEAK = 0.6;
 
+export function routeCamera(segments: readonly SceneSegment[], unknownExitId: string | null,
+  worldPoints: ReadonlyMap<string, Vec2>, view: ViewSize, padding: number): Camera {
+  const points: Vec2[] = [];
+  for (const segment of segments) {
+    const a = worldPoints.get(segment.from);
+    const b = worldPoints.get(segment.to);
+    if (a) points.push(a);
+    if (b) points.push(b);
+  }
+  const entrance = unknownExitId && worldPoints.get(unknownExitId);
+  if (entrance) points.push(entrance);
+  else if (points.length < 2) {
+    points.push(...worldPoints.values());
+  }
+  return fitPoints(points, view, padding);
+}
+
 export interface SceneSegment {
   from: string;
   to: string;
@@ -1866,17 +1883,7 @@ export function initStarMap(
   }
 
   function fitRoute(padding = 80): void {
-    const points: Vec2[] = [];
-    for (const segment of plans[selectedPlan] ?? []) {
-      const a = worldPoints.get(segment.from);
-      const b = worldPoints.get(segment.to);
-      if (a) points.push(a);
-      if (b) points.push(b);
-    }
-    if (points.length < 2) {
-      points.push(...worldPoints.values());
-    }
-    camera = fitPoints(points, view, padding);
+    camera = routeCamera(plans[selectedPlan] ?? [], unknownExitId, worldPoints, view, padding);
     fitted = true;
     render();
   }

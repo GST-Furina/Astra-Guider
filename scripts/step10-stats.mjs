@@ -2,7 +2,7 @@
 // 用法：node scripts/step10-stats.mjs
 import { STARS, WORMHOLES } from "../src/data/catalog.ts";
 import { SYSTEMS } from "../src/data/systems.ts";
-import { planRoutes } from "../src/core/planner.ts";
+import { planRoutes, planWithWormholes } from "../src/core/planner.ts";
 import { buildFlight } from "../src/core/flight.ts";
 import { defaultRouteWormholes } from "../src/core/access.ts";
 
@@ -53,3 +53,21 @@ run("无虫洞（等价旧版“虫洞关闭”）", null);
 run("零权限：仅星门（stable）可用 —— 55.3% 是含虫洞方案占比的下界", usable);
 run("星门 + 限制级（stable + restricted，未做权限校验，仅作对照）", WORMHOLES.filter((h) => h.kind !== "natural" && h.kind !== "maintenance"));
 run("模拟 U 级（stable + restricted，与开发环境 astra:dev-grade=U 的默认方案一致）", WORMHOLES.filter((h) => h.kind === "stable" || h.kind === "restricted"));
+
+const entries = usable.filter(h => h.kind === "stable").flatMap(h =>
+  ["from", "to"].map(entry => ({ wormholeId: h.id, entry })));
+const options = { radiusLy: 9, availableWormholes: usable, allWormholes: WORMHOLES };
+for (const size of [1, 2]) {
+  const counts = [0, 0, 0, 0];
+  for (const first of entries) {
+    const sequences = size === 1 ? [[first]] : entries
+      .filter(second => second.wormholeId !== first.wormholeId).map(second => [first, second]);
+    for (const sequence of sequences) for (const a of STARS) for (const b of STARS) {
+      if (a === b) continue;
+      const n = planWithWormholes(STARS, a.id, b.id, sequence, options).plans.length;
+      if (n > 3) throw Error(JSON.stringify({ sequence, a, b, n }));
+      counts[n]++;
+    }
+  }
+  console.log({ entries: entries.length, size, counts, total: counts.reduce((a,b) => a+b) });
+}

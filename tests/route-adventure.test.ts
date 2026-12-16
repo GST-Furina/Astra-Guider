@@ -6,12 +6,15 @@ import { test } from "node:test";
 
 import { EMPTY_ACCOUNT } from "../src/core/account.ts";
 import { defaultRouteWormholes } from "../src/core/access.ts";
-import { buildFlight } from "../src/core/flight.ts";
+import { projectTopDown } from "../src/core/coords.ts";
+import { routeCamera } from "../src/ui/starmap.ts";
+import { advance, initialState, frameOf, hudSpeedC, buildFlight } from "../src/core/flight.ts";
 import { planWithWormholes, type RoutePlan } from "../src/core/planner.ts";
 import type { Segment } from "../src/core/router.ts";
 import { formatDistance } from "../src/core/units.ts";
 import { STARS, WORMHOLES } from "../src/data/catalog.ts";
 import {
+  crossedRift, departureFlight, revealedState, remainingText,
   adventureDetailText,
   hudLegText,
   planStatsText,
@@ -158,4 +161,93 @@ test("HUD 段数：游隙未揭晓显示 1/?，揭晓后显示真实 n/N（中�
   assert.equal(hudLegText(0, 3, true, " · 折跃（舰载）"), "1/? · 折跃（舰载）");
   assert.equal(hudLegText(0, 2, false), "1/2");
   assert.equal(hudLegText(1, 4, false), "2/4");
+});
+
+const points = new Map(STARS.map(star => [star.id, projectTopDown(star)]));
+const view = { w: 960, h: 640 };
+function framePlans() {
+  const gate = planWithWormholes(STARS, "sirius", "uvcet",
+    ["gate-sirius-procyon", "rift-luytens"].map(wormholeId => ({ wormholeId, entry: "from" })),
+    { radiusLy: 9, availableWormholes: USABLE, allWormholes: WORMHOLES }).plans[0]!;
+  assert.equal(gate.segments[0]?.type, "wormhole");
+  return [...["luytens", "sirius", "sun"].map(from => adventurePlan("rift-luytens", from, "uvcet")), gate];
+}
+
+test("M1 逐帧：仅在游隙 worm-switch 后首帧揭晓，前缀 0/1/2 和其他星门", () => {
+  const plans = framePlans();
+  assert.deepEqual(plans.map(plan => plan.adventure!.naturalLegIndex), [0,1,2,2]);
+  for (const plan of plans) for (const candidate of plan.adventure!.candidates) {
+    let state = initialState(buildFlight(candidate.segments, 11));
+    let crossed = false;
+    let previous = "";
+    while (!state.arrived) {
+      const frame = frameOf(state);
+      if (frame.wormholeKind === "natural" && frame.phase === "worm-exit" && !crossed) {
+        assert.equal(previous, "worm-switch");
+        crossed = true;
+      }
+      assert.equal(crossedRift(plan, frame), crossed, "leg " + frame.legIndex + " " + frame.phase);
+      previous = frame.phase;
+      state = advance(state, 1/60);
+    }
+    assert.ok(crossed);
+  }
+});
+
+test("M2 逐帧：同前缀的 HUD、速度、进度、跟随目标和出发取景一致", () => {
+  for (const plan of framePlans()) {
+    const adv = plan.adventure!;
+    const expected = buildFlight(plan.segments, 1);
+    const camera = routeCamera(plan.segments, adv.entryId, points, view, 80);
+    if (!plan.segments.length) assert.equal(camera.cx, points.get(adv.entryId)!.x);
+    let reference: unknown[] | undefined;
+    for (const [i, candidate] of adv.candidates.entries()) {
+      const variant = { ...plan, adventure: { ...adv, candidates: [candidate] } };
+      let state = initialState(departureFlight(variant, 10+i));
+      const samples: unknown[] = [];
+      assert.equal(frameOf(state).remainingLy, expected.travelDistanceLy, "首帧必须只到入口");
+      assert.deepEqual(routeCamera(variant.segments, adv.entryId, points, view, 80), camera);
+      while (!crossedRift(plan, frameOf(state))) {
+        assert.ok(!state.arrived);
+        const f = frameOf(state);
+        const hud = remainingText(f, true);
+        assert.match(hud, /到游隙入口|To Rift entrance/);
+        if (f.wormholeKind === "natural") {
+          assert.equal(f.to, adv.entryId);
+          assert.equal(f.remainingLy, 0);
+        }
+        samples.push([hud, hudLegText(f.legIndex, state.flight.legs.length, true),
+          hudSpeedC(f), f.phase, f.overall, f.from, f.to, f.pathT]);
+        state = advance(state, 1/60);
+      }
+      reference ??= samples;
+      assert.deepEqual(samples, reference);
+      const full = revealedState(plan, candidate.segments, state.flight.seed, false);
+      const frame = frameOf(full);
+      assert.equal(frame.phase, "worm-exit");
+      assert.equal(frame.to, candidate.exitId);
+      const suffix = candidate.segments.slice(adv.naturalLegIndex+1);
+      assert.equal(remainingText(frame, false), formatDistance(buildFlight(suffix, 1).travelDistanceLy, getUnit()));
+      assert.equal(hudLegText(frame.legIndex, full.flight.legs.length, false),
+        (adv.naturalLegIndex+1) + "/" + candidate.segments.length);
+      assert.ok(revealedState(plan, candidate.segments, 1, true).arrived);
+    }
+  }
+});
+
+test("S5 空前缀出口帧：折跃、星门后缀与卡片、统计、info、HUD 同步", () => {
+  const plan = framePlans()[0]!;
+  const candidate = plan.adventure!.candidates[0]!;
+  for (const type of ["fold", "wormhole"] as const) {
+    const segments = [candidate.segments[0]!, {
+      from: candidate.exitId, to: "sun", type, distanceLy: type === "fold" ? 7 : 0, spanLy: 7, cost: 1,
+    }];
+    const state = revealedState(plan, segments, 1, false);
+    const f = frameOf(state);
+    assert.equal(f.phase, "worm-exit");
+    assert.equal(remainingText(f, false), formatDistance(7, getUnit()));
+    assert.ok(routeInfoText(1, segments, false).includes(formatDistance(segments[1]!.distanceLy, getUnit())));
+    assert.ok(planStatsText(plan, segments).includes(formatDistance(segments[1]!.distanceLy, getUnit())));
+    assert.ok(adventureDetailText(plan, { ...candidate, segments })[1]!.includes(fmtDur(state.flight.duration)));
+  }
 });

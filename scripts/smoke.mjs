@@ -648,8 +648,52 @@ async function smokeBackground(page, requests) {
   eq("没有任何外网请求", external, []);
 }
 
+// 用真实 RAF 记录同一回调中的四处文案，避免轮询错过切换边界。
+async function smokeRift(page) {
+  await page.click('[data-p="route"]');
+  for (const from of ["luytens", "sun"]) {
+    const result = await page.eval(`(async () => {
+      const el = id => document.getElementById(id);
+      for (const [id, value] of [["from", "${from}"], ["to", "uvcet"], ["wormhole-add", "rift-luytens"]]) {
+        el(id).value = value;
+        el(id).dispatchEvent(new Event("change", {bubbles:true}));
+      }
+      el("wormhole-apply").click();
+      el("call").click();
+      el("go").click();
+      el("hud-speed-4").click();
+      const start = performance.now();
+      let previous = "", count = 0;
+      while (performance.now() - start < 20000) {
+        await new Promise(requestAnimationFrame);
+        const phase = el("hud-phase").textContent;
+        const card = document.querySelector("#plans .plan-card.on");
+        const info = el("info").textContent;
+        const hidden = /未知|unknown/i;
+        const exit = /离开虫洞|Leaving wormhole/.test(phase);
+        const order = JSON.parse(localStorage.getItem("astra:orders")).current;
+        const flags = [hidden.test(card.textContent), hidden.test(info),
+          !!el("segments").querySelector(".unknown"),
+          /到游隙入口|To Rift entrance/.test(el("hud-remain").textContent),
+          el("hud-leg").textContent.includes("?"), !order?.landedAt];
+        if (!flags.every(v => v === !exit) || order?.status !== "flying")
+          return { phase, flags, info, card: card.textContent, order };
+        if (exit) return { ok: /穿越虫洞|In wormhole/.test(previous), count,
+          rows: el("segments").querySelectorAll(".seg:not(.total)").length,
+          leg: el("hud-leg").textContent, previous };
+        previous = phase;
+        count++;
+      }
+      return {previous, count};
+    })()`);
+    truthy("游隙同帧揭晓 " + from, result.ok && result.rows === Number(result.leg?.split("/")[1]?.split(" ")[0]),
+      JSON.stringify(result));
+    await page.click("#stop");
+  }
+}
+
 async function smokeWormholePulse(page, cdp, sessionId) {
-  console.log("\\n虫洞绽开：穿越时入口图标有动画，reduced-motion 下无动画");
+  console.log("\n虫洞绽开：穿越时两端图标有动画，reduced-motion 下无动画");
   const setSelect = (selector, value) =>
     page.eval(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -670,40 +714,33 @@ async function smokeWormholePulse(page, cdp, sessionId) {
   const planText = await page.eval("document.querySelector('#plans').textContent");
   truthy("方案里确实用了指定虫洞", planText.includes("指定虫洞") || planText.includes("custom"), planText.slice(0, 80));
 
-  const readPulse = async () => {
-    const pulsed = await page.waitFor("document.querySelector('.worm-icon.pulse .wh-glyph')", 6000);
-    if (!pulsed) return { pulsed: false, animationName: null, animations: -1 };
-    return page.eval(`(() => {
-      const icon = document.querySelector(".worm-icon.pulse .wh-glyph");
-      if (!icon) return { pulsed: false, animationName: null, animations: -1 };
-      return {
-        pulsed: true,
-        animationName: getComputedStyle(icon).animationName,
-        animations: icon.getAnimations().length,
-      };
-    })()`);
+  const checkPulse = async (reduced) => {
+    const selector = '.worm-icon.pulse[data-id="gate-proxima-barnard"]';
+    await page.waitFor(`document.querySelectorAll('${selector}').length >= 2`, 6000);
+    const ends = await page.eval(`["from", "to"].map(side => {
+      const icon = document.querySelector('${selector}[data-side="' + side + '"] .wh-glyph');
+      return icon && { name: getComputedStyle(icon).animationName,
+        active: icon.getAnimations().map(a => a.animationName) };
+    })`);
+    for (const [i, end] of ends.entries()) {
+      const label = (reduced ? "reduced-motion " : "") + (i ? "出口" : "入口");
+      eq(label + " 动画名", end?.name, reduced ? "none" : "worm-bloom");
+      truthy(label + " 活动动画", reduced ? end?.active.length === 0 :
+        end?.active.includes("worm-bloom"), JSON.stringify(end));
+    }
   };
 
   try {
     await page.click("#call");
     await page.click("#go");
-    const normal = await readPulse();
-    truthy("穿越时入口图标 pulse 出现", normal.pulsed, JSON.stringify(normal));
-    truthy(
-      "pulse 计算样式 animationName 不是 none",
-      normal.animationName !== null && normal.animationName !== "none",
-      JSON.stringify(normal),
-    );
-    truthy("pulse 确实挂了动画", normal.animations > 0, JSON.stringify(normal));
+    await checkPulse(false);
     await page.click("#stop");
     await sleep(250);
 
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await page.click("#call");
     await page.click("#go");
-    const reduced = await readPulse();
-    truthy("reduced-motion 下 pulse 仍出现", reduced.pulsed, JSON.stringify(reduced));
-    eq("reduced-motion 下 animationName 是 none", reduced.animationName, "none");
+    await checkPulse(true);
   } finally {
     await cdp.send("Emulation.setEmulatedMedia", { features: [] }, sessionId).catch(() => undefined);
     await page.click("#stop").catch(() => undefined);
@@ -800,7 +837,7 @@ async function main() {
     } catch {
       // 临时日志删不掉不影响结果
     }
-    return 0;
+    return SMOKE_REQUIRE_BROWSER ? 1 : 0;
   }
   if (dev.reused) console.log("检测到该地址已有服务在监听，直接复用（结束后不会关它）。");
 
@@ -826,7 +863,7 @@ async function main() {
     if (!debugPort) {
       console.log("浏览器没写出调试端口（DevToolsActivePort），跳过浏览器冒烟。");
       console.log("有头模式再试一次：npm run smoke -- --headed");
-      return 0;
+      return SMOKE_REQUIRE_BROWSER ? 1 : 0;
     }
     const version = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
     cdp = await Cdp.connect(version.webSocketDebuggerUrl);
@@ -861,6 +898,7 @@ async function main() {
     await smokeOrders(page);
     await smokeBackground(page, requests);
     await smokeWormholePulse(page, cdp, sessionId);
+    await smokeRift(page);
 
     console.log("\n清空冒烟留下的本地状态");
     await page.eval("localStorage.clear()");
@@ -907,6 +945,10 @@ async function main() {
   return exitCode;
 }
 
+setTimeout(() => {
+  console.error("冒烟主流程超时");
+  process.exit(1);
+}, 480000);
 main()
   .then((code) => {
     process.exit(code);

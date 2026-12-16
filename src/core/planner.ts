@@ -324,6 +324,7 @@ export interface AdventureCandidate {
 }
 
 export interface AdventurePlanData {
+  naturalLegIndex: number;
   naturalId: string;
   entryId: string;
   candidates: AdventureCandidate[];
@@ -603,7 +604,7 @@ export function planWithWormholes(
       via: prefix.slice(1).map((segment) => segment.from),
       avoidedWormholes: 0,
       wormholeSequence: [...selection],
-      adventure: { naturalId: natural.id, entryId: natural.from, candidates },
+      adventure: { naturalLegIndex: prefix.length, naturalId: natural.id, entryId: natural.from, candidates },
     };
     return { plans: [plan] };
   }
