@@ -8,7 +8,7 @@ const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "
 const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
 /** 行尾：crlf / lf / mixed；无换行或二进制返回 null。 */
-function rawEol(buffer) {
+function rawEol(buffer, dominant) {
   if (buffer.includes(0)) return null;
   let crlf = 0;
   let lf = 0;
@@ -18,6 +18,7 @@ function rawEol(buffer) {
     else lf += 1;
   }
   if (crlf === 0 && lf === 0) return null;
+  if (dominant) return lf > crlf ? "lf" : crlf > lf ? "crlf" : "mixed";
   if (crlf && lf) return "mixed";
   return crlf > lf ? "crlf" : "lf";
 }
@@ -28,22 +29,23 @@ const attrs = execFileSync("git", ["check-attr", "-z", "--stdin", "eol"],
 const bad = [];
 let checked = 0;
 for (let i = 0; i + 2 < attrs.length; i += 3) {
-  const name = attrs[i], before = attrs[i + 2];
-  if (before !== "lf" && before !== "crlf") continue;
+  const name = attrs[i], attr = attrs[i + 2];
+  const implicit = attr !== "lf" && attr !== "crlf";
+  const before = implicit ? "lf" : attr;
   const worktreePath = join(root, name);
   if (!existsSync(worktreePath)) continue;
   const worktree = readFileSync(worktreePath);
   if (worktree.includes(0)) continue;
 
   checked++;
-  const after = rawEol(worktree);
+  const after = rawEol(worktree, implicit);
   if (before && after && before !== after) bad.push({ name, before, after });
 }
 
 if (bad.length > 0) {
-  console.error(`✘ 行尾检查失败：${bad.length} 个文件的行尾与 eol 属性不一致`);
+  console.error(`✘ 行尾检查失败：${bad.length} 个文件的行尾与行尾规则不一致`);
   for (const item of bad) console.error(`  ${item.name}: ${item.before} -> ${item.after}`);
   console.error("请恢复原行尾（源码 LF；flight.ts 暂为 CRLF）后再提交。");
   process.exit(1);
 }
-console.log(`✔ 行尾检查通过：${checked} 个已跟踪文件符合 eol 属性`);
+console.log(`✔ 行尾检查通过：${checked} 个已跟踪文件符合行尾规则`);
