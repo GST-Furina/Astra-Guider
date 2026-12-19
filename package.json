@@ -13,6 +13,11 @@
     "check:eol": "node scripts/check-eol.mjs"
   },
   "dependencies": {
+    "@fontsource/great-vibes": "^5.3.1",
+    "@fontsource/long-cang": "^5.3.1",
+    "@fontsource/marck-script": "^5.3.1",
+    "@fontsource/yuji-syuku": "^5.3.2",
+    "@fontsource/zhi-mang-xing": "^5.3.1",
     "@tauri-apps/api": "^2"
   },
   "devDependencies": {

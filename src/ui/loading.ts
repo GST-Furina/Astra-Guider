@@ -10,11 +10,12 @@
  * 素材：public/loading/manifest.json 描述默认占位。读不到、坏 JSON、未知 kind 一律回退 CSS 占位。
  */
 
+import { invoke } from "@tauri-apps/api/core";
 import { t } from "./lang.ts";
 
 export const LOADING_MIN_DELAY_MS = 150;
 export const LOADING_MIN_SHOW_MS = 400;
-const BOOT_FADE_MS = 200;
+const BOOT_FADE_MS = 80;
 
 export type LoadingKind = "css" | "svg" | "image" | "video";
 
@@ -117,8 +118,7 @@ export function bootReady(): void {
 async function showWindow(): Promise<void> {
   try {
     if (!("__TAURI_INTERNALS__" in window)) return;
-    const core = await import("@tauri-apps/api/core");
-    await core.invoke("boot_ready");
+    await invoke("boot_ready");
   } catch {
     // 窗口显示失败不该影响前端
   }

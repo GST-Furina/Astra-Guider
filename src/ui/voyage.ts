@@ -1,31 +1,21 @@
 /* 首页右下角的「航程订单」小按钮与浮层（第八步D）。
- * 只在首页出现：当前 / 历史两个页签；状态全部来自 core/orders，"清空历史"用页内二次确认。
+ * 只在首页出现：当前 / 历史订单 / 历史模拟订单；状态全部来自 core/orders，"清空历史"用页内二次确认。
  * 文案用 createElement + textContent，不拼 innerHTML。 */
 
-import { STARS } from "../data/catalog.ts";
+import { starName, statusName } from "./voyage-labels.ts";
 import {
-  clearHistory,
+  clearSimulationHistory,
   isLive,
   loadBook,
   saveBook,
-  type OrderStatus,
 } from "../core/orders.ts";
-import { isEnglish, onLangChange, t } from "./lang.ts";
+import { onLangChange, t } from "./lang.ts";
 import { PLAN_LABELS, restoreVoyageRoute } from "./route.ts";
 import type { PlanKind } from "../core/planner.ts";
 
-const STAR_NAME = new Map(STARS.map((star) => [star.id, star]));
-
-const STATUS_LABELS: Record<OrderStatus, { zh: string; en: string }> = {
-  waiting: { zh: "等待出发", en: "Waiting for departure" },
-  flying: { zh: "航行中", en: "In flight" },
-  arrived: { zh: "已抵达", en: "Arrived" },
-  cancelled: { zh: "已取消", en: "Cancelled" },
-};
-
 const EMPTY_CURRENT = { zh: "暂无进行中的航程", en: "No voyage in progress" };
 const EMPTY_HISTORY = { zh: "还没有航程，去规划第一条航线吧", en: "No voyages yet. Plan your first route." };
-const CLEAR_LABEL = { zh: "清空历史", en: "Clear history" };
+const CLEAR_LABEL = { zh: "清空模拟历史", en: "Clear simulation history" };
 const CLEAR_CONFIRM = { zh: "确认清空？", en: "Clear for sure?" };
 const CONFIRM_MS = 4000;
 
@@ -38,23 +28,16 @@ let clearButton: HTMLButtonElement | null = null;
 let tabCurrent: HTMLButtonElement | null = null;
 let tabHistory: HTMLButtonElement | null = null;
 
-let tab: "current" | "history" = "current";
+let tabSimulation: HTMLButtonElement | null = null;
+type Tab = "current" | "history" | "simulation";
+let tab: Tab = "current";
 let open = false;
 let confirmTimer: number | null = null;
 
-function starName(id: string): string {
-  const star = STAR_NAME.get(id);
-  if (!star) return id;
-  return isEnglish() ? star.nameEn : star.nameZh;
-}
-
 function planName(kind: string): string {
+  if (kind === "solar") return t({ zh: "正式 · 太阳系", en: "Official · Solar" });
   const label = PLAN_LABELS[kind as PlanKind];
   return label ? t(label) : kind;
-}
-
-function statusName(status: OrderStatus): string {
-  return t(STATUS_LABELS[status]);
 }
 
 function timeText(ts: number): string {
@@ -100,6 +83,10 @@ function renderCurrent(container: HTMLElement): void {
   );
   card.addEventListener("click", () => {
     closePop();
+    if (current.mode === "official") {
+      document.getElementById("my-ship")?.click();
+      return;
+    }
     restoreVoyageRoute(current.fromId, current.toId, current.subId, current.planKind);
     document.querySelector<HTMLButtonElement>('[data-p="route"]')?.click();
   });
@@ -107,7 +94,7 @@ function renderCurrent(container: HTMLElement): void {
 }
 
 function renderHistory(container: HTMLElement): void {
-  const history = loadBook().history;
+  const history = loadBook().history.filter(order => (order.mode === "simulation") === (tab === "simulation"));
   if (history.length === 0) {
     container.append(element("p", "orders-empty", t(EMPTY_HISTORY)));
     return;
@@ -117,6 +104,8 @@ function renderHistory(container: HTMLElement): void {
   for (const order of history) {
     const item = element("li", "order-row");
     item.dataset.status = order.status;
+    item.dataset.mode = order.mode ?? "legacy";
+    if (!order.mode) item.append(element("span", "order-meta", t({ zh: "旧版未分类", en: "Legacy · Unclassified" })));
     item.append(
       element("span", "order-route", `${starName(order.fromId)} → ${starName(order.toId)}`),
       element("span", "order-meta", `${statusName(order.status)} · ${timeText(order.updatedAt)}`),
@@ -138,20 +127,22 @@ export function renderVoyage(): void {
   }
 
   body.replaceChildren();
-  foot.hidden = !(tab === "history" && book.history.length > 0);
+  foot.hidden = !(tab === "simulation" && book.history.some(o => o.mode === "simulation"));
   resetConfirm();
 
   if (tab === "current") renderCurrent(body);
   else renderHistory(body);
 }
 
-function setTab(next: "current" | "history"): void {
+function setTab(next: Tab): void {
   tab = next;
   const isCurrent = next === "current";
   tabCurrent?.classList.toggle("on", isCurrent);
-  tabHistory?.classList.toggle("on", !isCurrent);
+  tabHistory?.classList.toggle("on", next === "history");
+  tabSimulation?.classList.toggle("on", next === "simulation");
   tabCurrent?.setAttribute("aria-selected", String(isCurrent));
-  tabHistory?.setAttribute("aria-selected", String(!isCurrent));
+  tabHistory?.setAttribute("aria-selected", String(next === "history"));
+  tabSimulation?.setAttribute("aria-selected", String(next === "simulation"));
   renderVoyage();
 }
 
@@ -186,7 +177,8 @@ export function initVoyageOrders(): void {
   clearButton = document.querySelector<HTMLButtonElement>("#orders-clear");
   tabCurrent = document.querySelector<HTMLButtonElement>("#orders-tab-current");
   tabHistory = document.querySelector<HTMLButtonElement>("#orders-tab-history");
-  if (!button || !badge || !pop || !body || !foot || !clearButton || !tabCurrent || !tabHistory) return;
+  tabSimulation = document.querySelector<HTMLButtonElement>("#orders-tab-simulation");
+  if (!tabSimulation || !button || !badge || !pop || !body || !foot || !clearButton || !tabCurrent || !tabHistory) return;
 
   const label = { zh: "航程订单", en: "Voyage orders" };
   button.setAttribute("aria-label", t(label));
@@ -200,15 +192,17 @@ export function initVoyageOrders(): void {
   tabCurrent.addEventListener("click", () => setTab("current"));
   tabHistory.addEventListener("click", () => setTab("history"));
 
+  tabSimulation.addEventListener("click", () => setTab("simulation"));
   const clear = clearButton;
   clear.addEventListener("click", () => {
+    if (tab !== "simulation") return;
     if (!clear.classList.contains("pending")) {
       clear.textContent = t(CLEAR_CONFIRM);
       clear.classList.add("pending");
       confirmTimer = window.setTimeout(resetConfirm, CONFIRM_MS);
       return;
     }
-    saveBook(clearHistory(loadBook()));
+    saveBook(clearSimulationHistory(loadBook()));
     renderVoyage();
     document.dispatchEvent(new CustomEvent("astra:orders"));
   });

@@ -1,6 +1,7 @@
+import { ledger } from "../core/captain.ts";
 /* 钱包：三个入口（币种 / 汇率 / 充值），各自是子页面，可返回。
  * 币种选择存在 astra:currency；汇率是构建期生成的平均值，运行时零网络请求。
- * 网关（7B）会把充值子页换成真正的表单，这里先占住入口和返回逻辑。 */
+ * 充值与消费共用模拟结算流程。 */
 
 import {
   CURRENCIES,
@@ -14,12 +15,7 @@ import {
 import { convert, formatAmount, usdPerUnit } from "../core/fx.ts";
 import { RATES_META } from "../data/rates.ts";
 import { readStoredChoice, writeStored } from "../core/store.ts";
-import {
-  METHODS,
-  NETWORKS,
-  type PaymentMethodId,
-  type PaymentNetworkId,
-} from "../data/payments.ts";
+import { METHODS, NETWORKS, type PaymentMethodId, type PaymentNetworkId } from "../data/payments.ts";
 import { iconSvg } from "./icons.ts";
 import { onLangChange, t } from "./lang.ts";
 import { showPage } from "./nav.ts";
@@ -47,7 +43,11 @@ const KIND_LABEL: Record<CurrencyKind, { zh: string; en: string }> = {
 let view: WalletView = "list";
 let currency: CurrencyCode = DEFAULT_CURRENCY;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
@@ -67,7 +67,11 @@ function icon(paths: string[]): SVGSVGElement {
 }
 
 /** 分组下拉：法币 / 加密货币 / 自设币种 */
-function currencySelect(id: string, value: CurrencyCode, onChange: (code: CurrencyCode) => void): HTMLSelectElement {
+function currencySelect(
+  id: string,
+  value: CurrencyCode,
+  onChange: (code: CurrencyCode) => void,
+): HTMLSelectElement {
   const select = el("select");
   select.id = id;
   for (const kind of ["fiat", "crypto", "custom"] as const) {
@@ -115,21 +119,63 @@ function walletCard(entry: WalletView, title: string, hint: string, paths: strin
 function renderList(): HTMLElement[] {
   const grid = el("div", "wallet-grid");
   grid.append(
-    walletCard("currency", t({ zh: "币种", en: "Currency" }), t({ zh: "31 种法币、加密与自设币种", en: "31 fiat, crypto and custom currencies" }), [
-      "M12 3a9 9 0 100 18 9 9 0 000-18z",
-      "M12 8a4 4 0 100 8 4 4 0 000-8z",
-    ]),
+    walletCard(
+      "currency",
+      t({ zh: "币种", en: "Currency" }),
+      t({ zh: "31 种法币、加密与自设币种", en: "31 fiat, crypto and custom currencies" }),
+      ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M12 8a4 4 0 100 8 4 4 0 000-8z"],
+    ),
     walletCard("rates", t({ zh: "汇率", en: "Rates" }), t(RATES_NOTE), [
       "M4 8h13l-3-3",
       "M20 16H7l3 3",
       "M17 8l3 3",
     ]),
-    walletCard("topup", t({ zh: "充值", en: "Top up" }), t({ zh: "模拟充值，不产生真实交易", en: "Mock top-up, no real transaction" }), [
-      "M12 3a9 9 0 100 18 9 9 0 000-18z",
-      "M12 8v8M8 12h8",
-    ]),
+    walletCard(
+      "topup",
+      t({ zh: "充值", en: "Top up" }),
+      t({ zh: "模拟充值，不产生真实交易", en: "Mock top-up, no real transaction" }),
+      ["M12 3a9 9 0 100 18 9 9 0 000-18z", "M12 8v8M8 12h8"],
+    ),
   );
-  return [grid];
+  const box = el("div", "box captain-box");
+  box.append(el("h2", undefined, t({ zh: "模拟余额", en: "Demo balances" })));
+  const d = ledger();
+  for (const [code, value] of Object.entries(d.balances))
+    box.append(el("strong", undefined, formatAmount(value, code as CurrencyCode) + " " + code));
+  if (!Object.keys(d.balances).length)
+    box.append(el("p", "mute", t({ zh: "暂无余额，请先模拟充值", en: "No balance. Try a mock top-up." })));
+  if (d.card) {
+    const amount = el("input");
+    amount.type = "number";
+    amount.min = "0";
+    amount.step = "any";
+    amount.placeholder = t({ zh: "模拟消费金额", en: "Mock purchase amount" });
+    amount.setAttribute("aria-label", amount.placeholder);
+    const button = el("button", "pick on", t({ zh: "模拟消费", en: "Mock purchase" }));
+    button.disabled = true;
+    amount.oninput = () => (button.disabled = !(amount.valueAsNumber > 0));
+    button.onclick = () =>
+      startPayment(
+        {
+          kind: "purchase",
+          amount: amount.valueAsNumber,
+          currency,
+          title: { zh: "模拟消费", en: "Mock purchase" },
+        },
+        {
+          backTo: () => {
+            showPage("wallet");
+            showWallet();
+          },
+        },
+      );
+    box.append(
+      amount,
+      currencySelect("purchase-currency", currency, (code) => setCurrency(code)),
+      button,
+    );
+  }
+  return [grid, box, passcodePanel(render)];
 }
 
 function renderCurrency(): HTMLElement[] {
@@ -141,9 +187,16 @@ function renderCurrency(): HTMLElement[] {
   );
 
   const row = el("label", "row");
-  row.append(el("span", undefined, t({ zh: "币种", en: "Currency" })), currencySelect("wallet-currency", currency, setCurrency));
+  row.append(
+    el("span", undefined, t({ zh: "币种", en: "Currency" })),
+    currencySelect("wallet-currency", currency, setCurrency),
+  );
 
-  const note = el("p", "mute", t({ zh: "星联币 IUC 为设定币种：1 IUC = 100,000,000 USD", en: "IUC is a setting: 1 IUC = 100,000,000 USD" }));
+  const note = el(
+    "p",
+    "mute",
+    t({ zh: "星联币 IUC 为设定币种：1 IUC = 100,000,000 USD", en: "IUC is a setting: 1 IUC = 100,000,000 USD" }),
+  );
 
   box.append(head, row, note);
   return [box];
@@ -249,7 +302,7 @@ let topupMethod: PaymentMethodId | null = null;
 let topupNotice: string | null = null;
 
 function renderTopup(): HTMLElement[] {
-  const box = el("div", "box");
+  const box = el("div", "box topup-box");
   const head = el("div", "section-head");
   head.append(
     el("h2", undefined, t({ zh: "充值", en: "Top up" })),
@@ -268,14 +321,17 @@ function renderTopup(): HTMLElement[] {
   amount.value = topupAmount;
   amount.addEventListener("input", () => {
     topupAmount = amount.value;
+    go.disabled = !(amount.valueAsNumber > 0) || !topupNetwork || !topupMethod;
   });
   amountLabel.append(amount);
   const currencyLabel = el("label", "pay-field");
   currencyLabel.append(el("span", "pay-field-label", t({ zh: "币种", en: "Currency" })));
-  currencyLabel.append(currencySelect("topup-currency", currency, (code) => {
-    setCurrency(code);
-    render();
-  }));
+  currencyLabel.append(
+    currencySelect("topup-currency", currency, (code) => {
+      setCurrency(code);
+      render();
+    }),
+  );
   amountRow.append(amountLabel, currencyLabel);
 
   const netTitle = el("h3", "pay-sub", t({ zh: "支付网络", en: "Payment network" }));
@@ -297,6 +353,7 @@ function renderTopup(): HTMLElement[] {
   const methodTitle = el("h3", "pay-sub", t({ zh: "支付方式", en: "Payment method" }));
   const methods = el("div", "pay-methods");
   for (const item of METHODS) {
+    if (item.id === "captain") continue;
     const btn = el("button", "pay-method");
     btn.type = "button";
     btn.setAttribute("aria-pressed", String(topupMethod === item.id));
@@ -322,8 +379,13 @@ function renderTopup(): HTMLElement[] {
     startPayment(
       {
         kind: "topup",
+        initialNetwork: topupNetwork,
+        initialMethod: topupMethod,
         title: { zh: "钱包充值", en: "Wallet top-up" },
-        detail: { zh: `网络 ${NETWORKS.find((n) => n.id === topupNetwork)?.name.zh ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.zh ?? ""}`, en: `Network ${NETWORKS.find((n) => n.id === topupNetwork)?.name.en ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.en ?? ""}` },
+        detail: {
+          zh: `网络 ${NETWORKS.find((n) => n.id === topupNetwork)?.name.zh ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.zh ?? ""}`,
+          en: `Network ${NETWORKS.find((n) => n.id === topupNetwork)?.name.en ?? ""} · ${METHODS.find((m) => m.id === topupMethod)?.name.en ?? ""}`,
+        },
         amount: value,
         currency,
       },
@@ -342,7 +404,7 @@ function renderTopup(): HTMLElement[] {
   box.append(head, amountRow, netTitle, netGrid, methodTitle, methods);
   if (topupNotice) box.append(el("p", "pay-result success", topupNotice));
   box.append(go);
-  return [box, passcodePanel(render)];
+  return [box];
 }
 
 let from: CurrencyCode = DEFAULT_CURRENCY;
@@ -364,7 +426,13 @@ function render(): void {
   if (back) back.hidden = view === "list";
 
   const content =
-    view === "currency" ? renderCurrency() : view === "rates" ? renderRates() : view === "topup" ? renderTopup() : renderList();
+    view === "currency"
+      ? renderCurrency()
+      : view === "rates"
+        ? renderRates()
+        : view === "topup"
+          ? renderTopup()
+          : renderList();
   body.replaceChildren(...content);
 }
 
@@ -375,7 +443,16 @@ export function showWallet(next: WalletView = "list"): void {
 }
 
 export function initWallet(): void {
-  currency = readStoredChoice(STORE_KEY, CURRENCIES.map((item) => item.code), DEFAULT_CURRENCY);
+  document.addEventListener("astra:wallet-password", () => {
+    showPage("wallet");
+    showWallet();
+    document.getElementById("pc-set")?.focus();
+  });
+  currency = readStoredChoice(
+    STORE_KEY,
+    CURRENCIES.map((item) => item.code),
+    DEFAULT_CURRENCY,
+  );
   from = currency;
 
   document.querySelector("#wallet-back")?.addEventListener("click", () => {

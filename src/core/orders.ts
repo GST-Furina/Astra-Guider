@@ -1,5 +1,5 @@
 /* 航程订单（Voyage order）：纯逻辑，不碰 DOM，也不碰钱包里的订阅记录与演示订单。
- * 同一时刻最多一个「进行中」订单（waiting / flying）；到站与停止都进历史，历史最多 30 条、新的在前。
+ * 同一时刻最多一个「进行中」订单（waiting / flying）；到站与停止都进历史，每类历史最多 30 条、新的在前。
  * 等待中的订单被新的叫船请求替换时直接丢弃，不进历史。
  * 状态全部落在 core/store 的 "orders" 键下；坏数据按空处理，存不了也不报错。 */
 
@@ -10,7 +10,13 @@ export type OrderStatus = "waiting" | "flying" | "arrived" | "cancelled";
 /** 订单里的方案种类；与 core/planner 的 PlanKind 同名同值，这里用字符串避免循环依赖。 */
 export type OrderPlanKind = string;
 
+export type VoyageMode = "official" | "simulation";
+
 export interface VoyageOrder {
+  /** 无标记的旧订单保留原样。 */
+  mode?: VoyageMode;
+  owner?: string;
+  elapsed?: number;
   id: string;
   fromId: string;
   toId: string;
@@ -25,6 +31,7 @@ export interface VoyageOrder {
 
 /** 下单需要的起终点；subId 只在系内目标时有值。 */
 export interface VoyageRoute {
+  mode?: VoyageMode;
   fromId: string;
   toId: string;
   subId?: string;
@@ -85,6 +92,11 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
     createdAt,
     updatedAt,
   };
+  if (input.mode === "official" || input.mode === "simulation") order.mode = input.mode;
+  if (order.mode === "official" && trimText(input.owner)) {
+    order.owner = trimText(input.owner);
+    if (typeof input.elapsed === "number" && Number.isFinite(input.elapsed) && input.elapsed >= 0) order.elapsed = input.elapsed;
+  }
   const subId = trimText(input.subId);
   if (subId !== "") order.subId = subId;
   const landedAt = trimText(input.landedAt);
@@ -94,7 +106,8 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
 
 /** 历史截到上限：新的在前。 */
 export function clampHistory(history: VoyageOrder[]): VoyageOrder[] {
-  return history.slice(0, HISTORY_LIMIT);
+  const counts = { official: 0, simulation: 0, legacy: 0 };
+  return history.filter(order => ++counts[order.mode ?? "legacy"] <= HISTORY_LIMIT);
 }
 
 export function sanitizeBook(raw: unknown): OrderBook {
@@ -133,12 +146,13 @@ export function saveBook(book: OrderBook): OrderBook {
 
 function routeOf(
   route: VoyageRoute,
-): { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string; landedAt?: string } {
-  const out: { fromId: string; toId: string; planKind: OrderPlanKind; subId?: string; landedAt?: string } = {
+): VoyageRoute {
+  const out: VoyageRoute = {
     fromId: route.fromId,
     toId: route.toId,
     planKind: route.planKind.trim() === "" ? "recommended" : route.planKind,
   };
+  if (route.mode) out.mode = route.mode;
   const subId = route.subId?.trim() ?? "";
   if (subId !== "") out.subId = subId;
   const landedAt = route.landedAt?.trim() ?? "";
@@ -214,6 +228,10 @@ export function cancelVoyage(book: OrderBook, now: number): OrderBook {
   if (!live) return book;
   const done: VoyageOrder = { ...live, status: "cancelled", updatedAt: now };
   return { current: null, history: clampHistory([done, ...book.history]) };
+}
+
+export function clearSimulationHistory(book: OrderBook): OrderBook {
+  return { current: book.current, history: book.history.filter(o => o.mode !== "simulation") };
 }
 
 export function clearHistory(book: OrderBook): OrderBook {

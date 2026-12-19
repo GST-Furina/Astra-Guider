@@ -1,3 +1,5 @@
+import { captainPanel, historyPanel } from "./captain.ts";
+import { record, eligible } from "../core/captain.ts";
 /* 「我的」页的资格块：个人身份认证、登舰资格、执舰资格。
    资格需单独申领，订阅不会自动授予；缺什么就直接列出缺哪几项。 */
 
@@ -18,7 +20,10 @@ const MISSING: Record<MissingCode, Bilingual> = {
   starship: { zh: "星舰驾驶资格电子卡", en: "starship pilot card" },
 };
 
-const NOTE = { zh: "资格需单独申领，订阅不会自动授予", en: "Clearance is applied for separately; subscriptions never grant it" };
+const NOTE = {
+  zh: "资格需单独申领，订阅不会自动授予",
+  en: "Clearance is applied for separately; subscriptions never grant it",
+};
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -42,16 +47,19 @@ function identityBlock(): HTMLElement {
   const head = el("div", "qual-head");
   const name = el("strong", undefined, t({ zh: "个人身份认证", en: "Identity verification" }));
   const state = el("span", account.verified ? "qual-status ok" : "qual-status");
-  state.textContent = account.verified ? t({ zh: "已认证", en: "Verified" }) : t({ zh: "未认证", en: "Not verified" });
+  state.textContent = account.verified
+    ? t({ zh: "已认证", en: "Verified" })
+    : t({ zh: "未认证", en: "Not verified" });
   head.append(name, state);
 
   const detail = el("p", "mute");
   detail.textContent = account.verified
     ? `${account.accountNo ?? "—"} · ${t(account.role === "captain" ? { zh: "舰长", en: "Captain" } : { zh: "普通用户", en: "Regular user" })}`
-    : t({ zh: "订阅与另外两种资格的前提", en: "Prerequisite for subscriptions and the other two clearances" });
+    : t({ zh: "请先完成个人身份认证", en: "Verify your identity first" });
 
   box.append(head, detail);
-  if (!account.verified) box.append(action({ zh: "开始认证", en: "Start verification" }, false, () => openIdentity()));
+  if (!account.verified)
+    box.append(action({ zh: "开始认证", en: "Start verification" }, false, () => openIdentity()));
   return box;
 }
 
@@ -65,7 +73,9 @@ function boardingBlock(): HTMLElement {
   const head = el("div", "qual-head");
   const name = el("strong", undefined, t({ zh: "登舰资格", en: "Boarding clearance" }));
   const state = el("span", active ? "qual-status ok" : "qual-status");
-  state.textContent = active ? t({ zh: "本次有效", en: "Valid this trip" }) : t({ zh: "未申领", en: "Not applied" });
+  state.textContent = active
+    ? t({ zh: "本次有效", en: "Valid this trip" })
+    : t({ zh: "未申领", en: "Not applied" });
   head.append(name, state);
 
   const detail = el("p", "mute");
@@ -77,12 +87,17 @@ function boardingBlock(): HTMLElement {
 
   if (active) {
     const hint = el("p", "mute");
-    hint.textContent = t({ zh: "仅在本次运行内有效，重启应用后失效。", en: "Valid only for this run; it expires when the app restarts." });
+    hint.textContent = t({
+      zh: "仅在本次运行内有效，重启应用后失效。",
+      en: "Valid only for this run; it expires when the app restarts.",
+    });
     const row = el("div", "row");
-    row.append(action({ zh: "结束本次行程", en: "End this trip" }, false, () => {
-      endBoarding();
-      render();
-    }));
+    row.append(
+      action({ zh: "结束本次行程", en: "End this trip" }, false, () => {
+        endBoarding();
+        render();
+      }),
+    );
     box.append(hint, row);
   } else {
     if (missing.length > 0) {
@@ -91,21 +106,34 @@ function boardingBlock(): HTMLElement {
       box.append(miss);
     }
     const row = el("div", "row");
+    if (!creds.ecard) {
+      row.append(
+        action({ zh: "出示电子信息卡", en: "Present e-card" }, false, () => {
+          grant("ecard");
+          render();
+        }),
+      );
+    }
     if (!creds.ticket) {
-      row.append(action({ zh: "生成本次票据", en: "Generate ticket" }, false, () => {
-        grant("ticket");
-        render();
-      }));
+      row.append(
+        action({ zh: "生成本次票据", en: "Generate ticket" }, false, () => {
+          grant("ticket");
+          render();
+        }),
+      );
     } else {
       const tag = el("span", "qual-tag");
       tag.textContent = t({ zh: "本次票据已生成", en: "Ticket ready" });
       row.append(tag);
     }
-    row.append(action({ zh: "申领登舰资格", en: "Apply" }, missing.length > 0, () => {
-      consumeTicket();
-      startBoarding();
-      render();
-    }));
+    row.append(
+      action({ zh: "申领登舰资格", en: "Apply" }, missing.length > 0, () => {
+        consumeTicket();
+        startBoarding();
+        record("boarding");
+        render();
+      }),
+    );
     box.append(row);
   }
   return box;
@@ -120,7 +148,9 @@ function commandBlock(): HTMLElement {
   const head = el("div", "qual-head");
   const name = el("strong", undefined, t({ zh: "执舰资格", en: "Command clearance" }));
   const state = el("span", account.command ? "qual-status ok" : "qual-status");
-  state.textContent = account.command ? t({ zh: "已获得", en: "Granted" }) : t({ zh: "未申领", en: "Not applied" });
+  state.textContent = account.command
+    ? t({ zh: "已获得", en: "Granted" })
+    : t({ zh: "未申领", en: "Not applied" });
   head.append(name, state);
 
   const detail = el("p", "mute");
@@ -137,22 +167,37 @@ function commandBlock(): HTMLElement {
       box.append(miss);
     }
     const row = el("div", "row");
+    if (!creds.ecard) {
+      row.append(
+        action({ zh: "出示电子信息卡", en: "Present e-card" }, false, () => {
+          grant("ecard");
+          render();
+        }),
+      );
+    }
     if (!creds.driverLicense) {
-      row.append(action({ zh: "出示终身驾照", en: "Present driver's license" }, false, () => {
-        grant("driverLicense");
-        render();
-      }));
+      row.append(
+        action({ zh: "出示终身驾照", en: "Present driver's license" }, false, () => {
+          grant("driverLicense");
+          render();
+        }),
+      );
     }
     if (!creds.starshipLicense) {
-      row.append(action({ zh: "出示星舰驾驶资格卡", en: "Present pilot card" }, false, () => {
-        grant("starshipLicense");
-        render();
-      }));
+      row.append(
+        action({ zh: "出示星舰驾驶资格卡", en: "Present pilot card" }, false, () => {
+          grant("starshipLicense");
+          render();
+        }),
+      );
     }
-    row.append(action({ zh: "申领执舰资格", en: "Apply" }, missing.length > 0, () => {
-      saveAccount({ command: true });
-      render();
-    }));
+    row.append(
+      action({ zh: "申领执舰资格", en: "Apply" }, missing.length > 0, () => {
+        saveAccount({ command: true });
+        record("command");
+        render();
+      }),
+    );
     box.append(row);
   }
   return box;
@@ -165,9 +210,16 @@ function render(): void {
   const head = el("div", "section-head");
   const title = el("h2", undefined, t({ zh: "资格", en: "Clearance" }));
   const note = el("p", "mute", t(NOTE));
-  head.append(title, note);
+  head.append(title);
 
-  host.replaceChildren(head, identityBlock(), boardingBlock(), commandBlock());
+  const a = loadAccount();
+  host.replaceChildren(head, identityBlock());
+  if (a.verified && a.role === "captain") {
+    head.append(note);
+    host.append(boardingBlock(), commandBlock());
+    if (eligible()) host.append(captainPanel(render));
+  }
+  host.append(historyPanel());
 }
 
 export function initQualifications(): void {

@@ -537,7 +537,7 @@ async function smokeSearchbar(page) {
   eq(
     "占位文字（中文）",
     await page.eval("document.querySelector('#route-search').placeholder"),
-    "规划一条航线",
+    "搜索天体或母港",
   );
 }
 
@@ -589,7 +589,9 @@ async function smokeOrders(page) {
   await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
   await page.click("#orders-open");
   await page.click("#orders-tab-history");
-  truthy("历史页有记录行", (await page.eval("document.querySelectorAll('#orders-body .order-row').length")) >= 1);
+  eq("模拟订单不进入正式历史", await page.eval("document.querySelectorAll('#orders-body .order-row').length"), 0);
+  await page.click("#orders-tab-simulation");
+  truthy("模拟历史页有记录行", (await page.eval("document.querySelectorAll('#orders-body .order-row').length")) >= 1);
   eq("清空历史按钮出现", await page.eval("document.querySelector('#orders-foot').hidden"), false);
 
   await page.click("#orders-clear");
@@ -890,6 +892,10 @@ async function main() {
     await page.load(APP_URL);
     await page.waitFor("document.querySelector('main')?.dataset.page === 'home'", 10000);
 
+    const { shellSmoke } = await import("./shell-smoke.mjs");
+    await shellSmoke(page, cdp, sessionId, truthy);
+    const { searchSmoke } = await import("./search-smoke.mjs");
+    await searchSmoke(page, cdp, sessionId, truthy);
     await smokeBootFailRecovery(page, cdp, sessionId);
     await smokeDeferredPages(page);
 
@@ -899,7 +905,11 @@ async function main() {
     await smokeBackground(page, requests);
     await smokeWormholePulse(page, cdp, sessionId);
     await smokeRift(page);
+    const { smokeCaptain } = await import("./captain-smoke.mjs");
+    truthy("舰长卡、支付和记录回归", await smokeCaptain(page));
 
+    const { harborSmoke } = await import("./harbor-smoke.mjs");
+    await harborSmoke(page, cdp, sessionId, truthy);
     console.log("\n清空冒烟留下的本地状态");
     await page.eval("localStorage.clear()");
   } catch (error) {

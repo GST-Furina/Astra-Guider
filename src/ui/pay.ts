@@ -1,22 +1,11 @@
+import { ledger, owner, quoteOptions, settle, type Tx } from "../core/captain.ts";
 /* 支付页：订单摘要 → 支付网络与方式 → 支付密码 → 模拟结果。
  * 充值与订阅共用；不发起任何网络请求，订单标为演示订单。 */
 
 import { formatAmount } from "../core/fx.ts";
-import {
-  changePasscode,
-  isPasscodeSet,
-  PASSCODE_LENGTH,
-  setPasscode,
-  verifyPasscode,
-} from "../core/passcode.ts";
+import { changePasscode, isPasscodeSet, PASSCODE_LENGTH, setPasscode, verifyPasscode } from "../core/passcode.ts";
 import { CURRENCIES, type CurrencyCode } from "../data/currencies.ts";
-import {
-  METHODS,
-  NETWORKS,
-  PAY_TEXT,
-  type PaymentMethodId,
-  type PaymentNetworkId,
-} from "../data/payments.ts";
+import { METHODS, NETWORKS, PAY_TEXT, type PaymentMethodId, type PaymentNetworkId } from "../data/payments.ts";
 import type { Bilingual } from "../data/sample.ts";
 import { iconSvg } from "./icons.ts";
 import { isEnglish, onLangChange, t } from "./lang.ts";
@@ -25,7 +14,9 @@ import { showPage } from "./nav.ts";
 export type PayResult = "success" | "fail" | "cancel";
 
 export interface PayOrder {
-  kind: "topup" | "subscription";
+  kind: "topup" | "subscription" | "purchase";
+  initialMethod?: PaymentMethodId;
+  initialNetwork?: PaymentNetworkId;
   title: Bilingual;
   detail?: Bilingual;
   /** null 表示价格待补充（演示订单） */
@@ -60,7 +51,7 @@ const TEXT = {
   newPass: { zh: "新密码", en: "New password" },
   confirmPass: { zh: "确认密码", en: "Confirm password" },
   currentPass: { zh: "当前密码", en: "Current password" },
-  setAndContinue: { zh: "设置并继续", en: "Set and continue" },
+  setAndContinue: { zh: "设置支付密码", en: "Set payment password" },
   saveChange: { zh: "保存修改", en: "Save change" },
   change: { zh: "修改支付密码", en: "Change password" },
   cancelChange: { zh: "取消修改", en: "Cancel" },
@@ -85,7 +76,8 @@ let method: PaymentMethodId | null = null;
 let error: string | null = null;
 let result: PayResult | null = null;
 let orderNo = "";
-let changing = false;
+let tx: Tx;
+let source: CurrencyCode | undefined;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -99,20 +91,23 @@ function money(code: CurrencyCode): string {
 
 function amountText(): string {
   if (!order) return "";
-  return order.amount === null ? t(TEXT.pending) : `${formatAmount(order.amount, order.currency)} ${order.currency}`;
+  return order.amount === null
+    ? t(TEXT.pending)
+    : `${formatAmount(order.amount, order.currency)} ${order.currency}`;
 }
 
 export function startPayment(next: PayOrder, nextOptions: PayOptions): void {
   order = next;
   options = nextOptions;
   step = 1;
-  network = null;
-  method = null;
+  network = next.initialNetwork ?? (next.kind === "purchase" ? "starnet" : null);
+  method = next.initialMethod ?? (next.kind === "purchase" ? "captain" : null);
   error = null;
   result = null;
-  changing = false;
+  source = undefined;
   orderNo = `DEMO-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
   order.orderNo = orderNo;
+  tx = { id: orderNo, account: owner(), method: "", network: "", version: ledger().card?.version };
   showPage("pay");
   render();
 }
@@ -123,6 +118,10 @@ function close(): void {
 }
 
 function goBack(): void {
+  if (result) {
+    close();
+    return;
+  }
   if (step > 1) {
     step -= 1;
     error = null;
@@ -135,6 +134,14 @@ function goBack(): void {
 
 function finish(next: PayResult): void {
   const current = order;
+  if (!current || result || step !== 4) return;
+  if (next === "success" && !settle(current, tx)) {
+    error = t({
+      zh: "余额、卡片、账户或存储状态异常，请重新下单",
+      en: "Check balance, card, account and storage. Restart the order.",
+    });
+    next = "fail";
+  }
   result = next;
   render();
   if (next === "success" && current) options?.onResult?.(next, current);
@@ -200,6 +207,7 @@ function networkStep(): HTMLElement {
     (btn.querySelector(".pay-option-name") as HTMLElement).textContent = t(item.name);
     btn.addEventListener("click", () => {
       network = item.id;
+      if (method === "captain" && network !== "starnet" && network !== "blackhole") method = null;
       error = null;
       render();
     });
@@ -209,9 +217,12 @@ function networkStep(): HTMLElement {
   const methodTitle = el("h2");
   methodTitle.textContent = t(TEXT.pickMethod);
   const list = el("div", "pay-methods");
+  const d = ledger();
   METHODS.forEach((item) => {
+    if (item.id === "captain" && (!d.card || order?.kind === "topup")) return;
     const btn = el("button", "pay-method");
     btn.type = "button";
+    if (item.id === "captain") btn.disabled = network !== "starnet" && network !== "blackhole";
     btn.classList.toggle("on", method === item.id);
     btn.setAttribute("aria-pressed", String(method === item.id));
     btn.innerHTML = `<span class="pay-option-icon">${iconSvg(item.icon, 22)}</span><span class="pay-option-name"></span><span class="pay-channel"></span>`;
@@ -226,6 +237,44 @@ function networkStep(): HTMLElement {
   });
 
   wrap.append(netTitle, grid, methodTitle, list);
+  tx.quote = undefined;
+  if (d.card && order && order.kind !== "topup") {
+    const note = el("p", "pay-note");
+    note.textContent =
+      t({ zh: "舰长卡仅限星联网、黑洞视野", en: "Captain card · StarNet / Blackhole Vision only" }) +
+      " · •••• " +
+      d.card.number.slice(-4);
+    wrap.append(note);
+    if (method === "captain" && order.amount !== null) {
+      const { options: all, precision } = quoteOptions(order, d.balances);
+      const q = all.find((v) => v.source === source) ?? all[0];
+      tx.quote = q;
+      if (!q)
+        note.textContent +=
+          " · " +
+          (precision
+            ? t({
+                zh: "扣款金额低于当前余额的计算精度，请提高金额",
+                en: "Amount too small for this balance. Increase the amount.",
+              })
+            : t({ zh: "余额不足或汇率不可用", en: "Insufficient funds or missing rate" }));
+      else {
+        if (q.source) {
+          const select = el("select");
+          select.setAttribute("aria-label", t({ zh: "购汇来源", en: "Funding currency" }));
+          for (const v of all) select.add(new Option(v.source!, v.source, false, v === q));
+          select.onchange = () => {
+            source = select.value as CurrencyCode;
+            render();
+          };
+          wrap.append(select);
+        }
+        const info = el("strong");
+        info.textContent = quoteText();
+        wrap.append(info);
+      }
+    }
+  }
   return wrap;
 }
 
@@ -256,6 +305,31 @@ function errLine(): HTMLElement | null {
   return line;
 }
 
+function quoteText() {
+  const q = tx.quote,
+    c = order?.currency;
+  if (!q || !c) return "";
+  return (
+    t({ zh: "钱包扣款 ", en: "Wallet debit " }) +
+    formatAmount(q.direct, c) +
+    " " +
+    c +
+    (q.source
+      ? " + " +
+        formatAmount(q.cost, q.source) +
+        " " +
+        q.source +
+        t({ zh: " · 自动购汇 ", en: " · Auto FX " }) +
+        "1 " +
+        c +
+        " ≈ " +
+        Number(q.rate!.toPrecision(7)) +
+        " " +
+        q.source
+      : "")
+  );
+}
+
 function passwordStep(): HTMLElement {
   const wrap = el("div", "pay-stage box pay-box");
   const title = el("h2");
@@ -263,31 +337,24 @@ function passwordStep(): HTMLElement {
 
   if (!isPasscodeSet()) {
     const hint = el("p", "pay-note");
-    hint.textContent = t(TEXT.setHint);
-    const first = passField("pay-new", TEXT.newPass, true);
-    const second = passField("pay-confirm", TEXT.confirmPass);
-    const btn = el("button", "pick on pay-primary");
-    btn.type = "button";
-    btn.textContent = t(TEXT.setAndContinue);
-    btn.addEventListener("click", () => {
-      const a = (document.getElementById("pay-new") as HTMLInputElement).value;
-      const b = (document.getElementById("pay-confirm") as HTMLInputElement).value;
-      const err = setPasscode(a, b);
-      if (err) {
-        error = t(err === "mismatch" ? TEXT.errMismatch : TEXT.errFormat);
-        render();
-        return;
-      }
-      error = null;
-      step = 4;
-      render();
+    hint.textContent = t({
+      zh: "请先在钱包中设置支付密码，再重新发起支付。",
+      en: "Set a payment password in Wallet, then restart checkout.",
     });
-    wrap.append(title, hint, first, second, btn);
-    const line = errLine();
-    if (line) wrap.append(line);
+    const go = el("button", "pick on");
+    go.textContent = t({ zh: "前往钱包设置", en: "Open wallet settings" });
+    go.onclick = () => {
+      order = null;
+      document.dispatchEvent(new Event("astra:wallet-password"));
+    };
+    wrap.append(hint, go);
     return wrap;
   }
-
+  const info = el("p", "pay-note");
+  const route = NETWORKS.find((item) => item.id === network)!;
+  const instrument = METHODS.find((item) => item.id === method)!;
+  info.textContent = amountText() + " · " + t(route.name) + " / " + t(instrument.name) + " " + quoteText();
+  wrap.append(info);
   const first = passField("pay-current", { zh: "支付密码", en: "Payment password" }, true);
   const verify = el("button", "pick on pay-primary");
   verify.type = "button";
@@ -304,38 +371,7 @@ function passwordStep(): HTMLElement {
     render();
   });
 
-  const changeBtn = el("button", "pick pay-link");
-  changeBtn.type = "button";
-  changeBtn.textContent = t(changing ? TEXT.cancelChange : TEXT.change);
-  changeBtn.addEventListener("click", () => {
-    changing = !changing;
-    error = null;
-    render();
-  });
-
-  wrap.append(title, first, verify);
-  if (changing) {
-    const cur = passField("pc-old", TEXT.currentPass);
-    const next = passField("pc-new", TEXT.newPass);
-    const again = passField("pc-confirm", TEXT.confirmPass);
-    const save = el("button", "pick on");
-    save.type = "button";
-    save.textContent = t(TEXT.saveChange);
-    save.addEventListener("click", () => {
-      const read = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
-      const err = changePasscode(read("pc-old"), read("pc-new"), read("pc-confirm"));
-      if (err) {
-        error = t(err === "wrong" ? TEXT.errWrong : err === "mismatch" ? TEXT.errMismatch : err === "empty" ? TEXT.errEmpty : TEXT.errFormat);
-        render();
-        return;
-      }
-      changing = false;
-      error = null;
-      render();
-    });
-    wrap.append(cur, next, again, save);
-  }
-  wrap.append(changeBtn);
+  wrap.append(first, verify);
   const line = errLine();
   if (line) wrap.append(line);
   return wrap;
@@ -369,7 +405,9 @@ function resultStep(): HTMLElement {
   }
 
   const message = el("p", `pay-result ${result}`);
-  message.textContent = t(result === "success" ? PAY_TEXT.success : result === "fail" ? PAY_TEXT.fail : PAY_TEXT.cancel);
+  message.textContent = t(
+    result === "success" ? PAY_TEXT.success : result === "fail" ? PAY_TEXT.fail : PAY_TEXT.cancel,
+  );
   const no = el("p", "pay-note");
   no.textContent = `${t(TEXT.orderNo)} ${orderNo}`;
   const done = el("button", "pick on pay-primary");
@@ -377,6 +415,7 @@ function resultStep(): HTMLElement {
   done.textContent = t(TEXT.done);
   done.addEventListener("click", close);
   wrap.append(message, no, done);
+  if (error) wrap.append(errLine()!);
   return wrap;
 }
 
@@ -405,13 +444,15 @@ function render(): void {
     const next = el("button", "pick on pay-primary");
     next.type = "button";
     next.textContent = t(PAY_TEXT.next);
-    next.disabled = !network || !method;
+    next.disabled = !network || !method || (method === "captain" && order.amount !== null && !tx.quote);
     next.addEventListener("click", () => {
       if (!network || !method) {
         error = t(TEXT.noNetwork);
         render();
         return;
       }
+      tx.method = method;
+      tx.network = network;
       step = 3;
       render();
     });
@@ -425,14 +466,20 @@ function render(): void {
   body.append(resultStep());
 }
 
-/** 钱包「充值」页复用的支付密码面板：显示状态，可设置或修改 */
+/** 钱包首页的支付密码面板：显示状态，可设置或修改 */
 export function passcodePanel(onChanged: () => void): HTMLElement {
   const box = el("div", "box pay-box");
   const head = el("div", "pay-box-head");
   const title = el("h2");
   title.textContent = t(PAY_TEXT.passcode);
   const status = el("span", "demo-tag");
-  status.textContent = isPasscodeSet() ? (isEnglish() ? "Set (memory only)" : "已设置（仅内存）") : (isEnglish() ? "Not set" : "未设置");
+  status.textContent = isPasscodeSet()
+    ? isEnglish()
+      ? "Set (memory only)"
+      : "已设置（仅内存）"
+    : isEnglish()
+      ? "Not set"
+      : "未设置";
   head.append(title, status);
   box.append(head);
 
@@ -479,7 +526,15 @@ export function passcodePanel(onChanged: () => void): HTMLElement {
       const read = (id: string): string => (document.getElementById(id) as HTMLInputElement).value;
       const err = changePasscode(read("pc-old2"), read("pc-new2"), read("pc-confirm2"));
       if (err) {
-        hint.textContent = t(err === "wrong" ? TEXT.errWrong : err === "mismatch" ? TEXT.errMismatch : err === "empty" ? TEXT.errEmpty : TEXT.errFormat);
+        hint.textContent = t(
+          err === "wrong"
+            ? TEXT.errWrong
+            : err === "mismatch"
+              ? TEXT.errMismatch
+              : err === "empty"
+                ? TEXT.errEmpty
+                : TEXT.errFormat,
+        );
         hint.classList.add("pay-err");
         return;
       }
@@ -491,6 +546,13 @@ export function passcodePanel(onChanged: () => void): HTMLElement {
 }
 
 export function initPay(): void {
+  document.addEventListener("astra:page", (e) => {
+    if ((e as CustomEvent<string>).detail !== "pay" && order) {
+      order = null;
+      options = null;
+      render();
+    }
+  });
   document.getElementById("pay-back")?.addEventListener("click", goBack);
   onLangChange(() => {
     if (order) render();

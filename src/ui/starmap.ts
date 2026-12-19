@@ -1,3 +1,5 @@
+import { schematicPoints } from "../core/atlas.ts";
+import { loadNavigation, rememberView } from "../core/navigation.ts";
 /* 全屏星图：首页与路线页共用同一个实例。
    世界坐标（光年）由 core/camera 换算成屏幕坐标，缩放/拖动只改相机，不动几何。
    星点、文字、星舰都是固定像素尺寸，不随缩放变大。
@@ -42,7 +44,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 /** 全图适配时的留白，给边缘恒星的名字用 */
-const PADDING = 64;
+const PADDING = 88;
 /** 点选星点的命中半径（屏幕像素） */
 const HIT_RADIUS = 13;
 /** 移动超过这个距离算拖动，不触发点击 */
@@ -146,6 +148,7 @@ export interface StarMapHooks {
 }
 
 export interface StarMapHandle {
+  focusObject(starId: string | null): void;
   /** 更新全部方案（selected 高亮）、三维直线距离与需要常显标签的星，随后重画 */
   setPlans(plans: SceneSegment[][], selected: number, directDistanceLy: number, labels: Iterable<string>): void;
   /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null）；保留给非飞行动画的旧路径 */
@@ -181,13 +184,15 @@ export interface StarMapHandle {
 
 interface StarNode {
   star: Star;
-  /** 世界坐标（光年） */
+  /** 当前投影坐标。只有俯视投影以光年计。 */
   world: Vec2;
   /** 当前屏幕坐标 */
   screen: Vec2;
   circle: SVGCircleElement;
+  glow: SVGCircleElement;
   label: SVGTextElement;
   labelWidth: number;
+  labelLeft?: boolean;
 }
 
 interface Box {
@@ -261,7 +266,12 @@ export function initStarMap(
   const stage = svg.parentElement ?? svg;
   const main = svg.closest("main");
 
-  const worldPoints = new Map<string, Vec2>(
+  const projection = document.querySelector<HTMLButtonElement>("#projection")!;
+  const projectionName = document.querySelector<HTMLElement>("#projection-name")!;
+  const magnification = document.querySelector<HTMLElement>("#magnification")!;
+  const dust = document.querySelector<HTMLElement>("#dust")!;
+  const diagram = schematicPoints(stars);
+  const actual = new Map<string, Vec2>(
     stars.map((star) => [star.id, projectTopDown(star)]),
   );
 
@@ -282,7 +292,16 @@ export function initStarMap(
   let artKey = "";
   let selection: Selection = null;
   let page = "home";
-  let pins: Pin[] = loadPins();
+  let inspectTimer = 0;
+  document.addEventListener("pointerdown", () => clearTimeout(inspectTimer), true);
+  document.addEventListener("keydown", () => clearTimeout(inspectTimer), true);
+  let schematic = true;
+  let worldPoints = diagram;
+  let pins = loadPins(schematic);
+  function overviewCamera(): Camera {
+    if (!schematic) return fitPoints([...actual.values()], view, PADDING);
+    return { cx: 0, cy: 0, scale: Math.max(1, Math.min(view.w / 32, (view.h - 128) / 14.5, view.h / 18)) };
+  }
   let pending: { id: number; x: number; y: number; dragged: boolean } | null = null;
   let suppressPointer = false;
 
@@ -481,14 +500,32 @@ export function initStarMap(
   toast.hidden = true;
   stage.append(toast);
 
-  const nodes: StarNode[] = stars.map((star) => {
+  // Reuse three radial paints instead of compositing a filter stack per star.
+  for (const [i, color] of ["#bedbff", "#fed4ad", "#ffdb93"].entries()) {
+    const gradient = svgEl("radialGradient");
+    gradient.id = "starlight-" + i;
+    for (const [offset, opacity] of [[0, .98], [.12, .64], [.23, .27], [.52, .09], [1, 0]]) {
+      const stop = svgEl("stop");
+      stop.setAttribute("offset", String(offset));
+      stop.setAttribute("stop-color", color);
+      stop.setAttribute("stop-opacity", String(opacity));
+      gradient.append(stop);
+    }
+    defs.append(gradient);
+  }
+  const nodes: StarNode[] = stars.map((star, index) => {
     const world = worldPoints.get(star.id) ?? { x: 0, y: 0 };
     const circle = svgEl("circle");
     const label = svgEl("text");
     label.setAttribute("class", "map-label");
-    circle.setAttribute("r", star.id === "sun" ? "5.5" : "4.5");
-    starLayer.append(circle, label);
-    return { star, world, screen: { x: 0, y: 0 }, circle, label, labelWidth: 0 };
+    circle.setAttribute("r", star.id === "sun" ? "6.5" : "3.5");
+    circle.dataset.star = star.id;
+    const glow = svgEl("circle");
+    glow.setAttribute("class", "star-glow");
+    glow.setAttribute("r", star.id === "sun" ? "41" : "29");
+    glow.style.fill = "url(#starlight-" + (star.id === "sun" ? 2 : index % 3 === 1 ? 1 : 0) + ")";
+    starLayer.append(glow, circle, label);
+    return { star, world, screen: { x: 0, y: 0 }, circle, glow, label, labelWidth: 0 };
   });
 
   // —— 卡片与右键菜单，挂在 stage 上，和 SVG 同级 ——
@@ -514,11 +551,13 @@ export function initStarMap(
     if (!next) return;
     if (next.w === view.w && next.h === view.h) return;
 
+    const wasFull = camera.scale === fitCamera.scale && camera.cx === fitCamera.cx && camera.cy === fitCamera.cy;
     view = next;
-    fitCamera = fitPoints([...worldPoints.values()], view, PADDING);
+    for (const node of nodes) node.labelWidth = 0;
+    fitCamera = overviewCamera();
     limits = zoomLimits(fitCamera);
 
-    if (!fitted) {
+    if (!fitted || wasFull) {
       camera = { ...fitCamera };
       fitted = true;
     } else {
@@ -537,9 +576,12 @@ export function initStarMap(
   }
 
   function setPage(next: string): void {
+    if (page !== next) for (const node of nodes) node.labelWidth = 0;
     page = next;
     if (main) main.dataset.page = next;
-    closeOverlays();
+    selection = null;
+    card.hidden = true;
+    menu.hidden = true;
 
     const mapPage = next === "home" || next === "route";
     routeLayer.style.display = next === "route" ? "" : "none";
@@ -560,13 +602,27 @@ export function initStarMap(
 
   /** 标签位置与避让：先放常显的，再放次要的，撞上就隐藏。 */
   function layoutLabels(forced: Set<string>): void {
-    const boxes: Box[] = [];
+    const boxes: Box[] = nodes.map(({ screen: { x, y } }) => ({
+      x1: x - 5, x2: x + 5, y1: y - 5, y2: y + 5,
+    }));
+    if (page === "home" && !schematic) {
+      boxes.push({ x1: 0, x2: view.w, y1: 0, y2: 65 },
+        { x1: 0, x2: view.w, y1: view.h - 68, y2: view.h });
+    }
+    const obstacles: Box[] = [];
+    if (page === "route") {
+      for (const overlay of document.querySelectorAll("#route-panel, #map-legend, #fit, #flight-hud:not([hidden])")) {
+        const r = overlay.getBoundingClientRect();
+        if (r.width) obstacles.push({ x1: r.left, x2: r.right, y1: r.top, y2: r.bottom });
+      }
+    }
     const ordered = [...nodes].sort((a, b) => {
       const aForced = forced.has(a.star.id) ? 0 : 1;
       const bForced = forced.has(b.star.id) ? 0 : 1;
       return aForced - bForced;
     });
 
+    // Apply text and visibility changes as a batch before measuring SVG labels.
     for (const node of ordered) {
       const text = nameOf(node.star);
       if (node.label.textContent !== text) {
@@ -574,8 +630,11 @@ export function initStarMap(
         node.labelWidth = 0;
       }
 
-      node.label.style.display = "";
+      if (!node.labelWidth) node.label.style.display = "";
+    }
+    for (const node of ordered) {
       if (node.labelWidth === 0) {
+        const text = nameOf(node.star);
         let width = 0;
         try {
           width = node.label.getComputedTextLength();
@@ -585,28 +644,47 @@ export function initStarMap(
         node.labelWidth = width > 0 ? width : text.length * 12 + 6;
       }
 
+    }
+    for (const node of ordered) {
+      node.label.style.display = "";
       const width = node.labelWidth;
-      const flip = node.screen.x + 8 + width > view.w - 6;
-      const x = flip ? node.screen.x - 8 : node.screen.x + 8;
-      const y = node.screen.y + 4;
-
-      node.label.setAttribute("x", x.toFixed(2));
-      node.label.setAttribute("y", y.toFixed(2));
-      node.label.setAttribute("text-anchor", flip ? "end" : "start");
-
-      const box: Box = {
-        x1: flip ? x - width : x,
-        y1: y - 12,
-        x2: flip ? x : x + width,
-        y2: y + 4,
-      };
-
-      const isForced = forced.has(node.star.id);
-      if (!isForced && boxes.some((placed) => overlap(placed, box))) {
+      const { x, y } = node.screen;
+      if (schematic && page === "home") {
+        const top = Math.max(65, view.w * .05);
+        const bottom = view.h - 65;
+        const dockWidth = view.w <= 1100 ? 110 : 250;
+        const placements = [y + (view.w < 1200 ? 27 : 34), y - 16].flatMap(baseline =>
+          [x, x - 12, x + 12].map(center => ({
+            x1: center - width / 2 - 3, x2: center + width / 2 + 3, y1: baseline - 16, y2: baseline + 5,
+          })));
+        const box = placements.find(b => b.x1 > 2 && b.x2 < view.w - 2 && b.y1 >= top && b.y2 < view.h - 3
+          && (b.y2 < bottom || b.x2 < view.w / 2 - dockWidth || b.x1 > view.w / 2 + dockWidth)
+          && !boxes.some(p => overlap(p, b)));
+        if (!box) {
+          node.label.style.display = "none";
+          continue;
+        }
+        const baseline = box.y2 - 5;
+        node.label.setAttribute("x", ((box.x1 + box.x2) / 2).toFixed(2));
+        node.label.setAttribute("y", baseline.toFixed(2));
+        node.label.setAttribute("text-anchor", "middle");
+        boxes.push(box);
+        continue;
+      }
+      const options = [x + 9, x - 9 - width].map(left => ({
+        x1: left, x2: left + width, y1: y - 8, y2: y + 8,
+      })).filter(box => box.x1 >= 6 && box.x2 <= view.w - 6
+        && box.y1 >= 0 && box.y2 <= view.h && !obstacles.some(p => overlap(p, box)));
+      const box = options.find(b => !boxes.some(p => overlap(p, b)))
+        ?? (forced.has(node.star.id) ? options[0] : undefined);
+      if (!box) {
         node.label.style.display = "none";
         continue;
       }
-
+      node.labelLeft = box.x1 < x;
+      node.label.setAttribute("x", (node.labelLeft ? box.x2 : box.x1).toFixed(2));
+      node.label.setAttribute("y", (y + 4).toFixed(2));
+      node.label.setAttribute("text-anchor", node.labelLeft ? "end" : "start");
       boxes.push(box);
     }
   }
@@ -614,9 +692,8 @@ export function initStarMap(
   /** 快速路径：相机平移时只更新标签坐标，不在每帧做碰撞避让。 */
   function positionLabels(): void {
     for (const node of nodes) {
-      const width = node.labelWidth || 12;
-      const flip = node.screen.x + 8 + width > view.w - 6;
-      const x = flip ? node.screen.x - 8 : node.screen.x + 8;
+      const flip = node.labelLeft;
+      const x = flip ? node.screen.x - 9 : node.screen.x + 9;
       const y = node.screen.y + 4;
       node.label.setAttribute("x", x.toFixed(2));
       node.label.setAttribute("y", y.toFixed(2));
@@ -739,9 +816,13 @@ export function initStarMap(
           routeLayer.append(text);
           layer.label = text;
         }
-        layer.label.setAttribute("x", (((p1.x + p2.x) / 2) + nx * 14).toFixed(2));
+        const labelX = (p1.x + p2.x) / 2 + nx * 14;
+        const edge = view.w > 780 ? 400 : Math.min(285, view.w * .45) + 78;
+        const flipLabel = nx < 0 && labelX < edge + 120;
+        layer.label.style.display = labelX < edge || labelX > view.w - 8 ? "none" : "";
+        layer.label.setAttribute("x", (flipLabel ? labelX - nx * 28 : labelX).toFixed(2));
         layer.label.setAttribute("y", (((p1.y + p2.y) / 2) + ny * 14 - 4).toFixed(2));
-        layer.label.setAttribute("text-anchor", nx >= 0 ? "start" : "end");
+        layer.label.setAttribute("text-anchor", flipLabel || (nx >= 0 && labelX < view.w - 120) ? "start" : "end");
         layer.label.textContent = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
       }
 
@@ -771,6 +852,8 @@ export function initStarMap(
     track = points.length >= 2 ? buildTrack(points) : null;
 
     for (const node of nodes) {
+      node.glow.setAttribute("cx", node.screen.x.toFixed(2));
+      node.glow.setAttribute("cy", node.screen.y.toFixed(2));
       node.circle.setAttribute("cx", node.screen.x.toFixed(2));
       node.circle.setAttribute("cy", node.screen.y.toFixed(2));
       node.circle.setAttribute("class", [
@@ -779,7 +862,7 @@ export function initStarMap(
       ].filter(Boolean).join(" "));
     }
 
-    if (relayout) layoutLabels(forced);
+    if (relayout || (schematic && page === "home")) layoutLabels(forced);
     else positionLabels();
     placeShip();
     positionCard();
@@ -922,13 +1005,14 @@ export function initStarMap(
 
   /** 跟着相机走：位置与范围环半径每帧重算，只在半径够大时露出虚线环。图标始终显示。 */
   function paintWormholes(): void {
-    const visible = page === "home" || page === "route";
+    const visible = (page === "home" && !schematic) || page === "route";
     wormLayer.style.display = visible ? "" : "none";
     unknownLayer.style.display = visible && page === "route" ? "" : "none";
     if (!visible) return;
 
     buildWormholes();
     const ringPx = WORMHOLE_RANGE_LY * camera.scale;
+    wormLayer.classList.toggle("diagram", schematic);
     for (const [id, list] of wormNodes) {
       const world = worldPoints.get(id);
       if (!world) continue;
@@ -1379,13 +1463,13 @@ export function initStarMap(
     close.setAttribute("aria-label", isEnglish() ? "Close" : "关闭");
     head.append(name, close);
 
-    const nearest = nearestStar({ x: pin.x, y: pin.y }, stars);
+    const nearest = nearestStar({ x: pin.x, y: pin.y }, stars, worldPoints);
 
     const note = document.createElement("p");
     note.className = "note";
     note.textContent = isEnglish()
-      ? "A pin has no depth coordinate. Navigating here sets the destination to the nearest star on the top-down map."
-      : "收藏点没有深度坐标，「导航到这里」会把终点设为俯视图上最近的那颗星。";
+      ? "A pin has no depth coordinate. Navigating here sets the destination to the nearest star in this projection."
+      : "收藏点没有深度坐标，「导航到这里」会把终点设为当前投影上最近的那颗星。";
 
     const target = document.createElement("div");
     target.className = "meta";
@@ -1407,7 +1491,7 @@ export function initStarMap(
 
     acts.append(cardButton(isEnglish() ? "Delete pin" : "删除标记", () => {
       pins = pins.filter((entry) => entry.id !== pin.id);
-      savePins(pins);
+      savePins(pins, schematic);
       closeOverlays();
     }, true));
 
@@ -1498,7 +1582,7 @@ export function initStarMap(
       remove.textContent = isEnglish() ? "Delete pin" : "删除此标记";
       remove.addEventListener("click", () => {
         pins = pins.filter((entry) => entry.id !== pin.id);
-        savePins(pins);
+        savePins(pins, schematic);
         menu.hidden = true;
         render();
       });
@@ -1515,7 +1599,7 @@ export function initStarMap(
         y: world.y,
       };
       pins = addPin(pins, created);
-      savePins(pins);
+      savePins(pins, schematic);
       selection = { kind: "pin", id: created.id };
       menu.hidden = true;
       buildCard();
@@ -1546,9 +1630,12 @@ export function initStarMap(
   function render(relayout = true): void {
     svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
 
+    const zoom = (camera.scale / fitCamera.scale).toFixed(2) + "×";
+    if (magnification.textContent !== zoom) magnification.textContent = zoom;
     const cameraKey = `${camera.cx.toFixed(3)},${camera.cy.toFixed(3)},${camera.scale.toFixed(4)}`;
     if (hooks.onCameraMove && cameraKey !== notifiedCamera) {
       notifiedCamera = cameraKey;
+      dust.style.transform = "translate(" + clamp(-camera.cx * 3, -30, 30) + "px," + clamp(camera.cy * 3, -30, 30) + "px)";
       hooks.onCameraMove(camera.cx, camera.cy, camera.scale);
     }
 
@@ -1579,7 +1666,66 @@ export function initStarMap(
   // —— 尺寸：viewBox 跟随元素实际像素，窗口变化不重置相机 ——
   const observer = new ResizeObserver(() => syncView());
   observer.observe(svg);
+  const panel = document.querySelector("#route-panel");
+  if (panel) new ResizeObserver(() => {
+    if (page === "route") render();
+  }).observe(panel);
   syncView();
+
+  const restore = document.querySelector<HTMLButtonElement>("#restore-view")!;
+  let previousView = loadNavigation().lastView;
+  restore.hidden = !previousView;
+  let saveTimer = 0;
+  function saveCamera(): void {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    rememberView({ x: camera.cx, y: camera.cy, zoom: camera.scale / fitCamera.scale, schematic });
+  }
+  function describeProjection(): void {
+    stage.classList.toggle("schematic", schematic);
+    projectionName.textContent = schematic
+      ? (isEnglish() ? "Nearby stars · Schematic" : "近邻恒星 · 示意投影")
+      : (isEnglish() ? "Nearby stars · Top-down" : "近邻恒星 · 俯视投影");
+    projection.title = isEnglish() ? "Switch projection" : "切换示意 / 俯视投影";
+  }
+  function switchProjection(next: boolean): void {
+    if (schematic === next) return;
+    if (saveTimer) saveCamera();
+    schematic = next;
+    for (const node of nodes) node.labelWidth = 0;
+    worldPoints = schematic ? diagram : actual;
+    for (const node of nodes) node.world = worldPoints.get(node.star.id)!;
+    pins = loadPins(schematic);
+    fitCamera = overviewCamera();
+    limits = zoomLimits(fitCamera);
+    camera = { ...fitCamera };
+    describeProjection();
+  }
+  describeProjection();
+  onLangChange(describeProjection);
+  projection.onclick = () => {
+    stopFollowing();
+    switchProjection(!schematic);
+    closeOverlays();
+    saveCamera();
+  };
+  window.addEventListener("pagehide", () => { if (saveTimer) saveCamera(); });
+  restore.addEventListener("click", () => {
+    if (!previousView) return;
+    stopFollowing();
+    switchProjection(previousView.schematic === true);
+    camera = { cx: previousView.x, cy: previousView.y,
+      scale: clamp(previousView.zoom * fitCamera.scale, limits.min, limits.max) };
+    closeOverlays();
+    saveCamera();
+  });
+  svg.addEventListener("dblclick", event => {
+    clearTimeout(inspectTimer);
+    stopFollowing();
+    camera = zoomAt(camera, view, localPoint(event), 1.65, limits);
+    closeOverlays();
+    saveCamera();
+  });
 
   // —— 缩放：以鼠标位置为中心 ——
   svg.addEventListener("wheel", (event) => {
@@ -1590,6 +1736,8 @@ export function initStarMap(
     const raw = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
     const factor = Math.exp(-clamp(raw, -300, 300) * 0.0016);
     camera = zoomAt(camera, view, localPoint(event), factor, limits);
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(saveCamera, 220);
     fitted = true;
     render();
   }, { passive: false });
@@ -1642,6 +1790,7 @@ export function initStarMap(
 
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
 
+    if (dragged) saveCamera();
     if (dragged || suppressPointer) {
       suppressPointer = false;
       return;
@@ -1652,6 +1801,13 @@ export function initStarMap(
     const pin = star ? null : nearestPin(point);
 
     if (star) {
+      if (page === "home") {
+        clearTimeout(inspectTimer);
+        inspectTimer = window.setTimeout(() => {
+          if (page === "home") document.dispatchEvent(new CustomEvent("astra:inspect", { detail: star.id }));
+        }, 260);
+        return;
+      }
       selection = { kind: "star", id: star.id };
       menu.hidden = true;
       render();
@@ -1698,7 +1854,10 @@ export function initStarMap(
   const fitButton = document.getElementById("fit");
   fitButton?.addEventListener("click", () => {
     stopFollowing();
-    camera = fitPoints([...worldPoints.values()], view, PADDING);
+    if (saveTimer) saveCamera();
+    previousView = loadNavigation().lastView;
+    restore.hidden = !previousView;
+    camera = overviewCamera();
     fitted = true;
     render();
   });
@@ -1966,7 +2125,18 @@ export function initStarMap(
     if (!card.hidden) buildCard();
   }
 
-  return { setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
+  function focusObject(starId: string | null): void {
+    svg.querySelector("[data-focused]")?.removeAttribute("data-focused");
+    const node = nodes.find(n => n.star.id === starId);
+    if (!node) return;
+    if (saveTimer) saveCamera();
+    node.circle.setAttribute("data-focused", "");
+    const scale = clamp(fitCamera.scale * 2.3, limits.min, limits.max);
+    camera = { cx: node.world.x, cy: node.world.y + view.h * .17 / scale, scale };
+    closeOverlays();
+  }
+
+  return { focusObject, setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
 }
 
 /* —— 恒星系视图：星图上方叠的一层 SVG ——
@@ -1987,6 +2157,7 @@ export interface SystemShowOptions {
 }
 
 export interface SystemMapHandle {
+  locate(): void;
   /** 算布局与出发点，返回目标到恒星的 AU；不落笔、不出图 */
   setup(starId: string, options: SystemShowOptions): number;
   show(fade: boolean): void;
@@ -2067,14 +2238,31 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   let artKey = "";
   let tailLevel = 0;
   let lastFrame: FlightFrame | null = null;
+  let tracking = false;
+  let pan = { x: 0, y: 0 };
+  let drag: { x: number; y: number } | null = null;
+  svg.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    svg.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY };
+  });
+  svg.addEventListener("lostpointercapture", () => { drag = null; });
+  svg.addEventListener("pointermove", e => {
+    if (!drag) return;
+    tracking = false;
+    pan.x -= e.clientX - drag.x;
+    pan.y -= e.clientY - drag.y;
+    drag = { x: e.clientX, y: e.clientY };
+    svg.setAttribute("viewBox", `${pan.x} ${pan.y} ${svg.clientWidth} ${svg.clientHeight}`);
+  });
 
-  /** 右侧航线面板压在图上：把它的宽度让出去，标签才不会钻到面板底下 */
+  /** 让系内图避开展开的航线面板，保留真实的 SVG 尺寸。 */
   const panelInset = (rect: DOMRect): number => {
     const panel = document.querySelector<HTMLElement>("#route-panel");
-    if (!panel || panel.hidden) return 0;
+    if (!panel || panel.hidden || panel.classList.contains("folded")) return 0;
     const box = panel.getBoundingClientRect();
     if (box.width < 1 || box.left >= rect.right) return 0;
-    return Math.min(rect.width * 0.42, Math.max(0, rect.right - box.left));
+    return Math.min(rect.width - 240, Math.max(0, box.right - rect.left + 8));
   };
 
   const measure = (): ViewSize | null => {
@@ -2155,6 +2343,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
       const classes = ["sys-body", body.kind];
       if (body.fictional) classes.push("fiction");
       if (isTarget) classes.push("target");
+      dot.dataset.objectId = body.id;
       dot.setAttribute("class", classes.join(" "));
       dot.setAttribute("cx", body.x.toFixed(2));
       dot.setAttribute("cy", body.y.toFixed(2));
@@ -2181,6 +2370,11 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     const t = clamp(frame.pathT, 0, 1);
     const x = entry.x + (spot.x - entry.x) * t;
     const y = entry.y + (spot.y - entry.y) * t;
+    if (tracking && svg.clientWidth) {
+      const w = svg.clientWidth, h = svg.clientHeight;
+      pan = { x: x - (w + panelInset(svg.getBoundingClientRect())) / 2, y: y - h / 2 };
+      svg.setAttribute("viewBox", `${pan.x} ${pan.y} ${w} ${h}`);
+    }
     shipGroup.style.display = frame.visible ? "" : "none";
     shipGroup.setAttribute("opacity", frame.opacity.toFixed(2));
     shipGroup.setAttribute(
@@ -2197,12 +2391,14 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     if (!size) return false;
     const rect = svg.getBoundingClientRect();
     // 只让布局用窄一点的有效宽度，viewBox 仍是整块视口
-    const usable = Math.max(240, size.w - panelInset(rect));
+    const inset = Math.max(0, panelInset(rect));
+    const usable = Math.max(240, size.w - inset);
     layout = layoutSystem(starId, opts.bodies, { width: usable, height: size.h }, {
       selectedId: opts.targetId,
       labelOf,
     });
-    svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
+    pan = { x: -inset, y: 0 };
+    svg.setAttribute("viewBox", `${-inset} 0 ${size.w} ${size.h}`);
     entry = entryPoint(layout, { from: opts.from, to: opts.to, sameStar: opts.sameStar });
     const body = layout.bodies.find((item) => item.id === opts.targetId);
     spot = body ? { x: body.x, y: body.y } : { x: layout.center.x, y: layout.center.y };
@@ -2212,6 +2408,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   }
 
   function setup(nextStarId: string, next: SystemShowOptions): number {
+    tracking = false;
     starId = nextStarId;
     options = next;
     layout = null;
@@ -2259,6 +2456,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     show,
     hide,
     clear,
+    locate() { tracking = true; placeShip(lastFrame); },
     distanceAu: () => au,
     entryPoint: () => (layout ? { ...entry } : null),
     targetPoint: () => (layout ? { ...spot } : null),

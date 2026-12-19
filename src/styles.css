@@ -2952,3 +2952,121 @@ main[data-page="home"] #map-legend {
     transition: none !important;
   }
 }
+/* 舰长卡与模拟钱包 */
+.captain-box {display:grid;gap:12px;min-width:0}
+.captain-box input,.captain-box select,.pay-stage select {background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0;font:inherit}
+.captain-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.captain-row input {flex:1;min-width:135px}
+.captain-flip {display:block;width:min(100%,400px);margin:4px auto;cursor:pointer;padding:0;background:none;border:0;filter:drop-shadow(0 8px 9px #050b1e35)}
+.captain-art {position:relative;container-type:inline-size;overflow:hidden;border-radius:5%;animation:captain-turn .32s ease-out}
+.captain-art>img:first-child {width:100%;display:block}
+.captain-art>*:not(:first-child) {position:absolute}
+.captain-chip {aspect-ratio:1;object-fit:contain;background:#030409;border-radius:18%;box-shadow:0 0 0 1px #fff8}
+.captain-art span {font:600 4cqw/1.25 ui-monospace,monospace;transform:translateY(-50%);white-space:nowrap;color:#101427}
+.captain-art .captain-no {
+  left: 5%;
+  width: 90%;
+  text-align: center;
+  font: italic 700 6.2cqw/1 "Palatino Linotype", "Times New Roman", serif;
+  letter-spacing: .24cqw;
+  word-spacing: 1.2cqw;
+  color: #e2eafa;
+  --foil: #a8b8d2, #fff 38%, #c0cde0 62%, #fafcff;
+  filter: drop-shadow(0 0 .22cqw #000) drop-shadow(0 .32cqw .24cqw #000);
+}
+.captain-art.gold-number .captain-no {
+  color: #ffe5a0;
+  --foil: #cb9042, #fff4bd 38%, #efbd62 65%, #ffe6a4;
+}
+.captain-art .captain-no.avoid-flare {left:5%;width:62%;font-size:5.45cqw;word-spacing:.75cqw}
+.captain-art.single .captain-no {font-size: 4.65cqw; letter-spacing: .45cqw}
+.captain-art .captain-valid {
+  left: 5%;
+  width: 65%;
+  text-align: center;
+  font: 400 6.2cqw/1 "Edwardian Script ITC", "Vivaldi", "Monotype Corsiva", "Segoe Script", cursive;
+  color: #171008;
+  -webkit-text-stroke: .085cqw currentColor;
+  text-shadow: .16cqw .16cqw #e8b452, -.08cqw -.08cqw #fff2ba;
+}
+.captain-art .captain-valid.compact {font-size: 5cqw}
+.captain-art.single .captain-valid {
+  left: 30%;
+  width: 40%;
+  font-size: 4.4cqw;
+  color: #ffdc8a;
+  text-shadow: 0 0 .4cqw #100900, 0 .18cqw .18cqw #000;
+}
+@supports (background-clip: text) {
+  .captain-art .captain-no {
+    background: linear-gradient(175deg, var(--foil));
+    background-clip: text;
+    color: transparent;
+  }
+}
+.captain-code {left:72%;width:23%;text-align:center}
+.single .captain-code {left:32%;width:36%}
+.captain-thumb {padding:3px;border:2px solid transparent;background:transparent;border-radius:9px;cursor:pointer}
+.captain-thumb[aria-pressed=true] {border-color:var(--go)}
+.captain-thumb img {height:42px;max-width:76px;display:block;border-radius:5px}
+.captain-box summary {cursor:pointer;font-weight:600}
+.captain-box[open] summary {margin-bottom:12px}
+.captain-history {max-height:360px;overflow:auto;overflow-wrap:anywhere}
+.captain-history>div {padding:10px 0;border-bottom:1px solid var(--line)}
+.captain-history p {margin:4px 0}
+.issued .captain-chip {animation:captain-in 1.3s ease-out}
+@keyframes captain-turn {from{transform:perspective(800px) rotateY(80deg);opacity:.3}}
+@keyframes captain-in {from{opacity:0;transform:translateY(-50%) scale(1.6)}70%{filter:brightness(1.8)}}
+@media(prefers-reduced-motion:reduce){.captain-art,.issued .captain-chip{animation:none}}
+
+.captain-visual {display:grid;gap:14px;align-content:center;min-width:0}
+.captain-visual .captain-row {justify-content:center}
+.captain-visual p {text-align:center}
+.captain-box .pay-err:empty {display:none}
+#qualification {container-type:inline-size}
+@container (min-width:675px){
+  .captain-box.editing {grid-template-columns:minmax(0,1fr) minmax(320px,1.12fr);column-gap:28px}
+  .editing .qual-head {grid-column:1/-1}
+  .editing .captain-visual {grid-column:1;grid-row:2/span 10}
+  .editing > :not(.qual-head,.captain-visual) {grid-column:2}
+  .editing .captain-row {gap:5px}
+  .editing .captain-row button.pick {padding:7px 10px}
+}
+.topup-box {display:grid;gap:12px}
+.topup-box select {background:var(--panel);color:var(--ink);border:1px solid var(--line);padding:9px;border-radius:10px}
+.pay-method:disabled {opacity:.55;cursor:not-allowed}
+
+.captain-gallery[open] {
+  display:grid;grid-template-rows:minmax(0,1fr) auto;
+  width:100%;height:100%;max-width:none;max-height:none;
+  background:rgb(4 7 14 / 95%);color:white;border:none;padding:0;
+}
+.captain-gallery::backdrop {background:#02050a}
+.captain-gallery .gallery-stage {
+  overflow:auto;display:flex;overscroll-behavior:contain;
+}
+.gallery-stage .captain-art {flex:none;margin:auto;align-self:flex-start}
+.captain-gallery .captain-row {justify-content:center;padding:12px 10px 20px}
+.captain-gallery .pick {color:white;background:#192332;border-color:#455065}
+.captain-gallery .pick:disabled {opacity:.5}
+.captain-gallery output {min-width:5ch}
+.signature-options {display:grid;gap:6px;font-size:13px}
+.signature-options label {display:flex;gap:7px;align-items:center;cursor:pointer}
+.signature-options input[type=checkbox] {accent-color:var(--go);width:16px;height:16px;margin:0}
+.signature-options div:not([hidden]) {display:flex;gap:6px;flex-wrap:wrap}
+.signature-options select {flex:1;font-size:13px;padding:7px}
+.signature-options input[type=text],.signature-options small {flex-basis:100%}
+.signature-options small {color:var(--mute)}
+.signature-options small:empty {display:none}
+.signature-options [role=alert] {color:#ca5353}
+.captain-art .card-signature {
+  left:6%;top:63%;width:59%;transform:translateY(-50%) rotate(-5deg);
+  pointer-events:none;overflow:visible;opacity:0;
+  filter:drop-shadow(0 .32cqw .24cqw #100806) drop-shadow(0 0 .5cqw #030104);
+}
+.captain-art.single .card-signature {left:20%;top:61%}
+.captain-art .card-signature.writing {opacity:1}
+.writing .ink-stroke,.writing .ink-tail {stroke-dasharray:1;stroke-dashoffset:1;animation:ink-write .68s .14s cubic-bezier(.32,.05,.55,1) forwards}
+.writing .ink-tail {animation-duration:.19s;animation-delay:.75s}
+@keyframes ink-write {to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){.writing .ink-stroke,.writing .ink-tail{animation:none;stroke-dashoffset:0}}

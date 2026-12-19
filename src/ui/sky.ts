@@ -14,6 +14,30 @@ function clampPx(value: number): number {
 
 export function initSky(): void {
   layer = document.querySelector<HTMLElement>("#sky");
+  const ctx = document.querySelector<HTMLCanvasElement>("#dust")?.getContext("2d");
+  if (!ctx) return;
+  const g = ctx;
+  g.globalCompositeOperation = "lighter";
+  let seed = 47, i = 0;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  // Render the C06 sky once, in short slices so the first interaction can run.
+  function paint(): void {
+    const until = performance.now() + 3;
+    while (i < 110000) {
+      const x = rand() * 2400, b = rand() + rand() + rand() - 1.5;
+      const y = i < 23000 ? rand() * 1400 : 1240 - .47 * x + b * 460 + 60 * Math.sin(x / 300);
+      const r = i < 4000 ? rand() ** 5 * 1.1 + .22 : rand() * .58;
+      g.fillStyle = rand() < .22 ? "#f7bd8e" : "#b2d6ff";
+      g.globalAlpha = i < 4000 ? rand() * .75 : rand() * .23;
+      g.beginPath();
+      g.arc(x, y, r, 0, 7);
+      g.fill();
+      if (++i % 256 === 0 && performance.now() >= until) break;
+    }
+    if (i < 110000) requestAnimationFrame(paint);
+    else g.canvas.dataset.ready = "1";
+  }
+  requestAnimationFrame(paint);
 }
 
 /** 首帧之后再把背景图挂上：首屏不必等这张 2560 图解码，图到之前是纯色底。

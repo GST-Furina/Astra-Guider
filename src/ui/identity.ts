@@ -1,3 +1,5 @@
+import { record, claimGuestLedger } from "../core/captain.ts";
+import { clearPasscode } from "../core/passcode.ts";
 /* 个人身份认证（演示）：身份类型 → 资料 → 信用卡 → 电子卡 → 扫描证件 → 短信 →（舰长）生物识别。
  * 不接摄像头、不发短信、不上传任何资料；姓名/税号/卡号/电话只留在本模块的内存里，
  * 只有认证状态、账户号、姓名、国籍、身份类型进 localStorage（见 core/account.ts 的白名单）。 */
@@ -356,6 +358,9 @@ function renderForm(host: HTMLElement): void {
       nationality: form.nationality,
       role: form.role,
     });
+    clearPasscode();
+    claimGuestLedger();
+    record("identity");
     if (next.role === "captain") grant("biometrics");
     grant("ecard");
     ecardNo = makeEcardNo();

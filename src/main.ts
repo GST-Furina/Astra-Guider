@@ -1,9 +1,12 @@
+import { initHarbor } from "./ui/harbor";
+import { initMapShell } from "./ui/map-shell";
 /* Astra Guider 前端入口：只做装配，不放具体逻辑。
    界面在 index.html + src/styles.css，交互拆在 src/ui/，
    星表与虫洞在 src/data/（JSON），坐标换算与寻路在 src/core/。
    语音播报与航线存档尚未实现。 */
 
 import { clearLegacyBoarding } from "./core/boarding";
+import { initializeNavigation } from "./core/navigation.ts";
 import { ensureSchema } from "./core/store.ts";
 import { installErrorHandlers } from "./ui/errors.ts";
 import { RANK_ROWS } from "./data/sample";
@@ -49,6 +52,7 @@ function idle(fn: () => void): void {
 // 全局错误兜底与本地存储版本：越早越好（错误提示不依赖后面的初始化）
 installErrorHandlers();
 ensureSchema();
+initializeNavigation();
 
 // 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
 initPerf();
@@ -90,6 +94,8 @@ timed("init:settings", () =>
   initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx }),
 );
 timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
+initMapShell();
+initHarbor();
 timed("init:lang", () => initLang());
 
 // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
@@ -98,7 +104,7 @@ requestAnimationFrame(() => {
   // 首帧已经画出来了：淡出启动占位，并让窗口显示（窗口是 visible:false 建的）
   bootReady();
   // 背景星图：首帧之后再挂，图解码好才淡入（首屏因此不用等这张 2560 图）
-  revealSky();
+  requestAnimationFrame(revealSky);
   // 「我的 / 钱包 / 支付 / 认证」只有打开对应页面才用到，放到空闲时初始化
   idle(() => ensurePageInits());
   void finishPerf();

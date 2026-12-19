@@ -1,0 +1,115 @@
+body:has(main:is([data-page="home"], [data-page="route"])) {
+  --glass: rgb(12 24 42 / 88%);
+  --edge: 1px solid #badcff3b;
+  --ink: #eff6ff;
+  --mute: #bfd1e5;
+  --line: #35465e;
+  --go: #9cdbff;
+  --panel: #101e31;
+  --tint: #214462;
+  --bg: #050b16;
+  color-scheme: dark;
+
+  #stage { z-index: auto; }
+  #rail .b { height: 42px; }
+  #rail:not(.shut) { max-height: calc(100vh - 28px); }
+  #nav, #rail, #map-tools, #profile-link, #searchbar, #route-panel, #orders-open {
+    background: var(--glass);
+    border: var(--edge);
+    box-shadow: 0 5px 24px #0005;
+    backdrop-filter: blur(12px);
+    border-radius: 22px;
+  }
+  #nav, #rail {
+    position: fixed;
+    z-index: 5;
+    max-height: calc(100vh - 28px);
+    overflow: auto;
+    padding: 5px;
+    scrollbar-width: thin;
+    gap: 3px;
+  }
+  #nav { left: 14px; top: 50%; transform: translateY(-50%); }
+  #nav.mini, #rail { width: 54px; }
+  #rail { right: 14px; top: 14px; }
+  .b { padding: 10px; border-radius: 16px; }
+  .b:hover, #map-tools button:hover, #profile-link:hover { background: #42638999; }
+  #nav .b:not([data-p="route"]) i { transform: none; }
+  #more[aria-expanded="true"] i { transform: rotate(90deg); }
+  #route-panel { top: 78px; right: 14px; max-height: calc(100% - 92px); border-radius: 16px; }
+  #route-panel.more-below .panel-head strong::after { content: "  ↓"; color: var(--go); }
+  #route-panel .panel-body { scrollbar-width: thin; scrollbar-color: #89adce #152338; }
+  #flight-hud, #map-legend, #fit, #system-back { left: 82px; }
+  #map-legend { max-width: min(220px, calc(100% - 430px)); }
+  #flight-hud { width: min(300px, calc(100% - 430px)); }
+  #map .map-label { paint-order: stroke; stroke: #050b16; stroke-width: 3px; }
+  #home .home-top {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    width: min(32vw, 380px);
+    transition: width .2s;
+  }
+  #home .home-top:focus-within { width: min(42vw, 560px); }
+  #searchbar:focus-within { border-color: var(--go); }
+  #profile-link, #map-tools {
+    position: absolute;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #profile-link { right: 78px; top: 16px; max-width: calc(28vw - 78px); height: 44px; padding: 0 14px; }
+  #profile-link span:last-child { font-size: 24px; color: #9cdbff; }
+  #greeting { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #map-tools { left: 50%; transform: translateX(-50%); bottom: 14px; padding: 5px; white-space: nowrap; }
+  #map-tools button { color: var(--ink); border: none; background: transparent; padding: 8px 16px; border-radius: 17px; }
+  #map-tools #plan-link { background: #a6ddff; color: #071627; font-weight: 600; }
+  #map-tools #plan-link:hover { background: #d6eeff; }
+  #orders-pop { max-height: min(360px, calc(100vh - 150px)); }
+  .map-card, .map-menu { z-index: 9; max-height: calc(100vh - 32px); overflow: auto; }
+  :focus-visible:not(input) { outline: 2px solid #92dbff; outline-offset: -2px; }
+}
+body.quiet:has(main[data-page="home"]) :is(#nav,#rail,#home.on,#map,.map-toast) {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (max-width: 780px) {
+  #profile-link #greeting { display: none; }
+  #home #map-tools button { padding-inline: 8px; font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body :is(#nav, #nav *, #rail *, #home *, #stage #sky) { transition: none !important; }
+}
+
+body.quiet:has(main[data-page="home"]) :is(#home.on *, #rail *, #nav *) { pointer-events: none; }
+body.quiet:not(.locked) #stage #map { pointer-events: auto; }
+body.locked :is(#nav, #rail, #home.on, #map) { visibility: hidden; }
+body:has(main[data-page="route"]) #rail:not(.shut) {
+  width: auto;
+  flex-direction: row-reverse;
+}
+
+body.quiet[data-idle-map="stars"]:not(.locked) #stage #map { opacity: 1; }
+body.locked::after {
+  content: "Esc  ·  退出沉浸";
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: white;
+  animation: lock-hint 2s forwards;
+}
+html:lang(en) body.locked::after { content: "Esc  ·  Exit immersive mode"; }
+@keyframes lock-hint { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+@media (max-width: 660px) {
+  body:has(main[data-page="home"]) #home .home-top { left: 14px; transform: none; width: calc(100vw - 154px); }
+  body:has(main[data-page="home"]) #home #map-tools { left: 10px; transform: none; gap: 1px; }
+  body:has(main[data-page="home"]) #map-tools button { padding-inline: 7px; }
+  body:has(main[data-page="route"]) #map-legend { display: none; }
+  body:has(main[data-page="route"]) #flight-hud { width: calc(100% - 100px); }
+  body:has(main[data-page="route"]:has(#flight-hud:not([hidden]))) #route-panel { max-height: calc(100% - 260px); }
+}

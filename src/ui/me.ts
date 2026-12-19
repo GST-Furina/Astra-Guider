@@ -1,3 +1,4 @@
+import { clearLedger } from "../core/captain.ts";
 /* 「我的」页的账户块与整页刷新。
  * 账户只显示白名单里的信息（账户号、姓名、国籍、身份类型），
  * 「重置演示数据」清掉账户、订阅、资格、内存凭证与支付密码。 */
@@ -73,10 +74,11 @@ function renderAccount(): void {
   reset.type = "button";
   reset.textContent = t({ zh: "重置演示数据", en: "Reset demo data" });
   reset.addEventListener("click", () => {
-    const ok = window.confirm(t({ zh: "清空账户、订阅、资格与支付密码？", en: "Clear the account, subscriptions, clearances and payment password?" }));
+    const ok = window.confirm(t({ zh: "清空账户、舰长卡、钱包余额和记录、订阅、资格与支付密码？", en: "Clear the account, captain card, balances, activity, subscriptions, clearances and payment password?" }));
     if (!ok) return;
     clearPasscode();
     resetCredentials();
+    clearLedger();
     resetDemo();
     endBoarding();
     clearSubscribeLog();

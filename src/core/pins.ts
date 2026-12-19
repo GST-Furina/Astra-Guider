@@ -50,21 +50,21 @@ export function addPin(pins: readonly Pin[], pin: Pin): Pin[] {
   return [...pins.filter((entry) => entry.id !== pin.id), pin].slice(-MAX_PINS);
 }
 
-export function loadPins(): Pin[] {
-  return parsePins(readStored(KEY));
+export function loadPins(schematic = false): Pin[] {
+  return parsePins(readStored(schematic ? "pins:schematic" : KEY));
 }
 
-export function savePins(pins: readonly Pin[]): void {
-  writeStored(KEY, JSON.stringify(pins.slice(-MAX_PINS)));
+export function savePins(pins: readonly Pin[], schematic = false): void {
+  writeStored(schematic ? "pins:schematic" : KEY, JSON.stringify(pins.slice(-MAX_PINS)));
 }
 
 /** 俯视平面上最近的恒星；星表为空时返回 null。 */
-export function nearestStar(point: Vec2, stars: readonly Star[]): Star | null {
+export function nearestStar(point: Vec2, stars: readonly Star[], points?: ReadonlyMap<string, Vec2>): Star | null {
   let best: Star | null = null;
   let bestDistance = Infinity;
 
   for (const star of stars) {
-    const projected = projectTopDown(star);
+    const projected = points?.get(star.id) ?? projectTopDown(star);
     const distance = Math.hypot(projected.x - point.x, projected.y - point.y);
     if (distance < bestDistance) {
       bestDistance = distance;

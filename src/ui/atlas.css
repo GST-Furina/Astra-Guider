@@ -1,0 +1,104 @@
+#stage.schematic {
+  background: radial-gradient(ellipse 68% 12% at 49% 52%, #9f829b38, transparent),
+    radial-gradient(ellipse at 60% 37%, #101e3c, transparent 60%), #030714;
+}
+#dust { display: none; position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px); pointer-events: none; }
+#stage.schematic #dust {
+  display: block;
+  background: linear-gradient(155deg, transparent 22%, #345a9022 38%, #bb898b22 47%, #35243c33 51%, #79baff17 56%, transparent 69%);
+}
+#stage.schematic #sky, #map .diagram .worm-range { visibility: hidden; }
+#stage #map circle[data-star] { fill: white; cursor: pointer; }
+#map .star-glow { pointer-events: none; }
+main[data-page="route"] .star-glow { display: none; }
+#stage #map circle[data-star]:is(:hover,.sel) { stroke: #86ecff; stroke-width: 2px; }
+#stage.schematic #map .map-label { fill: #eef5ff; font-weight: 400; }
+main[data-page="home"] #stage.schematic #map .map-label { font-size: clamp(12px,1vw,19px); }
+#home kbd { display: none; }
+body:has(main[data-page="home"]) {
+  --icon: clamp(21px,1.8vw,36px);
+  --bar: clamp(44px,3.45vw,72px);
+  --top: max(11px,1.15vw);
+  --glass: rgb(49 54 65 / 45%);
+  --edge: 1px solid #ffffff52;
+  #home > button, #map-tools button, #quick button { color: white; pointer-events: auto; }
+  #brand, #projection, #quick, #profile-link { position: absolute; }
+  #brand, #projection, #quick button, #profile-link {
+    border: 0; background: none; padding: 0; box-shadow: none; backdrop-filter: none;
+  }
+  #brand { left: 2.6vw; top: var(--top); font: 400 clamp(17px,2.1vw,44px)/1.4 Arial, sans-serif; letter-spacing: -.045em; }
+  #projection { left: 2.5vw; bottom: 2.8vh; font-size: clamp(11px,.78vw,16px); color: #c1cfe4; }
+  #nav, #quick, #home #map-tools, #searchbar {
+    border: var(--edge); border-radius: 64px;
+    background: var(--glass); backdrop-filter: blur(19px) saturate(1.1);
+    box-shadow: inset 1px 1px 1px #ffffff54, inset -1px -1px 3px #ffffff21, inset 0 0 1.5vw #fff2, 0 4px 18px #0004;
+  }
+  #nav, #quick { display: flex; padding: 1px; gap: 0; justify-content: space-around; align-items: center; }
+  #nav.mini { width: clamp(48px,4.35vw,88px); }
+  #nav { left: 1.3vw; top: 14.5%; transform: none; width: clamp(48px,4.35vw,88px); height: clamp(222px,21vw,68vh); }
+  #nav span, #nav #fold, #nav #lang, #rail, #profile-link #greeting { display: none; }
+  #nav .b, #quick button {
+    display: grid; place-items: center; width: 100%; height: 100%; padding: 0; background: none; border-radius: 50%;
+  }
+  #nav .b i, #quick img, #map-tools img { width: var(--icon); height: var(--icon); }
+  #nav .b i { background: white; mask: var(--glyph) center/contain no-repeat; transform: none; }
+  #nav i svg { display: none; }
+  [data-p="home"] { --glyph: url('/atlas/House.svg'); }
+  [data-p="route"] { --glyph: url('/atlas/Path.svg'); }
+  [data-p="rank"] { --glyph: url('/atlas/GlobeHemisphereWest.svg'); }
+  [data-p="fleet"] { --glyph: url('/atlas/Rocket.svg'); }
+  [data-p="me"] { --glyph: url('/atlas/User.svg'); }
+  #quick { top: var(--top); right: max(8vw,65px); width: max(169px,15vw); height: var(--bar); pointer-events: auto; }
+  #quick button img, #profile-link img { transition: transform .25s; }
+  #quick button:active img, #profile-link:active img { transform: rotate(65deg); }
+  #quick button:hover, #nav .b:hover, #map-tools button:hover { background: #ffffff1c; }
+  #quick { overflow: hidden; }
+  #quick #orders-open { position: relative; background: transparent; border: none; box-shadow: none; backdrop-filter: none; }
+  #quick #orders-open:is(:hover,[aria-expanded="true"]) { background: #ffffff1c; }
+  #quick #orders-badge { right: 3px; top: 3px; }
+  #profile-link { top: max(5px,.55vw); right: 1vw; width: max(54px,5.4vw); height: auto; }
+  #profile-link img { width: 100%; }
+  #home .home-top { top: var(--top); width: max(25vw,288px); }
+  #home .home-top:focus-within { width: min(39vw,640px,calc(100vw - 500px)); }
+  #searchbar { height: var(--bar); gap: 1.15vw; padding: 0 2vw; }
+  #searchbar:focus-within { border-color: #aceaff; }
+  #searchbar .searchbar-icon { width: var(--icon); height: var(--icon); stroke: white; stroke-width: 1.3; }
+  #route-search { font-size: clamp(13px,1.12vw,22px); }
+  #route-search::placeholder { color: #dedfe3; }
+  #home #map-tools { background: #142339e8; padding: 4px 8px; gap: 4px; bottom: 12px; }
+  #home #map-tools button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 12px; min-height: 40px; min-width: 40px; border-radius: 32px; }
+  #home #orders-pop { top: calc(var(--top) + var(--bar) + 10px); bottom: auto; right: 6vw; }
+  @media (min-width: 1280px) {
+    #home kbd { display: block; white-space: nowrap; font: 12px system-ui; padding: 2px 5px; border: 1px solid #ffffff40; border-radius: 5px; }
+  }
+  @media (max-width: 1100px) {
+    #home #map-tools { bottom: 6px; gap: 2px; padding: 3px 6px; }
+    #home #map-tools button { padding: 0; }
+    #home #map-tools span { display: none; }
+    #projection { bottom: 10px; }
+  }
+  @media (max-width: 820px) {
+    #brand { display: none; }
+    #home .home-top, #home .home-top:focus-within { left: 12px; transform: none; width: min(44vw,calc(100vw - 260px)); }
+    #home #map-tools { left: 50%; transform: translateX(-50%); }
+    #projection { font-size: 10px; max-width: 25vw; }
+  }
+}
+
+body.quiet:has(main[data-page="home"]) #home.on * { pointer-events: none; }
+body:has(main[data-page="home"]) #home #orders-pop { pointer-events: auto; }
+body:has(main[data-page="home"]) #home #orders-pop button { pointer-events: auto; }
+body:has(main[data-page="home"]) #home #orders-pop button:hover { background: #29455c; }
+body:has(main[data-page="home"]) #home #searchbar:focus-within { border-color: #9eeaff; }
+
+body:has(main[data-page="route"]) :is(#nav,#rail,#route-panel) {
+  background: rgb(20 30 49 / 88%);
+  border-color: #ffffff42;
+  box-shadow: inset 1px 1px 1px #ffffff35, inset 0 0 18px #ffffff0c, 0 4px 18px #0004;
+}
+@media (prefers-reduced-transparency: reduce) {
+  body:has(main[data-page="home"]) :is(#nav,#quick,#home #map-tools,#searchbar) {
+    background: #182339;
+    backdrop-filter: none;
+  }
+}

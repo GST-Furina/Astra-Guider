@@ -1,6 +1,7 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
+import { recordArrival } from "../core/navigation.ts";
 import { distanceLy, projectTopDown } from "../core/coords.ts";
 import {
   planRoutes,
@@ -280,13 +281,14 @@ function selectedKind(): PlanKind {
 
 /** 把当前起终点与方案折成下单需要的那几个字段。 */
 function currentVoyageRoute(): VoyageRoute {
-  const route: VoyageRoute = { fromId, toId, planKind: selectedKind() };
+  const route: VoyageRoute = { mode: "simulation", fromId, toId, planKind: selectedKind() };
   if (subId !== "") route.subId = subId;
   return route;
 }
 
 /** 存盘并通知首页的订单浮层刷新（浮层自己监听 astra:orders）。 */
 function commitBook(book: OrderBook): void {
+  if (loadBook().current?.mode === "official") return;
   saveBook(book);
   document.dispatchEvent(new CustomEvent("astra:orders"));
 }
@@ -1127,6 +1129,16 @@ function renderSegments(): void {
 /** 状态行：临时消息优先，否则给方案条数与选中方案结论。 */
 function renderInfo(): void {
   if (!ui) return;
+  const summary = document.getElementById("search-target");
+  if (summary) {
+    const target = systemTarget();
+    summary.hidden = !target;
+    if (target) {
+      const note = mode === "system" ? (isEnglish() ? "  ·  Static orbits" : "  ·  静态轨道示意") : "";
+      const label = nameOf(fromId) + " → " + (isEnglish() ? target.nameEn : target.nameZh) + note;
+      if (summary.textContent !== label) summary.textContent = label;
+    }
+  }
 
   if (message) {
     ui.info.textContent = t(message);
@@ -1574,6 +1586,14 @@ function fillSelects(): void {
   build(ui.to, toId);
 }
 
+export function locateSimulation(): boolean {
+  if (!flightActive() && sysTimer === null) return false;
+  document.getElementById("plan-link")?.click();
+  if (mode === "system") sysView?.locate();
+  else map?.setFollow(true);
+  return true;
+}
+
 function currentPage(): string {
   return document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
 }
@@ -1849,7 +1869,10 @@ function arrive(): void {
     };
   }
 
-  commitBook(arriveVoyage(loadBook(), Date.now()));
+  const book = loadBook();
+  const finished = arriveVoyage(book, Date.now());
+  if (book.current?.status === "flying" && book.current.mode === "simulation") recordArrival(finished.history[0]);
+  commitBook(finished);
   renderInfo();
 }
 
@@ -1891,6 +1914,35 @@ function choosePlan(index: number): void {
   renderSegments();
   renderInfo();
   renderWormholeList();
+}
+
+export function focusSearchObject(starId: string | null): void {
+  map?.focusObject(starId);
+}
+
+// Search changes only an editable simulation. Never replan a pickup or a flight.
+export function planFromSearch(starId: string, targetId: string, origin: boolean, replace: boolean) {
+  if (!ui || !BY_ID.has(starId) || (targetId && findTarget(targetId)?.starId !== starId)) return "invalid";
+  if (locked() || sysTimer !== null || loadBook().current) return "busy";
+  const nextFrom = origin ? starId : fromId;
+  const nextTo = origin ? toId : starId;
+  const nextSub = origin ? subId : targetId;
+  if (nextFrom === nextTo && !nextSub) return "same";
+  const changed = nextFrom !== fromId || nextTo !== toId || nextSub !== subId;
+  if (changed && !replace && (selection.length || selected !== 0 || subId || fromId !== "sun" || toId !== "sirius")) {
+    return "confirm";
+  }
+  if (changed) {
+    fromId = nextFrom;
+    toId = nextTo;
+    subId = nextSub;
+    ui.from.value = fromId;
+    ui.to.value = toId;
+    fillSubs();
+    clearSelectionOnRouteChange();
+    restartRoute({ keepOrder: true });
+  }
+  return "ok";
 }
 
 function chooseFrom(id: string): void {
@@ -2027,8 +2079,8 @@ export function initRoute(): void {
     {
       getFrom: () => fromId,
       getTo: () => toId,
-      setFrom: chooseFrom,
-      setTo: chooseTo,
+      setFrom: id => { if (!locked() && sysTimer === null && !loadBook().current) chooseFrom(id); },
+      setTo: id => { if (!locked() && sysTimer === null && !loadBook().current) chooseTo(id); },
       onWormholeClick: (id, side) => toggleWormhole(id, side),
       selectPlan: choosePlan,
       onFollowChange: (on) => {
@@ -2082,6 +2134,11 @@ export function initRoute(): void {
   });
 
   call.addEventListener("click", () => {
+    if (loadBook().current?.mode === "official") {
+      message = { zh: "请先在首页返回星舰，完成正式航行。", en: "Finish your official flight via My ship first." };
+      renderInfo();
+      return;
+    }
     message = ROUTE_MESSAGES.shipAssigned;
     commitBook(requestPickup(loadBook(), currentVoyageRoute(), Date.now()));
     renderInfo();
@@ -2089,6 +2146,11 @@ export function initRoute(): void {
 
   // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
+    if (loadBook().current?.mode === "official") {
+      message = { zh: "请先在首页返回星舰，完成正式航行。", en: "Finish your official flight via My ship first." };
+      renderInfo();
+      return;
+    }
     const action = goAction(raf !== null, flightActive(), sysTimer !== null);
     if (action === "pause") {
       pauseFlight();
@@ -2133,11 +2195,13 @@ export function initRoute(): void {
   document.addEventListener("astra:page", (event) => {
     const page = (event as CustomEvent<string>).detail;
     if (page !== "route" && flightActive()) pauseFlight();
+    if (page === "route" && mode === "system") sysView?.refresh();
   });
 
   panelToggle.addEventListener("click", () => {
     panel.classList.toggle("folded");
     setPanelText();
+    if (mode === "system") sysView?.refresh();
   });
 
   renderAll();

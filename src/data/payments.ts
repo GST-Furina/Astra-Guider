@@ -1,9 +1,4 @@
-/* 支付网络与支付方式：只描述选项，不描述规则。
- * 真实品牌（Visa / Mastercard / 银联 / JCB / 支付宝 / 微信 / Wise）一律先尝试官方品牌资源；
- * 本机探测结果：Visa 品牌页 404、Mastercard 403、银联与支付宝/微信页面要求商户或开放平台账号、
- * JCB 无响应、Wise 品牌页 404 —— 均拿不到可直接使用的原始素材，按约定回退为「通用图标 + 名称」，
- * 不自己仿画品牌标识。三个虚构网络（星联网 / 黑洞视野 / 高级认证比特币交易所）用原创线条图标。 */
-
+/* 支付网络使用本地授权图。所有交易均为模拟。 */
 import type { Bilingual } from "./sample.ts";
 
 export type PaymentNetworkId = "visa" | "mastercard" | "unionpay" | "jcb" | "starnet" | "blackhole" | "btcex";
@@ -23,45 +18,25 @@ export const NETWORKS: readonly PaymentNetwork[] = [
     id: "visa",
     name: { zh: "Visa", en: "Visa" },
     kind: "card",
-    icon: "card",
-    brand: {
-      official: "https://usa.visa.com/",
-      status: "unavailable",
-      note: { zh: "官方品牌素材页 404，改用通用卡片图标", en: "Official brand assets page 404; generic card icon used" },
-    },
+    icon: "visa",
   },
   {
     id: "mastercard",
     name: { zh: "Mastercard", en: "Mastercard" },
     kind: "card",
-    icon: "card-chip",
-    brand: {
-      official: "https://brand.mastercard.com/",
-      status: "unavailable",
-      note: { zh: "官方品牌中心 403 / 需登录授权，改用通用图标", en: "Brand center 403 / login required; generic icon used" },
-    },
+    icon: "mastercard",
   },
   {
     id: "unionpay",
     name: { zh: "银联", en: "UnionPay" },
     kind: "card",
-    icon: "card-globe",
-    brand: {
-      official: "https://open.unionpay.com/",
-      status: "unavailable",
-      note: { zh: "素材需商户账号，未直接提供下载，改用通用图标", en: "Assets require a merchant account; generic icon used" },
-    },
+    icon: "unionpay",
   },
   {
     id: "jcb",
     name: { zh: "JCB", en: "JCB" },
     kind: "card",
-    icon: "card-contactless",
-    brand: {
-      official: "https://www.jcbcard.com/",
-      status: "unavailable",
-      note: { zh: "官方站不可达，改用通用图标", en: "Official site unreachable; generic icon used" },
-    },
+    icon: "jcb",
   },
   {
     id: "starnet",
@@ -83,7 +58,7 @@ export const NETWORKS: readonly PaymentNetwork[] = [
   },
 ];
 
-export type PaymentMethodId = "alipay" | "wechat" | "ecard" | "wise" | "swipe";
+export type PaymentMethodId = "captain" | "apple" | "google" | "alipay" | "wechat" | "ecard" | "wise" | "swipe";
 
 export interface PaymentMethod {
   id: PaymentMethodId;
@@ -96,6 +71,27 @@ export interface PaymentMethod {
 }
 
 export const METHODS: readonly PaymentMethod[] = [
+  {
+    id: "captain",
+    name: { zh: "舰长卡", en: "Captain card" },
+    channel: "online",
+    hint: { zh: "钱包余额", en: "Wallet" },
+    icon: "card-chip",
+  },
+  {
+    id: "apple",
+    name: { zh: "Apple Pay", en: "Apple Pay" },
+    channel: "online",
+    hint: { zh: "线上", en: "Online" },
+    icon: "apple",
+  },
+  {
+    id: "google",
+    name: { zh: "Google Pay", en: "Google Pay" },
+    channel: "online",
+    hint: { zh: "线上", en: "Online" },
+    icon: "google",
+  },
   {
     id: "alipay",
     name: { zh: "支付宝", en: "Alipay" },

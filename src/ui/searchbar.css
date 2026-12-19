@@ -1,0 +1,118 @@
+main[data-page="home"] :is(#system-view, #flight-hud) { display: none; }
+main[data-page="route"] #system-view { z-index: 1; }
+main[data-page="route"] #system-back { right: auto; }
+main[data-page="route"]:has(#system-view:not([hidden])) :is(#fit,#map-legend) { display: none; }
+#stage #map circle[data-star][data-focused] { stroke: #83eaff; stroke-width: 3; }
+body:has(main[data-page="home"]) #home .home-top.expanded {
+  top: clamp(64px,6.6vw,128px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(660px,calc(100vw - 180px));
+  background: rgb(12 23 42 / 94%);
+  border-radius: 24px;
+  border: 1px solid #d2e8ff5c;
+  box-shadow: inset 0 1px 2px #ffffff36,0 14px 38px #0005;
+  backdrop-filter: blur(16px);
+  gap: 0;
+  z-index: 8;
+}
+body:has(main[data-page="home"]) #home .expanded #searchbar {
+  border: none;
+  border-bottom: 1px solid #ffffff26;
+  border-radius: 24px 24px 0 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding: 0 16px;
+  height: 48px;
+}
+#home .expanded kbd { display: none; }
+#atlas-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #577590 transparent;
+  max-height: min(48vh, 480px);
+  padding: 10px 14px 14px;
+  overflow-wrap: anywhere;
+}
+#home .expanded button {
+  color: #eaf5ff;
+  border: none;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 18px;
+  background: #b3ccff17;
+  font-size: 13px;
+}
+#home .expanded #atlas-close { font-size: 21px; line-height: 1; }
+.atlas-heading, .atlas-row, .atlas-actions, .route-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.atlas-heading { justify-content: space-between; padding: 0 6px 8px; }
+.atlas-row { border-radius: 13px; padding: 2px 8px 2px 0; }
+.atlas-row.current { background: #89bfff18; }
+#home .expanded .inspect-object { flex: 1; text-align: left; background: none; border-radius: 12px; min-width: 0; }
+#atlas-results strong { display: block; font-size: 15px; font-weight: 500; }
+#atlas-results small { font-size: 12px; color: #bcd1eb; font-weight: 400; }
+#home .expanded .atlas-plan { background: #afe1ff; color: #07192e; white-space: nowrap; }
+#home .expanded button:hover { background: #496481; color: white; }
+#atlas-results h2 { margin: 0; font-size: 20px; font-weight: 500; }
+#atlas-results h2 small { margin-left: .75em; }
+#atlas-results p { margin: 4px 0; font-size: 14px; }
+#atlas-results summary { cursor: pointer; font-size: 13px; color: #aad6ff; }
+#atlas-results details, .atlas-copy { user-select: text; }
+.atlas-actions, .route-notice { flex-wrap: wrap; margin-top: 10px; }
+.route-notice { background: #513e2f; color: #ffeed8; padding: 10px; margin: 0 0 10px; border-radius: 10px; }
+@media (max-width: 720px) {
+  body:has(main[data-page="home"]) #home .home-top.expanded {
+    width: calc(100vw - 90px);
+    left: 76px;
+    transform: none;
+  }
+  #atlas-results { padding: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #home .home-top.expanded { animation: atlas-open .16s ease-out; }
+  @keyframes atlas-open { from { opacity: .4; } }
+}
+
+#home .expanded .atlas-back { margin-right: 10px; padding: 0; width: 34px; font-size: 21px; }
+
+/* Keep the planning controls on the left and the system preview in the open area. */
+body:has(main[data-page="route"]) {
+  #route-panel { left: 82px; right: auto; top: 14px; max-height: calc(100% - 28px); }
+  #fit, #map-legend, #system-back, #flight-hud { left: 406px; right: auto; }
+  #system-back { top: 16px; }
+  #map-legend { max-width: min(210px,calc(100vw - 492px)); }
+  #nav:not(.mini) { z-index: 10; }
+  #system-view {
+    background: radial-gradient(ellipse at 67% 45%, #14263a88, #070f1db8);
+  }
+  #system-map .sys-orbit { stroke: #aecff756; stroke-dasharray: none; }
+  #system-map .sys-body.target { fill: #a3faff; stroke: #3aefff; stroke-width: 2px; }
+  #system-map .sys-label.on { font-size: 13px; fill: white; }
+  main:has(#system-view:not([hidden])) #map { visibility: hidden; }
+  @media(max-width: 780px) {
+    #route-panel { width: min(285px, 45vw); left: 68px; }
+    #fit, #system-back { left: auto; right: 78px; }
+    #flight-hud { left: auto; right: 14px; width: calc(55vw - 100px); }
+    #map-legend { display: none; }
+  }
+}
+
+#search-target {
+  color: #bcecff;
+  font-size: 13px;
+  line-height: 1.5;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #ffffff20;
+}
+main[data-page="route"]:has(#system-view:not([hidden])) #route-panel :is(.row:has(#radius),#wormhole-panel) {
+  display: none;
+}
+#route-panel .panel-body > * { flex-shrink: 0; }
+#route-panel .ctl { min-width: 0; }
+#route-panel .ctl select { max-width: 100%; }

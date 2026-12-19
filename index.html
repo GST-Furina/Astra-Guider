@@ -14,7 +14,7 @@
       place-items: center;
       /* 固定深色：这时候主题还没应用 */
       background: #0b0f17;
-      transition: opacity 200ms ease-out;
+      transition: opacity 80ms ease-out;
     }
     #boot.boot-out {
       opacity: 0;
@@ -118,7 +118,7 @@
       }, 8000);
     })();
   </script>
-    <nav id="nav">
+    <nav id="nav" class="mini">
       <button class="b" id="fold" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></i>
         <span data-en="Collapse">收起</span>
@@ -151,6 +151,7 @@
 
     <main data-page="home">
       <div id="stage">
+        <canvas id="dust" width="2400" height="1400" aria-hidden="true"></canvas>
         <div id="sky" aria-hidden="true"></div>
         <svg id="map" role="img" aria-label="星图"></svg>
         <div id="system-view" hidden>
@@ -189,36 +190,54 @@
         </div>
       </div>
       <section id="home" class="on">
+        <button id="brand" type="button">Astra-Guider</button>
+        <div id="quick">
+          <button type="button" data-action="lang"><img src="/atlas/Translate.svg" alt=""></button>
+          <button id="orders-open" type="button" aria-expanded="false" aria-controls="orders-pop">
+            <img src="/atlas/Diamond.svg" alt="">
+            <span class="orders-badge" id="orders-badge" hidden></span>
+          </button>
+          <button type="button" id="plan-link"><img src="/atlas/Plus.svg" alt=""></button>
+          <button type="button" data-action="wallet-open"><img src="/atlas/Wallet.svg" alt=""></button>
+        </div>
+        <button type="button" id="projection"><span id="projection-name"></span>　<span id="magnification"></span></button>
         <div class="home-top">
-          <p class="greeting" id="greeting"></p>
+
           <div class="searchbar" id="searchbar">
             <svg class="searchbar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <circle cx="10.5" cy="10.5" r="6.2"></circle>
               <path d="M15.2 15.2 21 21"></path>
             </svg>
             <input
-              id="route-search"
+              id="route-search" aria-keyshortcuts="Control+k"
               class="searchbar-input"
               type="text"
               autocomplete="off"
               spellcheck="false"
               enterkeyhint="search"
             />
+            <kbd>Ctrl K</kbd>
+            <button id="atlas-close" type="button" hidden>×</button>
           </div>
+          <div id="atlas-results" hidden></div>
         </div>
 
-        <button class="orders-btn" id="orders-open" type="button" aria-expanded="false" aria-controls="orders-pop">
-          <svg class="orders-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M4 7.5h16v3a2.2 2.2 0 0 0 0 4.4v2.6H4v-2.6a2.2 2.2 0 0 0 0-4.4z"></path>
-            <path d="M9.5 7.5v9"></path>
-          </svg>
-          <span class="orders-badge" id="orders-badge" hidden></span>
-        </button>
+        <button id="profile-link" type="button"><span class="greeting" id="greeting"></span><img src="/atlas/avatar.png" alt=""></button>
+        <div id="map-tools">
+          <button type="button" id="restore-view" hidden><img src="/atlas/ClockCounterClockwise.svg" alt=""><span data-en="Last view">回归上次视图</span></button>
+          <button type="button" id="my-ship"><img src="/atlas/Rocket.svg" alt=""><span data-en="My ship">返回星舰</span></button>
+          <button type="button" id="sim-ship"><img src="/atlas/Path.svg" alt=""><span data-en="Simulation">模拟星舰</span></button>
+          <button type="button" id="home-port"><img src="/atlas/House.svg" alt=""><span data-en="Home port">返回母港</span></button>
+          <button type="button" data-action="fleet"><img src="/atlas/Diamond.svg" alt=""><span data-en="Fleet">我的星舰</span></button>
+          <button type="button" id="overview"><img src="/atlas/ArrowsOutSimple.svg" alt=""><span data-en="Overview">回到全图</span></button>
+          <button type="button" id="immerse"><img src="/atlas/EyeSlash.svg" alt=""></button>
+        </div>
 
         <div class="orders-pop" id="orders-pop" role="dialog" hidden>
           <div class="orders-tabs" role="tablist">
             <button class="orders-tab on" id="orders-tab-current" type="button" role="tab" aria-selected="true" data-en="Current">当前</button>
-            <button class="orders-tab" id="orders-tab-history" type="button" role="tab" aria-selected="false" data-en="History">历史</button>
+            <button class="orders-tab" id="orders-tab-history" type="button" role="tab" aria-selected="false" data-en="Orders">历史订单</button>
+            <button class="orders-tab" id="orders-tab-simulation" type="button" role="tab" aria-selected="false" data-en="Simulations">历史模拟订单</button>
           </div>
           <div class="orders-body" id="orders-body"></div>
           <div class="orders-foot" id="orders-foot" hidden>
@@ -230,17 +249,18 @@
       <section id="route">
         <aside class="panel" id="route-panel">
           <div class="panel-head">
-            <strong data-en="Route">航线</strong>
+            <strong data-en="Simulation">模拟规划</strong>
             <button class="pick small" id="panel-toggle" type="button" aria-expanded="true">收起</button>
           </div>
           <div class="panel-body">
+            <div id="search-target" hidden></div>
             <div class="row">
               <label class="ctl">
-                <span data-en="From">起点</span>
+                <span data-en="Origin star">起点恒星</span>
                 <select id="from"></select>
               </label>
               <label class="ctl">
-                <span data-en="To">终点</span>
+                <span data-en="Target star">目标恒星</span>
                 <select id="to"></select>
               </label>
             </div>
@@ -328,6 +348,14 @@
               <option value="small" data-en="Small">小</option>
               <option value="medium" data-en="Medium">中</option>
               <option value="large" data-en="Large">大</option>
+            </select>
+          </label>
+          <label class="row">
+            <span data-en="Idle map">首页空闲显示</span>
+            <select id="idle-map">
+              <option value="sky" data-en="Sky only">仅星空</option>
+              <option value="stars" data-en="Keep map labels">保留星图与名称</option>
+              <option value="off" data-en="Keep controls">保留工具栏</option>
             </select>
           </label>
           <button class="pick" id="theme" type="button" data-en="Toggle light / dark">切换深浅色</button>
