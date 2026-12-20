@@ -15,3 +15,18 @@
 #system-map { touch-action:none; }
 @media(max-width:1250px) { body:has(main[data-page="home"]) #home #map-tools span { display:none; } }
 @media(max-width:660px) { body:has(main[data-page="home"]) #home #map-tools button { min-width:34px; padding-inline:4px; } }
+.stops { font-size:13px; margin:6px 0; }
+.stops select { width:100%; border:1px solid #ffffff35; background:#18314c; color:white; border-radius:12px; padding:6px; }
+.stops > div { display:flex; align-items:center; gap:4px; margin-top:4px; }
+.stops span { flex:1; }
+.stops button:disabled,#harbor button:disabled { opacity:.45; cursor:default; }
+#harbor #official-stops { max-height:clamp(66px,16vh,170px); overflow:auto; display:block; }
+#harbor footer { max-height:42vh; overflow:auto; }
+#harbor output { overflow-wrap:anywhere; }
+#harbor #divert { margin-top:6px; }
+
+#home-scene { position:relative; overflow:hidden; background:#010612 url(/starmap-2020-2560.webp) center/cover; }
+#home-scene img { position:absolute; max-width:none; height:auto; }
+#home-scene span { position:absolute; transform:translateX(-50%); padding-top:5px; font:13px system-ui; color:white; text-shadow:0 1px 3px black,0 0 5px black; }
+#home-scene .home-beacon { padding-top:16px; }
+#home-scene .home-beacon::before { content:""; position:absolute; left:50%; top:0; transform:translate(-50%,-50%); width:32px; height:32px; border:1px solid #9fefff; border-radius:50%; background:radial-gradient(circle,white 3px,#8fdfff55 4px,transparent 70%); box-shadow:0 0 16px #73eaff66; }

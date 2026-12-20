@@ -3,6 +3,8 @@
  * 等待中的订单被新的叫船请求替换时直接丢弃，不进历史。
  * 状态全部落在 core/store 的 "orders" 键下；坏数据按空处理，存不了也不报错。 */
 
+import { loadAccount } from "./account.ts";
+import { recordArrival } from "./navigation.ts";
 import { readStored, writeStored } from "./store.ts";
 
 export type OrderStatus = "waiting" | "flying" | "arrived" | "cancelled";
@@ -15,6 +17,9 @@ export type VoyageMode = "official" | "simulation";
 export interface VoyageOrder {
   /** 无标记的旧订单保留原样。 */
   mode?: VoyageMode;
+  waypoints?: string[];
+  legIndex?: number;
+  redirect?: string;
   owner?: string;
   elapsed?: number;
   id: string;
@@ -31,6 +36,8 @@ export interface VoyageOrder {
 
 /** 下单需要的起终点；subId 只在系内目标时有值。 */
 export interface VoyageRoute {
+  owner?: string;
+  waypoints?: string[];
   mode?: VoyageMode;
   fromId: string;
   toId: string;
@@ -93,7 +100,14 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
     updatedAt,
   };
   if (input.mode === "official" || input.mode === "simulation") order.mode = input.mode;
+  if (Array.isArray(input.waypoints) && input.waypoints.length && input.waypoints.length <= 12 && input.waypoints.every(trimText)) {
+    order.waypoints = input.waypoints.map(trimText);
+  }
+  if (order.mode === "simulation" && trimText(input.owner)) order.owner = trimText(input.owner);
   if (order.mode === "official" && trimText(input.owner)) {
+    const leg = input.legIndex;
+    if (typeof leg === "number" && Number.isInteger(leg) && leg >= 0 && leg <= (order.waypoints?.length ?? 0)) order.legIndex = leg;
+    if (trimText(input.redirect)) order.redirect = trimText(input.redirect);
     order.owner = trimText(input.owner);
     if (typeof input.elapsed === "number" && Number.isFinite(input.elapsed) && input.elapsed >= 0) order.elapsed = input.elapsed;
   }
@@ -106,8 +120,13 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
 
 /** 历史截到上限：新的在前。 */
 export function clampHistory(history: VoyageOrder[]): VoyageOrder[] {
-  const counts = { official: 0, simulation: 0, legacy: 0 };
-  return history.filter(order => ++counts[order.mode ?? "legacy"] <= HISTORY_LIMIT);
+  const counts = new Map<string, number>();
+  return history.filter(order => {
+    const key = JSON.stringify([order.owner, order.mode]);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    return count <= HISTORY_LIMIT;
+  });
 }
 
 export function sanitizeBook(raw: unknown): OrderBook {
@@ -128,7 +147,7 @@ export function sanitizeBook(raw: unknown): OrderBook {
 }
 
 /** 读盘：没有、坏了、存不了都当空。 */
-export function loadBook(): OrderBook {
+function readBook(): OrderBook {
   const raw = readStored(STORE_KEY);
   if (raw === null) return emptyBook();
   try {
@@ -138,10 +157,46 @@ export function loadBook(): OrderBook {
   }
 }
 
+export function belongsHere(order: VoyageOrder): boolean {
+  return !order.owner || order.owner === (loadAccount().accountNo || "guest");
+}
+
+export function loadBook(): OrderBook {
+  const book = readBook();
+  return { current: book.current, history: book.history.filter(belongsHere) };
+}
+
+// An arrival and its replay marker are one localStorage write. If the window
+// closes before the dock is mirrored, replay the same destination on startup.
+export function recoverArrival(): boolean {
+  const raw = readStored(STORE_KEY);
+  if (!raw) return true;
+  try {
+    const data = JSON.parse(raw);
+    if (!data.pendingArrival) return true;
+    const done = sanitizeOrder(data.history?.[0]);
+    if (!done || done.id !== data.pendingArrival || !done.owner || data.current ||
+        !recordArrival(done)) return false;
+    delete data.pendingArrival;
+    const clean = JSON.stringify(data);
+    writeStored(STORE_KEY, clean);
+    return readStored(STORE_KEY) === clean;
+  } catch { return false; }
+}
+
 export function saveBook(book: OrderBook): OrderBook {
+  if (!recoverArrival()) return loadBook();
+  const old = readBook();
+  if ((old.current && !belongsHere(old.current)) || (book.current && !belongsHere(book.current))) return loadBook();
   const safe = sanitizeBook(book);
-  writeStored(STORE_KEY, JSON.stringify(safe));
-  return safe;
+  const history = [...safe.history.filter(belongsHere), ...old.history.filter(o => !belongsHere(o))];
+  const done = history[0];
+  const arriving = !safe.current && old.current?.status === "flying" && done?.status === "arrived"
+    && done.id === old.current.id && done.mode && done.owner && belongsHere(done);
+  const data = JSON.stringify({ current: safe.current, history, ...(arriving ? {pendingArrival: done.id} : {}) });
+  writeStored(STORE_KEY, data);
+  if (arriving && readStored(STORE_KEY) === data) recoverArrival();
+  return loadBook();
 }
 
 function routeOf(
@@ -152,7 +207,9 @@ function routeOf(
     toId: route.toId,
     planKind: route.planKind.trim() === "" ? "recommended" : route.planKind,
   };
+  if (route.waypoints?.length) out.waypoints = [...route.waypoints];
   if (route.mode) out.mode = route.mode;
+  if (route.owner) out.owner = route.owner;
   const subId = route.subId?.trim() ?? "";
   if (subId !== "") out.subId = subId;
   const landedAt = route.landedAt?.trim() ?? "";

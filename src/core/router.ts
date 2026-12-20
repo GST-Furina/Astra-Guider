@@ -88,6 +88,7 @@ export interface RouteResult {
 }
 
 export interface RouteOptions {
+  waypoints?: readonly string[];
   /** 单段航程半径（光年），巡航边长超过它的不可用 */
   radiusLy: number;
   /** 传 null / 省略表示不启用虫洞 */
@@ -185,7 +186,9 @@ export function findRoute(
   const known = new Set(stars.map((star) => star.id));
   if (!known.has(fromId) || !known.has(toId)) return null;
 
-  if (fromId === toId) {
+  const stops = options.waypoints ?? [];
+  if (stops.some((s, i) => !known.has(s) || s === (i ? stops[i-1] : fromId)) || stops[stops.length - 1] === toId) return null;
+  if (fromId === toId && !stops.length) {
     return {
       segments: [],
       totalDistanceLy: 0,
@@ -198,7 +201,11 @@ export function findRoute(
   }
 
   const graph = buildGraph(stars, options);
-  const startKey = stateKey(fromId, false);
+  // Keep the fold cooldown across mandatory stops. A star at a later stop index
+  // is a distinct search state, so a requested return trip is legal.
+  const startKey = stateKey(fromId, false, 0);
+  const rank = new Map(stars.map((star, i) => [star.id, i]));
+  const frontier = new Map([[startKey, 0]]);
   const best = new Map<string, number>([[startKey, 0]]);
   const cameFrom = new Map<string, { from: string; edge: Edge }>();
   const done = new Set<string>();
@@ -207,20 +214,22 @@ export function findRoute(
     // 未定型的点里取代价最小的；同代价按星表顺序、非折跃态优先，结果可复现
     let current: string | null = null;
     let currentCost = Infinity;
-    for (const star of stars) {
-      for (const lastFold of [false, true]) {
-        const key = stateKey(star.id, lastFold);
-        if (done.has(key)) continue;
-        const cost = best.get(key);
-        if (cost === undefined || cost >= currentCost) continue;
+    let tie = Infinity;
+    for (const [key, order] of frontier) {
+      const cost = best.get(key)!;
+      if (cost < currentCost || (cost === currentCost && order < tie)) {
         current = key;
         currentCost = cost;
+        tie = order;
       }
     }
 
     if (current === null) return null;
-    const [currentId, currentFold] = parseKey(current);
-    if (currentId === toId) {
+    frontier.delete(current);
+    const [currentId, fold, index] = current.split("|");
+    const currentFold = fold === "1";
+    const progress = Number(index);
+    if (currentId === toId && progress === stops.length) {
       return materialize(current, cameFrom, graph);
     }
     done.add(current);
@@ -232,9 +241,12 @@ export function findRoute(
       const key = edgeKey(edge, currentId);
       const extra = penalties?.get(key) ?? 0;
       const candidate = currentCost + edgeCost(edge, weights) + extra;
-      const nextKey = stateKey(edge.to, edge.type === "fold");
+      const next = progress + Number(stops[progress] === edge.to);
+      const nextKey = stateKey(edge.to, edge.type === "fold", next);
+      if (done.has(nextKey)) continue;
       const previous = best.get(nextKey);
       if (previous === undefined || candidate < previous) {
+        frontier.set(nextKey, (next * stars.length + rank.get(edge.to)!) * 2 + Number(edge.type === "fold"));
         best.set(nextKey, candidate);
         cameFrom.set(nextKey, { from: current, edge });
       }
@@ -297,11 +309,6 @@ export function routeFromSegments(segments: Segment[]): RouteResult {
   };
 }
 
-function stateKey(id: string, lastFold: boolean): string {
-  return `${id}|${lastFold ? 1 : 0}`;
-}
-
-function parseKey(key: string): [string, boolean] {
-  const split = key.lastIndexOf("|");
-  return [key.slice(0, split), key.slice(split + 1) === "1"];
+function stateKey(id: string, lastFold: boolean, stopIndex: number): string {
+  return `${id}|${lastFold ? 1 : 0}|${stopIndex}`;
 }

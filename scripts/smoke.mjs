@@ -428,6 +428,9 @@ class Page {
     await this.cdp.send("Page.reload", {}, this.sessionId);
     await loaded;
     await this.waitFor("document.readyState === 'complete'", 10000);
+    // Web Locks resolves asynchronously after document load. Wait for the UI to bind.
+    if (!await this.waitFor("!!document.querySelector('#harbor') && !document.querySelector('#boot')", 10000))
+      throw Error("Application not ready after reload");
   }
 
   /** 等一个表达式变真；超时返回 false，不抛。 */
@@ -695,7 +698,7 @@ async function smokeRift(page) {
 }
 
 async function smokeWormholePulse(page, cdp, sessionId) {
-  console.log("\n虫洞绽开：穿越时两端图标有动画，reduced-motion 下无动画");
+  console.log("\n虫洞绽开：穿越时单端依次亮起，reduced-motion 下无动画");
   const setSelect = (selector, value) =>
     page.eval(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -718,14 +721,17 @@ async function smokeWormholePulse(page, cdp, sessionId) {
 
   const checkPulse = async (reduced) => {
     const selector = '.worm-icon.pulse[data-id="gate-proxima-barnard"]';
-    await page.waitFor(`document.querySelectorAll('${selector}').length >= 2`, 6000);
-    const ends = await page.eval(`["from", "to"].map(side => {
-      const icon = document.querySelector('${selector}[data-side="' + side + '"] .wh-glyph');
-      return icon && { name: getComputedStyle(icon).animationName,
-        active: icon.getAnimations().map(a => a.animationName) };
-    })`);
-    for (const [i, end] of ends.entries()) {
-      const label = (reduced ? "reduced-motion " : "") + (i ? "出口" : "入口");
+    for (const side of ["from", "to"]) {
+      const target = selector + '[data-side="' + side + '"]';
+      await page.waitFor(`document.querySelector('${target}') !== null`, 12000);
+      const end = await page.eval(`(() => {
+        const visible = [...document.querySelectorAll(".worm-icon")].filter(el => el.getClientRects().length);
+        const icon = document.querySelector('${target} .wh-glyph');
+        return icon && { count: visible.length, name: getComputedStyle(icon).animationName,
+          active: icon.getAnimations().map(a => a.animationName) };
+      })()`);
+      const label = (reduced ? "reduced-motion " : "") + (side === "to" ? "出口" : "入口");
+      eq(label + " 仅显示一个洞口", end?.count, 1);
       eq(label + " 动画名", end?.name, reduced ? "none" : "worm-bloom");
       truthy(label + " 活动动画", reduced ? end?.active.length === 0 :
         end?.active.includes("worm-bloom"), JSON.stringify(end));

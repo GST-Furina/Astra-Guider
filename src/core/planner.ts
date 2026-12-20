@@ -50,6 +50,7 @@ export interface RoutePlan {
 }
 
 export interface PlannerOptions {
+  waypoints?: readonly string[];
   radiusLy: number;
   /** 当前可用的虫洞（由调用方按权限过滤：stable，以及有权限时的 restricted） */
   wormholes?: Wormhole[] | null;
@@ -215,7 +216,8 @@ export function planRoutes(
   toId: string,
   options: PlannerOptions,
 ): RoutePlan[] {
-  if (fromId === toId) return [];
+  const ordered = !!options.waypoints?.length;
+  if (fromId === toId && !ordered) return [];
 
   const known = new Set(stars.map((star) => star.id));
   if (!known.has(fromId) || !known.has(toId)) return [];
@@ -229,7 +231,7 @@ export function planRoutes(
   const push = (plan: RoutePlan | null, require?: (plan: RoutePlan) => boolean): void => {
     if (!plan || plans.length >= MAX_PLANS) return;
     if (plan.segments.length === 0) return;
-    if (hasLoop(plan, fromId)) return;
+    if (!ordered && hasLoop(plan, fromId)) return;
     if (require && !require(plan)) return;
 
     const signature = edgeSet(plan);
@@ -257,7 +259,7 @@ export function planRoutes(
 
   // 经补给站：逐个补给星算 from→via→to，取总代价最低且合法的一条
   let bestSupply: RouteResult | null = null;
-  for (const supplyId of options.supplyStars ?? []) {
+  for (const supplyId of ordered ? [] : options.supplyStars ?? []) {
     if (supplyId === fromId || supplyId === toId || !known.has(supplyId)) continue;
     const joined = joinAt(stars, fromId, supplyId, toId, options, TRAVEL_COST);
     if (!joined) continue;
@@ -265,6 +267,8 @@ export function planRoutes(
   }
   push(bestSupply ? planOf("supply", bestSupply) : null, (plan) =>
     plan.via.some((id) => new Set(options.supplyStars ?? []).has(id)));
+
+  if (ordered) return plans;
 
   // 观光：途经有行星的恒星（不含起终点）
   let bestSight: RouteResult | null = null;

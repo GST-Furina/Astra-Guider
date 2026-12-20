@@ -8,7 +8,7 @@ export function initMapShell(): void {
   const body = document.body;
   const home = () => el("main").dataset.page === "home";
   const railOpen = () => !el("#rail").classList.contains("shut");
-  const reading = () => !!document.querySelector("#harbor[open]") || !!document.querySelector(
+  const reading = () => !!document.querySelector("#harbor[open], #ops14[open]") || !!document.querySelector(
     ".map-card:not([hidden]), .map-menu:not([hidden]), #orders-pop:not([hidden]), #atlas-results:not([hidden])"
   );
   const preference = el("#idle-map") as HTMLSelectElement;
@@ -56,6 +56,7 @@ export function initMapShell(): void {
     ["#brand", "回到全图", "Overview"],
     ["#plan-link", "模拟规划", "Plan simulation"],
     ["#overview", "回到全图", "Overview"],
+    ["#ops-open", "航务中心", "Operations"],
     ["#my-ship", "返回星舰", "My ship"],
     ["#sim-ship", "模拟星舰", "Simulation ship"],
     ["#home-port", "返回母港", "Home port"],
@@ -111,7 +112,7 @@ export function initMapShell(): void {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener("keydown", e => {
-    if (document.querySelector("#harbor[open]")) return;
+    if (document.querySelector("#harbor[open], #ops14[open]")) return;
     if (e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;

@@ -55,7 +55,7 @@ export interface FxPulseFrame {
 /**
  * 这一帧该点亮哪些虫洞口：
  * 关着的轮次一律不亮（属于上一轮的残留帧），
- * 进洞前亮入口、进洞时两端一起亮、出洞时亮出口（即「绽开」）。
+ * 进洞前亮入口、进洞时仅亮入口、出洞时亮出口（即「绽开」）。
  */
 export function pulseFor(state: FxRunState, frame: FxPulseFrame): FxPulse | null {
   if (!state.open) return null;
@@ -63,7 +63,7 @@ export function pulseFor(state: FxRunState, frame: FxPulseFrame): FxPulse | null
     case "worm-approach":
       return { key: `${frame.legIndex}:approach`, ids: [frame.from] };
     case "worm-entry":
-      return { key: `${frame.legIndex}:entry`, ids: [frame.from, frame.to] };
+      return { key: `${frame.legIndex}:entry`, ids: [frame.from] };
     case "worm-exit":
       return { key: `${frame.legIndex}:exit-bloom`, ids: [frame.to] };
     default:

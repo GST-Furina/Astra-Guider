@@ -1,3 +1,5 @@
+import { initOperations } from "./ui/operations";
+import { recoverArrival } from "./core/orders";
 import { initHarbor } from "./ui/harbor";
 import { initMapShell } from "./ui/map-shell";
 /* Astra Guider 前端入口：只做装配，不放具体逻辑。
@@ -51,61 +53,87 @@ function idle(fn: () => void): void {
 
 // 全局错误兜底与本地存储版本：越早越好（错误提示不依赖后面的初始化）
 installErrorHandlers();
-ensureSchema();
-initializeNavigation();
+// One writer per origin and browser profile. A second window may retry after
+// the first closes, without initializing any state from a stale snapshot.
+if (navigator.locks) {
+  void navigator.locks.request("astra:writer", { ifAvailable: true }, async lock => {
+    if (!lock) {
+      const notice = document.createElement("dialog");
+      const retry = document.createElement("button");
+      retry.textContent = "重试 / Retry";
+      retry.onclick = () => location.reload();
+      notice.append("已有窗口正在使用此存档，请关闭原窗口后重试。 Close the other Astra window and retry. ", retry);
+      notice.oncancel = e => e.preventDefault();
+      document.body.append(notice);
+      notice.showModal();
+      bootReady();
+      return;
+    }
+    startApplication();
+    await new Promise<void>(resolve => window.addEventListener("pagehide", () => resolve(), { once: true }));
+  });
+  window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+} else startApplication();
 
-// 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
-initPerf();
+function startApplication() {
+  ensureSchema();
+  recoverArrival();
+  initializeNavigation();
 
-// 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
-timed("init:boarding", () => clearLegacyBoarding());
+  // 启动打点：默认关闭，只有开了 astra:perf 才记（见 ui/perf.ts）
+  initPerf();
 
-timed("init:ranks", () => renderRanks());
+  // 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
+  timed("init:boarding", () => clearLegacyBoarding());
 
-// 先装星舰库：星图首帧就要知道当前用的是哪艘舰
-timed("init:ships", () => initShipPicker());
+  timed("init:ranks", () => renderRanks());
 
-// 「我的」页、钱包、支付、认证这四个只在对应页面用到，首帧后再装（见下方 idle）；
-// 但用户可能在 idle 之前就点进对应页面，所以导航切页前也走同一个幂等入口。
-let pageInitsDone = false;
-function ensurePageInits(): void {
-  if (pageInitsDone) return;
-  pageInitsDone = true;
-  timed("init:pages", () => {
-    initMe();
-    initWallet();
-    initPay();
-    initIdentity();
+  // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
+  timed("init:ships", () => initShipPicker());
+
+  // 「我的」页、钱包、支付、认证这四个只在对应页面用到，首帧后再装（见下方 idle）；
+  // 但用户可能在 idle 之前就点进对应页面，所以导航切页前也走同一个幂等入口。
+  let pageInitsDone = false;
+  function ensurePageInits(): void {
+    if (pageInitsDone) return;
+    pageInitsDone = true;
+    timed("init:pages", () => {
+      initMe();
+      initWallet();
+      initPay();
+      initIdentity();
+    });
+  }
+
+  document.addEventListener("astra:before-page", () => ensurePageInits());
+
+  // 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
+  timed("init:sky", () => initSky());
+
+  timed("init:route", () => initRoute());
+
+  // 首页四件套里的三件：问候语、地址栏、航程订单
+  timed("init:greeting", () => initGreeting());
+  timed("init:searchbar", () => initSearchBar());
+  timed("init:voyage", () => initVoyageOrders());
+  timed("init:settings", () =>
+    initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx }),
+  );
+  timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
+  initMapShell();
+  const openLegacyShip = initHarbor();
+  initOperations(openLegacyShip);
+  timed("init:lang", () => initLang());
+
+  // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
+  requestAnimationFrame(() => {
+    markFirstFrame();
+    // 首帧已经画出来了：淡出启动占位，并让窗口显示（窗口是 visible:false 建的）
+    bootReady();
+    // 背景星图：首帧之后再挂，图解码好才淡入（首屏因此不用等这张 2560 图）
+    requestAnimationFrame(revealSky);
+    // 「我的 / 钱包 / 支付 / 认证」只有打开对应页面才用到，放到空闲时初始化
+    idle(() => ensurePageInits());
+    void finishPerf();
   });
 }
-
-document.addEventListener("astra:before-page", () => ensurePageInits());
-
-// 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
-timed("init:sky", () => initSky());
-
-timed("init:route", () => initRoute());
-
-// 首页四件套里的三件：问候语、地址栏、航程订单
-timed("init:greeting", () => initGreeting());
-timed("init:searchbar", () => initSearchBar());
-timed("init:voyage", () => initVoyageOrders());
-timed("init:settings", () =>
-  initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx }),
-);
-timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
-initMapShell();
-initHarbor();
-timed("init:lang", () => initLang());
-
-// 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）
-requestAnimationFrame(() => {
-  markFirstFrame();
-  // 首帧已经画出来了：淡出启动占位，并让窗口显示（窗口是 visible:false 建的）
-  bootReady();
-  // 背景星图：首帧之后再挂，图解码好才淡入（首屏因此不用等这张 2560 图）
-  requestAnimationFrame(revealSky);
-  // 「我的 / 钱包 / 支付 / 认证」只有打开对应页面才用到，放到空闲时初始化
-  idle(() => ensurePageInits());
-  void finishPerf();
-});

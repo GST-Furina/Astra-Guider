@@ -1,3 +1,4 @@
+import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { schematicPoints } from "../core/atlas.ts";
 import { loadNavigation, rememberView } from "../core/navigation.ts";
 /* 全屏星图：首页与路线页共用同一个实例。
@@ -154,7 +155,7 @@ export interface StarMapHandle {
   /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null）；保留给非飞行动画的旧路径 */
   place(progress: number): TrackSample | null;
   /** 按飞行帧摆船、画转场并处理镜头跟随 */
-  placeFlight(frame: FlightFrame, headingDeg: number, dtSec?: number): void;
+  placeFlight(frame: FlightFrame, dtSec?: number): void;
   /** 清掉飞行帧与转场特效，回到按 progress 的静态摆船 */
   clearFlight(): void;
   /** 只清转场/提示状态，不丢当前飞行帧；出发重建时间线时用 */
@@ -470,6 +471,11 @@ export function initStarMap(
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
   let flightHeading = 0;
+  let headingLegs: HeadingLeg[] = [];
+  function refreshHeadings(): void {
+    // 舰首与插值位置共用当前投影，换段时直接对齐，避免舰体侧移。
+    headingLegs = buildHeadingLegs(plans[selectedPlan] ?? [], id => worldPoints.get(id) ?? null);
+  }
   let following = true;
   let toastKey = "";
   let flightLabel: string | null = null;
@@ -1011,6 +1017,10 @@ export function initStarMap(
     if (!visible) return;
 
     buildWormholes();
+    const transit = fxRun.open && page === "route" && flightFrame?.type === "wormhole"
+      && flightFrame.phase.startsWith("worm-") ? flightFrame : null;
+    const mouth = transit?.phase === "worm-switch" ? null
+      : (transit?.phase === "worm-exit" || transit?.phase === "worm-settle") ? transit.to : transit?.from;
     const ringPx = WORMHOLE_RANGE_LY * camera.scale;
     wormLayer.classList.toggle("diagram", schematic);
     for (const [id, list] of wormNodes) {
@@ -1020,7 +1030,7 @@ export function initStarMap(
 
       const range = wormRanges.get(id);
       if (range) {
-        if (ringPx >= WORMHOLE_RING_MIN_PX) {
+        if (!transit && ringPx >= WORMHOLE_RING_MIN_PX) {
           range.setAttribute("transform", `translate(${screen.x.toFixed(2)} ${screen.y.toFixed(2)})`);
           range.setAttribute("r", ringPx.toFixed(1));
           range.style.display = "";
@@ -1031,9 +1041,16 @@ export function initStarMap(
 
       const pulsingHere = pulsing.includes(id);
       for (const node of list) {
+        // Isolate the current mouth even when several gates share a star.
+        const hide = transit && (id !== mouth || node.marker.id !== transit.wormholeId);
+        node.g.style.display = hide ? "none" : "";
+        if (hide) {
+          node.g.classList.remove("pulse");
+          continue;
+        }
         node.g.setAttribute(
           "transform",
-          `translate(${(screen.x + node.offset.x).toFixed(2)} ${(screen.y + node.offset.y).toFixed(2)})`,
+          `translate(${(screen.x + (transit ? 0 : node.offset.x)).toFixed(2)} ${(screen.y + (transit ? 0 : node.offset.y)).toFixed(2)})`,
         );
         // 亮起动画期间不要覆盖掉 pulse 类，否则出来按帧刷新会把绽开效果冲掉
         const cls = `worm-icon${wormActive.has(node.marker.id) ? " on" : ""}${node.marker.order !== undefined ? " selected" : ""}${pulsingHere ? " pulse" : ""}`;
@@ -1181,6 +1198,7 @@ export function initStarMap(
     }
 
     // 虫洞口就在恒星上：不再做「口前 48px」的屏幕位移，否则看起来像在往后退
+    flightHeading = headingForLeg(headingLegs, flightFrame.legIndex, flightFrame.atTo, flightHeading);
     const placed = worldToScreen(camera, view, world);
     shipGroup.style.display = flightFrame.visible ? "" : "none";
     syncArt();
@@ -1197,14 +1215,14 @@ export function initStarMap(
     updateEffects();
   }
 
-  /** 让虫洞图标亮一下：进出时两端同时亮，出洞时只亮出口。 */
+  /** 让虫洞图标亮一下：进洞只亮入口，出洞时只亮出口。 */
   function pulseWormIcons(ids: readonly string[]): void {
     for (const id of pulsing) {
       for (const node of wormNodes.get(id) ?? []) node.g.classList.remove("pulse");
     }
     pulsing = [...new Set(ids)];
     for (const id of pulsing) {
-      for (const node of wormNodes.get(id) ?? []) node.g.classList.add("pulse");
+      for (const node of wormNodes.get(id) ?? []) if (!node.g.style.display) node.g.classList.add("pulse");
     }
     if (pulseTimer !== null) window.clearTimeout(pulseTimer);
     pulseTimer = window.setTimeout(() => {
@@ -1289,7 +1307,7 @@ export function initStarMap(
     }
 
     // 虫洞口由常驻图标承担：进出口不再额外画紫色圆环
-    // 进入时两端图标一起亮约 1 秒，出洞时出口图标再绽开一次
+    // 进洞只亮入口约 1 秒，出洞时出口图标再绽开一次
     const pulse = frame.type === "wormhole" ? pulseFor(fxRun, frame) : null;
     if (pulse && pulseKey !== pulse.key) {
       pulseKey = pulse.key;
@@ -1694,6 +1712,7 @@ export function initStarMap(
     schematic = next;
     for (const node of nodes) node.labelWidth = 0;
     worldPoints = schematic ? diagram : actual;
+    refreshHeadings();
     for (const node of nodes) node.world = worldPoints.get(node.star.id)!;
     pins = loadPins(schematic);
     fitCamera = overviewCamera();
@@ -1958,12 +1977,11 @@ export function initStarMap(
     flashLayer.style.display = "";
   }
 
-  function placeFlight(frame: FlightFrame, heading: number, dtSec = 0): void {
+  function placeFlight(frame: FlightFrame, dtSec = 0): void {
     const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
     // 只在「新的一帧换段/换阶段」时解除静默：停止后残留的一次 tick 会重放同一帧，
     // 不能让那次重放把图标重新点亮
     flightFrame = frame;
-    flightHeading = heading;
     if (page !== "route") return;
 
     const world = shipWorldOf(frame);
@@ -1987,7 +2005,10 @@ export function initStarMap(
     }
 
     if (moved) render(previous !== `${frame.legIndex}:${frame.phase}`);
-    else placeFlightShip();
+    else {
+      if (previous !== `${frame.legIndex}:${frame.phase}`) paintWormholes();
+      placeFlightShip();
+    }
 
     if (frame.type === "wormhole" && frame.phase === "worm-exit" && flightLabel !== frame.to) {
       // 出口星标签强制显示，让玩家知道到了哪
@@ -2013,6 +2034,7 @@ export function initStarMap(
     pulseKey = "";
     // 关轮：此后任何残留帧都不再渲染特效；新一轮由 startFlightFx 打开
     fxRun = endFxRun(fxRun);
+    paintWormholes();
     // 镜头滑动与局部闪光都挂在阶段上，阶段没了就一起收走，不留残影
     slide = null;
     slideLayer.style.display = "none";
@@ -2033,6 +2055,7 @@ export function initStarMap(
   /** 暂停后继续：同一轮重新打开（已经亮过的图标不重复点亮）。 */
   function resumeFlightFx(): void {
     fxRun = resumeFxRun(fxRun);
+    paintWormholes();
   }
 
   function clearFlight(): void {
@@ -2070,6 +2093,7 @@ export function initStarMap(
   ): void {
     plans = next;
     selectedPlan = clamp(selected, 0, Math.max(0, next.length - 1));
+    refreshHeadings();
     directDistanceLy = directLy;
     sceneLabels = new Set(labels);
     render();

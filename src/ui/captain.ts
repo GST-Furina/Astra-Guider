@@ -4,7 +4,7 @@ import { starName, statusName } from "./voyage-labels.ts";
 import { currencyOf, formatAmount } from "../core/fx.ts";
 import type { CurrencyCode } from "../data/currencies.ts";
 import { type Entry, cards, chips, digits, grades, issue, ledger, owner, type Choice } from "../core/captain.ts";
-import { loadBook } from "../core/orders.ts";
+import { belongsHere, loadBook } from "../core/orders.ts";
 import { loadLog } from "../core/subscription-log.ts";
 import { METHODS, NETWORKS } from "../data/payments.ts";
 import { isEnglish, t } from "./lang.ts";
@@ -408,7 +408,7 @@ export function historyPanel() {
             ? " · " + displayDetail(payments.get(r.orderNo)!).replace(/^— · /, "")
             : ""),
       })),
-      ...[...book.history, ...(book.current ? [book.current] : [])].map((r) => ({
+      ...[...book.history, ...(book.current && belongsHere(book.current) ? [book.current] : [])].map((r) => ({
         kind: "voyage",
         at: r.updatedAt,
         text: starName(r.fromId) + " → " + starName(r.landedAt ?? r.toId) + " · " + statusName(r.status),

@@ -1,9 +1,13 @@
 /* 首页右下角的「航程订单」小按钮与浮层（第八步D）。
- * 只在首页出现：当前 / 历史订单 / 历史模拟订单；状态全部来自 core/orders，"清空历史"用页内二次确认。
+ * 只在首页出现：当前 / 历史订单 / 历史模拟订单；只读汇总旧订单与航务中心，"清空历史"用页内二次确认。
  * 文案用 createElement + textContent，不拼 innerHTML。 */
 
+import { phase } from "../core/operations";
+import { peekOperations } from "../core/operations-db";
+import { owner } from "../core/captain";
 import { starName, statusName } from "./voyage-labels.ts";
 import {
+  belongsHere,
   clearSimulationHistory,
   isLive,
   loadBook,
@@ -73,12 +77,16 @@ function renderCurrent(container: HTMLElement): void {
     return;
   }
 
+  if (!belongsHere(current)) {
+    container.append(element("p", "orders-empty", t({ zh: "请切回原账户处理进行中的订单", en: "Switch back to the account that started this voyage." })));
+    return;
+  }
   const card = document.createElement("button");
   card.type = "button";
   card.className = "order-card";
   card.dataset.id = current.id;
   card.append(
-    element("span", "order-route", `${starName(current.fromId)} → ${starName(current.toId)}`),
+    element("span", "order-route", [current.fromId, ...(current.waypoints ?? []), current.subId ?? current.toId].map(starName).join(" → ")),
     element("span", "order-meta", `${planName(current.planKind)} · ${statusName(current.status)}`),
   );
   card.addEventListener("click", () => {
@@ -87,7 +95,7 @@ function renderCurrent(container: HTMLElement): void {
       document.getElementById("my-ship")?.click();
       return;
     }
-    restoreVoyageRoute(current.fromId, current.toId, current.subId, current.planKind);
+    restoreVoyageRoute(current.fromId, current.toId, current.subId, current.planKind, current.waypoints);
     document.querySelector<HTMLButtonElement>('[data-p="route"]')?.click();
   });
   container.append(card);
@@ -103,16 +111,86 @@ function renderHistory(container: HTMLElement): void {
   const list = element("ul", "orders-list");
   for (const order of history) {
     const item = element("li", "order-row");
+    item.dataset.at = String(order.updatedAt);
     item.dataset.status = order.status;
     item.dataset.mode = order.mode ?? "legacy";
     if (!order.mode) item.append(element("span", "order-meta", t({ zh: "旧版未分类", en: "Legacy · Unclassified" })));
     item.append(
-      element("span", "order-route", `${starName(order.fromId)} → ${starName(order.toId)}`),
+      element("span", "order-route", [order.fromId, ...(order.waypoints ?? []), order.subId ?? order.toId].map(starName).join(" → ")),
       element("span", "order-meta", `${statusName(order.status)} · ${timeText(order.updatedAt)}`),
     );
     list.append(item);
   }
   container.append(list);
+}
+
+// Ignore late reads after an account change, tab switch or newer render.
+let revision = 0;
+async function appendOperations(container: HTMLElement, version: number, live: boolean) {
+  const state = await peekOperations();
+  if (!state || version !== revision || state.owner !== owner()) return;
+  const count = Number(live) + state.jobs.length + (state.rescues?.length ?? 0) + (state.portOrders?.length ?? 0);
+  if (badge) {
+    badge.hidden = !count;
+    badge.textContent = count ? String(count) : "";
+  }
+  if (tab === "current" && (state.jobs.length || state.portOrders?.length || state.rescues?.length)) {
+    if (!live) container.replaceChildren();
+    for (const o of state.portOrders ?? []) {
+      const card=element("button","order-card") as HTMLButtonElement;
+      card.type="button";
+      card.append(element("span","order-route",o.name+" · "+starName(o.port)),
+        element("span","order-meta",t({zh:"补给单",en:"Port supply"})+" #"+o.id));
+      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      container.append(card);
+    }
+    for (const r of state.rescues ?? []) {
+      const card = element("button","order-card") as HTMLButtonElement;
+      card.type="button";
+      card.append(element("span","order-route",r.name+" · "+starName(r.from)),
+        element("span","order-meta",t({zh:"救援单",en:"Rescue"})+" #"+r.id));
+      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      container.append(card);
+    }
+    for (const j of state.jobs) {
+      const card = element("button", "order-card") as HTMLButtonElement;
+      card.type = "button";
+      card.dataset.id = "ops-" + j.id;
+      const name = state.fleet[j.ship]?.name ?? t({ zh: "平台出行", en: "Transport" });
+      const status = !j.boarded ? t({ zh: "待登舰", en: "Pickup" })
+        : phase(j, Date.now()) === "stop" ? t({ zh: "到站待继续", en: "At stop" })
+        : phase(j, Date.now()) === "arrival" ? t({ zh: "待确认抵达", en: "Arrival pending" })
+        : j.paused ? t({ zh: "已暂停", en: "Paused" })
+        : t({ zh: "在途", en: "En route" });
+      card.append(
+        element("span", "order-route", [j.from, ...j.stops, j.to].map(starName).join(" → ")),
+        element("span", "order-meta", "#" + j.id + " · " + name + " · " + status),
+      );
+      card.onclick = () => { closePop(); document.getElementById("ops-open")?.click(); };
+      container.append(card);
+    }
+  }
+  if (tab !== "history") return;
+  const entries = state.log.filter(e => e.action === "finish" || e.action === "cancel").slice(0, 30);
+  if (!entries.length) return;
+  const list = container.querySelector("ul") ?? element("ul", "orders-list");
+  for (const e of entries) {
+    const row = element("li", "order-row");
+    const status = e.action === "finish" ? "arrived" : "cancelled";
+    row.dataset.at = String(e.at);
+    row.dataset.status = status;
+    row.dataset.mode = "operations";
+    const route = e.voyage
+      ? "#" + e.voyage.id + " · " + e.voyage.route.map(starName).join(" → ")
+      : e.note;
+    row.append(element("span", "order-route", route),
+      element("span", "order-meta", t({ zh: "航务中心", en: "Operations" }) + " · " +
+        statusName(status) + " · " + timeText(e.at)));
+    list.append(row);
+  }
+  list.replaceChildren(...Array.from(list.children).sort((a,b) =>
+    Number(b.getAttribute("data-at")) - Number(a.getAttribute("data-at"))));
+  container.replaceChildren(list);
 }
 
 export function renderVoyage(): void {
@@ -132,6 +210,11 @@ export function renderVoyage(): void {
 
   if (tab === "current") renderCurrent(body);
   else renderHistory(body);
+  const version = ++revision;
+  void appendOperations(body, version, live).catch(() => {
+    if (version === revision && body && tab !== "simulation")
+      body.append(element("p", "orders-empty", t({ zh: "航务订单暂不可用", en: "Operations unavailable" })));
+  });
 }
 
 function setTab(next: Tab): void {

@@ -55,7 +55,7 @@ test("停着的轮次对所有虫洞阶段都不亮", () => {
   }
 });
 
-test("阶段映射：进洞前亮入口、进洞时两端、出洞亮出口", () => {
+test("阶段映射：进洞前亮入口、进洞时仅入口、出洞亮出口", () => {
   const state = beginFxRun(FX_IDLE);
   assert.deepEqual(pulseFor(state, { ...APPROACH, phase: "worm-approach" }), {
     key: "0:approach",
@@ -63,7 +63,7 @@ test("阶段映射：进洞前亮入口、进洞时两端、出洞亮出口", ()
   });
   assert.deepEqual(pulseFor(state, { ...APPROACH, phase: "worm-entry" }), {
     key: "0:entry",
-    ids: ["sun", "altair"],
+    ids: ["sun"],
   });
   assert.deepEqual(pulseFor(state, { ...APPROACH, phase: "worm-exit" }), {
     key: "0:exit-bloom",

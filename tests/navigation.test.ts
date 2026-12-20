@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { initializeNavigation, loadNavigation, recordArrival, rememberView } from "../src/core/navigation.ts";
-import { arriveVoyage, cancelVoyage, clearSimulationHistory, emptyBook, loadBook, requestPickup, saveBook, startVoyage, type VoyageMode } from "../src/core/orders.ts";
+import { arriveVoyage, cancelVoyage, clearSimulationHistory, emptyBook, recoverArrival, loadBook, requestPickup, saveBook, startVoyage, type VoyageMode } from "../src/core/orders.ts";
 import { ensureSchema } from "../src/core/store.ts";
 
 function setup(version = "1") {
@@ -105,6 +105,52 @@ test("正式航行保存账户与暂停秒数，拒绝异常进度", () => {
   live.mode = "simulation";
   live.elapsed = 2;
   saveBook(book);
-  assert.equal(loadBook().current?.owner, undefined);
+  assert.equal(loadBook().current?.owner, "a");
   assert.equal(loadBook().current?.elapsed, undefined);
+});
+
+test("归档写入失败不移动，舰位写入失败能在换账户后按原账户恢复一次", () => {
+  const data = setup();
+  initializeNavigation();
+  const active = startVoyage(emptyBook(), { ...route, owner:"a", mode:"official", fromId:"home", toId:"europa" }, 1);
+  saveBook(active);
+  const done = arriveVoyage(active, 2);
+  const storage = window.localStorage;
+  const put = storage.setItem;
+  let blocked = "astra:orders";
+  storage.setItem = (k,v) => { if (k === blocked) throw Error("quota"); put(k,v); };
+  saveBook(done);
+  assert.equal(loadNavigation().dock, "home");
+  assert.equal(loadBook().current?.id, active.current!.id);
+  blocked = "astra:navigation:a";
+  saveBook(done);
+  assert.equal(loadNavigation().dock, "home");
+  assert.equal(recoverArrival(), false);
+  data.set("astra:account", '{"accountNo":"b"}');
+  blocked = "";
+  assert.ok(recoverArrival());
+  assert.ok(recoverArrival());
+  assert.equal(loadNavigation().dock, "home");
+  assert.equal(loadBook().history.length, 0);
+  data.set("astra:account", '{"accountNo":"a"}');
+  assert.equal(loadNavigation().dock, "europa");
+  assert.deepEqual(loadBook(), done);
+});
+
+test("模拟订单与舰位按账户隔离，不能跨账户取消或清理", () => {
+  const data = setup();
+  const active = startVoyage(emptyBook(), { ...route, mode:"simulation", owner:"a" }, 10);
+  saveBook(active);
+  data.set("astra:account", '{"accountNo":"b"}');
+  saveBook(cancelVoyage(loadBook(), 11));
+  assert.deepEqual(loadBook(), active);
+  data.set("astra:account", '{"accountNo":"a"}');
+  saveBook(arriveVoyage(loadBook(), 12));
+  assert.equal(loadNavigation().simulatedDock, route.toId);
+  data.set("astra:account", '{"accountNo":"b"}');
+  assert.equal(loadNavigation().simulatedDock, null);
+  saveBook(clearSimulationHistory(loadBook()));
+  assert.deepEqual(loadBook(), emptyBook());
+  data.set("astra:account", '{"accountNo":"a"}');
+  assert.equal(loadBook().history.length, 1);
 });

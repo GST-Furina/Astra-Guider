@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 /**
  * 启动打点。默认关闭，正式构建里一行日志都不输出。
  *
@@ -125,8 +126,7 @@ export async function finishPerf(): Promise<PerfReport | null> {
 async function sendToHost(report: PerfReport): Promise<void> {
   try {
     if (!("__TAURI_INTERNALS__" in window)) return;
-    const core = await import("@tauri-apps/api/core");
-    await core.invoke("perf_report", { text: JSON.stringify(report) });
+    await invoke("perf_report", { text: JSON.stringify(report) });
   } catch {
     // 打点失败不影响应用
   }
@@ -154,8 +154,7 @@ function round(v: number): number {
 async function processOffset(): Promise<number | null> {
   try {
     if (!("__TAURI_INTERNALS__" in window)) return null;
-    const core = await import("@tauri-apps/api/core");
-    const now = await core.invoke<number>("boot_clock");
+    const now = await invoke<number>("boot_clock");
     if (typeof now !== "number" || !Number.isFinite(now)) return null;
     return now - performance.now();
   } catch {

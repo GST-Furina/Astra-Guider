@@ -1,0 +1,204 @@
+#ops14 {
+  margin: auto;
+  padding: clamp(16px, 3vw, 38px);
+  width: min(980px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  color: #eef8ff;
+  background: linear-gradient(140deg, #11283efc, #071322fa 64%);
+  border: 1px solid #98d9ff42;
+  border-radius: 26px;
+  box-shadow: 0 26px 100px #0009;
+  font: 15px/1.55 system-ui;
+  scrollbar-width: thin;
+  color-scheme: dark;
+}
+#ops14::backdrop {
+  background: #03091599;
+  backdrop-filter: blur(10px);
+}
+#ops14 :is(.opsh, .pair, .opsmeta, .opstabs) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#ops14 .opsh strong {
+  letter-spacing: 2px;
+  font-size: 18px;
+  margin-right: auto;
+}
+#ops14 :is(button, select, input) {
+  height: auto;
+  min-height: 36px;
+  background: #182e43;
+  color: #eff9ff;
+  border: 1px solid #9dcfff36;
+  padding: 8px 13px;
+  margin: 4px 5px 4px 0;
+  border-radius: 12px;
+  font: inherit;
+  max-width: 100%;
+  cursor: pointer;
+}
+#ops14 select,
+#ops14 input:not([type="checkbox"]) {
+  width: 100%;
+}
+#ops14 input[type="checkbox"] {
+  appearance: auto;
+  vertical-align: middle;
+  accent-color: #8adfff;
+}
+#ops14 button:is(:hover, :focus-visible),
+#ops14 .primary {
+  color: #051829;
+  background: #97e2ff;
+}
+#ops14 .opsmeta {
+  padding: 10px 0;
+  margin: 10px 0;
+  border-block: 1px solid #a8def522;
+}
+#ops14 .pair {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+#ops14 :is(p, span, label) {
+  color: #b8cbde;
+  font-size: 14px;
+}
+#ops14 .opstabs button {
+  flex: 1;
+  white-space: nowrap;
+}
+#ops14 .opsgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+#ops14 section {
+  display: block;
+  position: static;
+  background: #92baf20b;
+  border: 1px solid #95ccff24;
+  padding: 18px;
+  border-radius: 18px;
+  min-width: 0;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+#ops14 article {
+  border-bottom: 1px solid #fff2;
+  padding: 10px 0;
+}
+#ops14 h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+#ops14 .detail {
+  grid-column: 1/-1;
+}
+#ops14 progress {
+  accent-color: #91e4ff;
+  width: 100%;
+}
+#ops14 .warn,
+#ops14 [role="status"] {
+  color: #ffd392;
+}
+#ops-open img {
+  width: 21px;
+  height: 21px;
+}
+#home #map-tools #ops-open {
+  background: #234763;
+}
+@media (max-width: 1320px) {
+  #home #map-tools #ops-open span {
+    display: none;
+  }
+}
+#ops14 .opspath {
+  height: 72px;
+  border-radius: 15px;
+  margin-top: 12px;
+  position: relative;
+  background:
+    linear-gradient(90deg, #0812294a, #1e5b8638),
+    url(/starmap-2020-2560.webp) 50% 44% / cover;
+  overflow: hidden;
+}
+#ops14 .opspath:before {
+  content: "";
+  position: absolute;
+  left: 3%;
+  right: 3%;
+  top: 50%;
+  border-top: 1px dashed #9fe6ffbd;
+}
+#ops14 .opspath i {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #aafaff;
+  font-style: normal;
+  font-size: 22px;
+  text-shadow: 0 0 10px #68ddff;
+}
+#ops14 .locator {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid #93dcff42;
+  background:
+    linear-gradient(#03132780, #070e21bd),
+    url(/starmap-2020-2560.webp) center/cover;
+}
+#ops14 .locator canvas {
+  width: 100%;
+  height: clamp(190px, 39vh, 400px);
+  touch-action: none;
+  display: block;
+  cursor: grab;
+}
+#ops14 .locator output {
+  display: block;
+  background: #0c1d31da;
+  padding: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#ops14 .loclist {
+  overflow-wrap: anywhere;
+  padding: 8px;
+}
+#ops14 .opsgrid:has(.locator) {
+  grid-template-columns: minmax(0, 2fr) minmax(225px, 1fr);
+}
+@media (max-width: 700px) {
+  #ops14 .opsgrid:has(.locator) {
+    grid-template-columns: 1fr;
+  }
+}
+
+#ops14 .playback, #ops14 .playback label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#ops14 .playback select { width: auto; }
+#ops14 [data-phase="arrival"] progress { accent-color: #7af3ce; }
+#ops14 .power-bars {display:grid; grid-template-columns:4fr 1fr; gap:5px;}
+#ops14 .power-bars progress:last-child {accent-color:#7ae5bc;}
+#ops14 summary {cursor:pointer; color:#a6e2ff; padding:10px 0;}
+#ops14 details[open] {border-top:1px solid #fff2; margin-top:8px;}
+#ops14 .rescue-steps {display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;margin:5px 0 10px}
+#ops14 .rescue-steps span {font-size:13px;color:#91a9c1}
+#ops14 .rescue-steps .now {color:#a6efff;font-weight:700}
+#ops14 .rescue-steps .done {color:#7ae5bc}
+#ops14 .rescue progress {accent-color:#76e6d1}
+#ops14 .rescue output {color:#a6efff;font-variant-numeric:tabular-nums}
+@media(max-width:1060px){#ops14 .opstabs button {padding-inline:8px;margin-inline:0}}

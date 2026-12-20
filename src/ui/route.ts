@@ -1,7 +1,8 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
-import { recordArrival } from "../core/navigation.ts";
+import { stopEditor } from "./stops.ts";
+import { belongsHere } from "../core/orders.ts";
 import { distanceLy, projectTopDown } from "../core/coords.ts";
 import {
   planRoutes,
@@ -28,8 +29,6 @@ import {
   type FlightFrame,
   type FlightState,
 } from "../core/flight.ts";
-import { easeAngleDeg } from "../core/track.ts";
-import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { layoutSystem } from "../core/system.ts";
 import { shipFxOf } from "../core/shipfx.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
@@ -247,6 +246,7 @@ let fromId = "sun";
 let toId = "sirius";
 /** 选定终点后的细分目的地（systems.json 的 id）；空串 = 恒星本身 */
 let subId = "";
+let stops: string[] = [];
 let radiusLy = 9;
 /** 默认方案在前、指定虫洞路线在后；selected 是合并列表里的下标。 */
 let plans: RoutePlan[] = [];
@@ -264,9 +264,6 @@ let lastTs = 0;
 let timeScale = 1;
 let follow = true;
 let message: Bilingual | null = null;
-/** 当前舰头角度与它所属航段；换段时用 easeAngleDeg 在约 0.4s 内转过去。 */
-let shipHeading = 0;
-let headingLeg = -1;
 /** 本次飞行的峰值速度，用来把尾焰强度归一化到 0–1。 */
 let peakSpeed = 0;
 /** 游隙冒险路线本次出发抽到的出口；revealed 之前星图只画到入口。 */
@@ -281,14 +278,19 @@ function selectedKind(): PlanKind {
 
 /** 把当前起终点与方案折成下单需要的那几个字段。 */
 function currentVoyageRoute(): VoyageRoute {
-  const route: VoyageRoute = { mode: "simulation", fromId, toId, planKind: selectedKind() };
+  const route: VoyageRoute = { owner: loadAccount().accountNo || "guest", mode: "simulation", fromId, toId, planKind: selectedKind() };
+  if (stops.length) route.waypoints = [...stops];
   if (subId !== "") route.subId = subId;
   return route;
 }
 
 /** 存盘并通知首页的订单浮层刷新（浮层自己监听 astra:orders）。 */
+function simulationBlocked(): boolean {
+  const order = loadBook().current;
+  return !!order && (order.mode === "official" || !belongsHere(order));
+}
 function commitBook(book: OrderBook): void {
-  if (loadBook().current?.mode === "official") return;
+  if (simulationBlocked()) return;
   saveBook(book);
   document.dispatchEvent(new CustomEvent("astra:orders"));
 }
@@ -319,7 +321,7 @@ function systemTarget(): SystemTarget | null {
 
 /** 起终点同一颗恒星、又选了系内目标：只飞系内，不算不需要航线。 */
 function sameStarSystem(): boolean {
-  return fromId === toId && systemTarget() !== null;
+  return fromId === toId && !stops.length && systemTarget() !== null;
 }
 
 /** 系内距离（AU）：有 orbitAu 用真值，没有就按名义视口估算。 */
@@ -366,7 +368,7 @@ function prepareSystemView(fade: boolean): number {
     starName: nameOf(toId),
     from: fromStar ? projectTopDown(fromStar) : undefined,
     to: toStar ? projectTopDown(toStar) : undefined,
-    sameStar: fromId === toId,
+    sameStar: fromId === toId && !stops.length,
     ship: getActiveShip(),
   });
   sysView.show(fade);
@@ -520,36 +522,6 @@ function previewFrame(): FlightFrame | null {
   return frameOf(initialState(buildFlight(segs, 1)));
 }
 
-/** 本帧应该朝向的角度。永不返回 null：折跃/虫洞转场中保持进入前的朝向，
-    首段（含出发前的预览帧）直接用首段自身朝向 —— 否则舰头会停在默认 0°。 */
-function headingTarget(frame: FlightFrame): number {
-  const plan = current();
-  if (!plan) return shipHeading;
-  return headingForLeg(headingLegsOf(plan), frame.legIndex, frame.atTo, shipHeading);
-}
-
-/** 方案 → 已投影的航段朝向表。方案没变就复用，避免每帧重算。
-    星表里找不到的星保留占位项：跳过一个就会让后面的航段整体前移，
-    frame.legIndex 指到别的航段上，朝向直接取错。 */
-let headingLegsCache: { plan: RoutePlan; legs: HeadingLeg[] } | null = null;
-
-function headingLegsOf(plan: RoutePlan): HeadingLeg[] {
-  if (headingLegsCache && headingLegsCache.plan === plan) return headingLegsCache.legs;
-  // projectTopDown 给的是世界坐标（y 向上），headingWorldDeg 按北 0°/东 90° 算
-  const legs = buildHeadingLegs(segmentsOf(plan), (id) => {
-    const star = BY_ID.get(id);
-    return star ? projectTopDown(star) : null;
-  });
-  headingLegsCache = { plan, legs };
-  return legs;
-}
-
-/** 首次摆船/切页回来时直接对齐，不播转弯动画。 */
-function snapHeading(frame: FlightFrame): void {
-  shipHeading = headingTarget(frame);
-  headingLeg = frame.legIndex;
-}
-
 /** 尾焰强度：起飞淡入由 CSS 负责，这里是每帧目标值。 */
 function tailOf(frame: FlightFrame): number {
   if (!running || !flightActive()) return 0;
@@ -559,18 +531,6 @@ function tailOf(frame: FlightFrame): number {
 /** 舰载特效：尾焰强度/配色与护盾都来自 core 的纯函数，UI 只负责画。 */
 function updateShipFx(frame: FlightFrame): void {
   map?.setShipFx(shipFxOf(frame, peakSpeed, running && flightActive()));
-}
-
-function headingOf(frame: FlightFrame, dtSec = 0): number {
-  const target = headingTarget(frame);
-  if (headingLeg !== frame.legIndex) headingLeg = frame.legIndex;
-  if (dtSec > 0) {
-    // 约 0.4 秒转完；easeAngleDeg 走最短弧
-    shipHeading = easeAngleDeg(shipHeading, target, Math.min(1, dtSec / 0.4));
-  } else {
-    shipHeading = target;
-  }
-  return shipHeading;
 }
 
 function hideHud(): void {
@@ -677,8 +637,7 @@ export function place(): void {
   if (!frame) return;
 
   map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
-  snapHeading(frame);
-  map.placeFlight(frame, headingOf(frame));
+  map.placeFlight(frame);
   updateShipFx(frame);
 }
 
@@ -708,7 +667,7 @@ function solve(reset: boolean): CustomPlanReason | null {
   if (!ui) return null;
 
   // 起终点相同：没有“航线”可规划。选了系内目标就只飞系内（从恒星中心出发）。
-  if (fromId === toId) {
+  if (fromId === toId && !stops.length) {
     const inSystem = systemTarget() !== null;
     // 换语言也会走到这里：正在飞就别停表，只重刷面板
     if (reset || !flightActive()) {
@@ -735,6 +694,7 @@ function solve(reset: boolean): CustomPlanReason | null {
     (hole) => hole.kind !== "natural" && !canUseWormhole(hole.kind, account).ok,
   );
   const defaults = planRoutes(STARS, fromId, toId, {
+    waypoints: stops,
     radiusLy,
     wormholes: usable,
     excludedWormholes: excluded,
@@ -808,7 +768,7 @@ function renderPlans(): void {
   const shownDefault = expanded ? plans.slice(0, defaultCount) : plans.slice(0, Math.min(5, defaultCount));
   const cards: HTMLElement[] = [];
 
-  if (plans.length === 0 && fromId !== toId) {
+  if (plans.length === 0 && (fromId !== toId || stops.length)) {
     const empty = document.createElement("div");
     empty.className = "plan-empty";
     empty.textContent = t(ROUTE_MESSAGES.noPlans);
@@ -1145,7 +1105,7 @@ function renderInfo(): void {
     return;
   }
 
-  if (fromId === toId) {
+  if (fromId === toId && !stops.length) {
     ui.info.textContent = sameStarSystem()
       ? `${t(ROUTE_MESSAGES.inSystem)} · ${formatSystemDistance(systemDistanceAu(), "ly")}`
       : t(ROUTE_MESSAGES.sameStar);
@@ -1215,6 +1175,23 @@ export function goButtonState(
 }
 
 /** 开始/暂停/继续：三种状态共用一个按钮，文字短一点，窄面板里不折行。 */
+function refreshStops(): void {
+  if (!ui) return;
+  const busy = locked() || sysTimer !== null;
+  const en = isEnglish();
+  const panel = document.getElementById("sim-stops")!;
+  const reason = selection.length ? (en ? "Clear manual gates to add waypoints" : "清除指定虫洞后可添加途经点") : "";
+  panel.hidden = busy && !stops.length;
+  stopEditor(panel, SORTED.map(s => s.id), stops, next => {
+    if (locked() || sysTimer !== null || selection.length) return;
+    stops = next;
+    restartRoute();
+  }, busy ? stops.map(nameOf).join(" → ") : reason);
+  for (const field of [ui.from, ui.to, ui.sub, ui.radius]) field.disabled = busy;
+  document.getElementById("wormhole-panel")!.hidden = !!stops.length;
+  ui.call.disabled = busy || (!!stops.length && !plans.length);
+}
+
 function setGoLabel(): void {
   if (!ui) return;
   const state = goButtonState(raf !== null, flightActive(), sysTimer !== null);
@@ -1223,7 +1200,8 @@ function setGoLabel(): void {
     : state.key === "resume"
       ? (isEnglish() ? "Resume" : "继续")
       : (isEnglish() ? "Start" : "开始");
-  ui.go.disabled = state.disabled;
+  refreshStops();
+  ui.go.disabled = state.disabled || (!!stops.length && !plans.length);
   // 系内过渡的 900ms 里整个方案已经飞完，跳过没有意义，跟着主按钮一起置灰
   if (ui.hudSkip) ui.hudSkip.disabled = sysTimer !== null;
 }
@@ -1347,6 +1325,7 @@ function isNaturalStep(step: WormholeStep): boolean {
 /** 虫洞序列区：每行 [序号][图标][名称 A→B][上移][下移][移除] + 添加虫洞下拉 + 生成/清除按钮。 */
 function renderWormholeList(): void {
   if (!ui) return;
+  refreshStops();
   const en = isEnglish();
   const rows: HTMLElement[] = [];
   if (selection.length === 0) {
@@ -1426,6 +1405,11 @@ function afterSelectionChange(): void {
 
 /** 地图上点虫洞图标：点一端 = 以这一端为入口；再点另一端换方向；再点同端取消。 */
 function toggleWormhole(id: string, side: WormholeEntrySide): void {
+  if (stops.length) {
+    message = { zh: "请先移除途经点再指定虫洞，原路线已保留。", en: "Remove waypoints before selecting manual gates. Route kept." };
+    renderInfo();
+    return;
+  }
   if (locked()) return;
   const hole = wormholeOf(id);
   if (!hole) return;
@@ -1565,6 +1549,7 @@ function renderAll(): void {
   renderInfo();
   renderLegend();
   renderWormholeList();
+  setGoLabel();
 }
 
 function fillSelects(): void {
@@ -1635,7 +1620,6 @@ function revealAdventure(skip = false): void {
   adventureReveal.revealed = true;
   fstate = revealedState(adventureReveal.plan, adventureReveal.segments, flight!.seed, skip);
   flight = fstate.flight;
-  headingLegsCache = null;
   const book = loadBook();
   if (book.current?.status === "flying") {
     commitBook({ ...book, current: { ...book.current, landedAt: adventureReveal.exitId } });
@@ -1686,7 +1670,7 @@ function tick(ts: number): void {
   if (mode === "system") {
     sysView?.frame(frame, tailOf(frame));
   } else {
-    map?.placeFlight(frame, headingOf(frame, dt), dt);
+    map?.placeFlight(frame, dt);
     updateShipFx(frame);
   }
   renderHud(frame);
@@ -1758,7 +1742,6 @@ function beginFlight(): void {
   renderInfo();
 
   // 游隙冒险路线：出发时用出发时间作种子抽出口，整条路线就此固定；重新出发才重抽。
-  headingLegsCache = null;
   adventureReveal = null;
   if (plan.kind === "adventure" && plan.adventure) {
     const adv = plan.adventure;
@@ -1795,8 +1778,7 @@ function beginFlight(): void {
 
   const frame = frameOf(fstate);
   map?.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
-  snapHeading(frame);
-  map?.placeFlight(frame, headingOf(frame));
+  map?.placeFlight(frame);
   updateShipFx(frame);
   showHud(frame);
   startLoop();
@@ -1823,8 +1805,7 @@ function skipFlight(): void {
   if (mode === "system") {
     sysView?.frame(frame, 0);
   } else {
-    snapHeading(frame);
-    map?.placeFlight(frame, headingOf(frame));
+    map?.placeFlight(frame);
     map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   }
   // 终点在恒星系内：跳过星际段就接上系内段，别直接报抵达
@@ -1871,7 +1852,6 @@ function arrive(): void {
 
   const book = loadBook();
   const finished = arriveVoyage(book, Date.now());
-  if (book.current?.status === "flying" && book.current.mode === "simulation") recordArrival(finished.history[0]);
   commitBook(finished);
   renderInfo();
 }
@@ -1927,9 +1907,9 @@ export function planFromSearch(starId: string, targetId: string, origin: boolean
   const nextFrom = origin ? starId : fromId;
   const nextTo = origin ? toId : starId;
   const nextSub = origin ? subId : targetId;
-  if (nextFrom === nextTo && !nextSub) return "same";
+  if (nextFrom === nextTo && !nextSub && !stops.length) return "same";
   const changed = nextFrom !== fromId || nextTo !== toId || nextSub !== subId;
-  if (changed && !replace && (selection.length || selected !== 0 || subId || fromId !== "sun" || toId !== "sirius")) {
+  if (changed && !replace && (stops.length || selection.length || selected !== 0 || subId || fromId !== "sun" || toId !== "sirius")) {
     return "confirm";
   }
   if (changed) {
@@ -1963,13 +1943,16 @@ export function restoreVoyageRoute(
   nextTo: string,
   nextSub: string | undefined,
   planKind: string,
+  via: string[] = [],
 ): void {
   if (locked() || sysTimer !== null) return;
   if (!BY_ID.has(nextFrom) || !BY_ID.has(nextTo)) return;
 
   restoring = true;
   try {
-    const sameTarget = fromId === nextFrom && toId === nextTo && (nextSub ?? "") === subId;
+    const sameStops = stops.join("|") === via.join("|");
+    stops = [...via];
+    const sameTarget = sameStops && fromId === nextFrom && toId === nextTo && (nextSub ?? "") === subId;
     if (!sameTarget) {
       chooseFrom(nextFrom);
       chooseTo(nextTo);
@@ -2120,7 +2103,7 @@ export function initRoute(): void {
   sub.addEventListener("change", () => {
     subId = sub.value;
     // 同星起终点：方案区、航段和系内视图都要跟着换目标重来
-    if (fromId === toId) {
+    if (fromId === toId && !stops.length) {
       restartRoute();
       return;
     }
@@ -2134,8 +2117,8 @@ export function initRoute(): void {
   });
 
   call.addEventListener("click", () => {
-    if (loadBook().current?.mode === "official") {
-      message = { zh: "请先在首页返回星舰，完成正式航行。", en: "Finish your official flight via My ship first." };
+    if (simulationBlocked()) {
+      message = { zh: "请先切回原账户处理当前订单，正式航行可从首页返回星舰。", en: "Finish the active order on its original account. Use My ship for official flights." };
       renderInfo();
       return;
     }
@@ -2146,8 +2129,8 @@ export function initRoute(): void {
 
   // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
-    if (loadBook().current?.mode === "official") {
-      message = { zh: "请先在首页返回星舰，完成正式航行。", en: "Finish your official flight via My ship first." };
+    if (simulationBlocked()) {
+      message = { zh: "请先切回原账户处理当前订单，正式航行可从首页返回星舰。", en: "Finish the active order on its original account. Use My ship for official flights." };
       renderInfo();
       return;
     }
