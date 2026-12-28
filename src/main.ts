@@ -1,3 +1,4 @@
+import { peekOperations } from "./core/operations-db";
 import { initOperations } from "./ui/operations";
 import { recoverArrival } from "./core/orders";
 import { initHarbor } from "./ui/harbor";
@@ -11,7 +12,7 @@ import { clearLegacyBoarding } from "./core/boarding";
 import { initializeNavigation } from "./core/navigation.ts";
 import { ensureSchema } from "./core/store.ts";
 import { installErrorHandlers } from "./ui/errors.ts";
-import { RANK_ROWS } from "./data/sample";
+import { initTimeline } from "./ui/timeline";
 import { initGreeting } from "./ui/greeting";
 import { initLang } from "./ui/lang";
 import { bootReady } from "./ui/loading";
@@ -27,21 +28,6 @@ import { initShipPicker } from "./ui/ships";
 import { initSky, revealSky } from "./ui/sky";
 import { initVoyageOrders } from "./ui/voyage";
 import { initWallet, showWallet } from "./ui/wallet";
-
-/** 扫星榜的示例行由数据生成，避免示例数字散落在 HTML 里。 */
-function renderRanks(): void {
-  const host = document.querySelector<HTMLElement>("#rank-list");
-  if (!host) return;
-
-  host.replaceChildren(
-    ...RANK_ROWS.map(({ rank, name, visited, total }) => {
-      const row = document.createElement("div");
-      row.className = "box";
-      row.textContent = `${rank}　${name}　　${visited} / ${total}`;
-      return row;
-    }),
-  );
-}
 
 /** 空闲时再跑（首帧之后的非关键初始化）。没有 requestIdleCallback 就退化成 setTimeout。 */
 function idle(fn: () => void): void {
@@ -75,8 +61,11 @@ if (navigator.locks) {
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
 } else startApplication();
 
+import { initAppearance } from "./ui/appearance";
+
 function startApplication() {
   ensureSchema();
+  initAppearance();
   recoverArrival();
   initializeNavigation();
 
@@ -86,7 +75,7 @@ function startApplication() {
   // 登舰资格不落盘：清掉老版本可能留在 account 里的 boarding 字段
   timed("init:boarding", () => clearLegacyBoarding());
 
-  timed("init:ranks", () => renderRanks());
+  timed("init:ranks", initTimeline);
 
   // 先装星舰库：星图首帧就要知道当前用的是哪艘舰
   timed("init:ships", () => initShipPicker());
@@ -110,7 +99,7 @@ function startApplication() {
   // 远景星空要先挂上：#sky 是镜头回调的目标，星图首帧就会用到
   timed("init:sky", () => initSky());
 
-  timed("init:route", () => initRoute());
+  timed("init:route", () => initRoute(peekOperations));
 
   // 首页四件套里的三件：问候语、地址栏、航程订单
   timed("init:greeting", () => initGreeting());

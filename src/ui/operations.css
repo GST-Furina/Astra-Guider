@@ -202,3 +202,23 @@
 #ops14 .rescue progress {accent-color:#76e6d1}
 #ops14 .rescue output {color:#a6efff;font-variant-numeric:tabular-nums}
 @media(max-width:1060px){#ops14 .opstabs button {padding-inline:8px;margin-inline:0}}
+#ops14 .bay {padding:10px 14px;margin:10px 0;background:#08172599;border:1px solid #afdfff24;border-left:3px solid #78b6de;border-radius:12px}
+#ops14 .bay.occupied {border-left-color:#78e4c7}
+#ops14 .bay.due {border-left-color:#f7be75}
+#ops14 .bay.due .pair:first-child b {color:#ffd392}
+#ops14 .bay .pair {padding:3px 0}
+#ops14.lab {border-color:#e9b96990}
+#ops14.lab .opsh span {color:#ffd28b;font-weight:650}
+#ops14 .labpair {display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+#ops14 .labpair > * {min-width:0}
+#ops14 [data-op=labReset] {color:#ffb5a7;border-color:#ed968955}
+#ops14 [data-op=labReset]:hover {background:#542d32}
+
+#ops14 .rendezvous { grid-column: 1 / -1; min-width: 0; }
+#ops14 .rendezvous section { display: grid; gap: 8px; }
+#ops14 .rendezvous button { justify-self: start; }
+#ops14 .pickup-progress { display: flex; gap: 14px; align-items: center; margin: 10px 0; }
+#ops14 .pickup-progress progress { flex: 1; min-width: 50px; }
+#ops14 :is(.pickup-progress,.meeting-status) { font-variant-numeric: tabular-nums; }
+#ops14 article[data-phase=pickup] :is(.job-meter,.opspath) { display: none; }
+#ops14 .meeting-status { border-top: 1px solid var(--rim); padding-top: 10px; margin-top: 10px; }

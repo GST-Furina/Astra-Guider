@@ -154,3 +154,18 @@ test("模拟订单与舰位按账户隔离，不能跨账户取消或清理", ()
   data.set("astra:account", '{"accountNo":"a"}');
   assert.equal(loadBook().history.length, 1);
 });
+
+test("unowned live voyages stay unclassified and cannot acquire the signed-in owner",()=>{
+  const data=setup();
+  const old=startVoyage(emptyBook(),route,42);
+  delete old.current!.owner;
+  data.set("astra:orders",JSON.stringify(old));
+  assert.equal(loadBook().current,null);
+  saveBook({...old,current:{...old.current!,owner:"a",mode:"simulation"}});
+  assert.equal(loadBook().current,null);
+  saveBook(startVoyage(emptyBook(),{...route,owner:"a",mode:"simulation"},123));
+  const book=JSON.parse(data.get("astra:orders")!);
+  assert.equal(book.current.owner,"a");
+  assert.equal(book.history[0].id,old.current!.id);
+  assert.equal(book.history[0].owner,undefined);
+});

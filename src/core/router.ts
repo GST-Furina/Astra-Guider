@@ -5,7 +5,8 @@
 import { distanceLy, type Star } from "./coords.ts";
 
 /** 折跃单段上限（光年）。超过这个距离只能巡航或走虫洞。 */
-export const FOLD_MAX_LY = 5;
+import { drives } from "./flight-rules.ts";
+export const FOLD_MAX_LY = drives.atlas.range;
 
 export type SegmentType = "cruise" | "fold" | "wormhole";
 
@@ -95,6 +96,7 @@ export interface RouteOptions {
   wormholes?: Wormhole[] | null;
   /** 是否允许折跃，默认 true；planWithWormholes 的「只允许巡航」连接段会传 false */
   allowFold?: boolean;
+  drive?: keyof typeof drives;
 }
 
 export interface Edge {
@@ -142,7 +144,7 @@ function buildGraph(stars: Star[], options: RouteOptions): Map<string, Edge[]> {
       }
 
       // 折跃：星舰自带短距瞬移，不看半径，只看 5 光年上限
-      if (options.allowFold !== false && d <= FOLD_MAX_LY) {
+      if (options.allowFold !== false && d <= drives[options.drive??"atlas"].range) {
         graph.get(a.id)?.push({ to: b.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
         graph.get(b.id)?.push({ to: a.id, type: "fold", distanceLy: d, spanLy: d, wormholeCost: 0 });
       }

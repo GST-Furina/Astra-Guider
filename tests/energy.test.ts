@@ -1,3 +1,4 @@
+import { yardPlan, yardToken } from "../src/core/yard.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cr, execute, fresh, quote, type State } from "../src/core/operations.ts";
@@ -105,11 +106,13 @@ test("维修险不被无效整备消耗，随舰记录实际维修",()=>{
   assert.throws(()=>step(s,"repair"));
   s.fleet[0].health=70;
   s.fleet[0].age=41;
-  const done=step(s,"repair");
+  const q=yardPlan(s,0,3);
+  const pending=execute(s,{op:"repair",yardQuote:yardToken(q),confirm:true},3);
+  const done=execute(pending,{op:"finishYard",n:q.id,confirm:true},3+q.ms);
   assert.equal(done.balance,s.balance);
   assert.equal(done.fleet[0].health,100);
   assert.equal(done.fleet[0].age,0);
   assert.equal(done.fleet[0].insured,false);
-  assert.deepEqual(done.fleet[0].services,[{at:3,age:41,health:70,covered:true,fee:0n}]);
+  assert.deepEqual(done.fleet[0].services,[{at:3+q.ms,order:q,age:41,health:70,covered:true,fee:0n}]);
   assert.throws(()=>step(done,"repair"));
 });

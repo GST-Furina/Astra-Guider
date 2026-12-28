@@ -28,21 +28,21 @@ body:has(main[data-page="home"]) {
   }
   #brand { left: 2.6vw; top: var(--top); font: 400 clamp(17px,2.1vw,44px)/1.4 Arial, sans-serif; letter-spacing: -.045em; }
   #projection { left: 2.5vw; bottom: 2.8vh; font-size: clamp(11px,.78vw,16px); color: #c1cfe4; }
-  #nav, #quick, #home #map-tools, #searchbar {
+  #nav:where(:not(.ag-retiring)), #quick, #home #map-tools, #searchbar {
     border: var(--edge); border-radius: 64px;
     background: var(--glass); backdrop-filter: blur(19px) saturate(1.1);
     box-shadow: inset 1px 1px 1px #ffffff54, inset -1px -1px 3px #ffffff21, inset 0 0 1.5vw #fff2, 0 4px 18px #0004;
   }
-  #nav, #quick { display: flex; padding: 1px; gap: 0; justify-content: space-around; align-items: center; }
-  #nav.mini { width: clamp(48px,4.35vw,88px); }
-  #nav { left: 1.3vw; top: 14.5%; transform: none; width: clamp(48px,4.35vw,88px); height: clamp(222px,21vw,68vh); }
-  #nav span, #nav #fold, #nav #lang, #rail, #profile-link #greeting { display: none; }
-  #nav .b, #quick button {
+  #nav:where(:not(.ag-retiring)), #quick { display: flex; padding: 1px; gap: 0; justify-content: space-around; align-items: center; }
+  #nav:where(:not(.ag-retiring)).mini { width: clamp(48px,4.35vw,88px); }
+  #nav:where(:not(.ag-retiring)) { left: 1.3vw; top: 14.5%; transform: none; width: clamp(48px,4.35vw,88px); height: clamp(222px,21vw,68vh); }
+  #nav:where(:not(.ag-retiring)) span, #nav:where(:not(.ag-retiring)) #fold, #nav:where(:not(.ag-retiring)) #lang, #rail:where(:not(.ag-retiring)), #profile-link #greeting { display: none; }
+  #nav:where(:not(.ag-retiring)) .b, #quick button {
     display: grid; place-items: center; width: 100%; height: 100%; padding: 0; background: none; border-radius: 50%;
   }
-  #nav .b i, #quick img, #map-tools img { width: var(--icon); height: var(--icon); }
-  #nav .b i { background: white; mask: var(--glyph) center/contain no-repeat; transform: none; }
-  #nav i svg { display: none; }
+  #nav:where(:not(.ag-retiring)) .b i, #quick img, #map-tools img { width: var(--icon); height: var(--icon); }
+  #nav:where(:not(.ag-retiring)) .b i { background: white; mask: var(--glyph) center/contain no-repeat; transform: none; }
+  #nav:where(:not(.ag-retiring)) i svg { display: none; }
   [data-p="home"] { --glyph: url('/atlas/House.svg'); }
   [data-p="route"] { --glyph: url('/atlas/Path.svg'); }
   [data-p="rank"] { --glyph: url('/atlas/GlobeHemisphereWest.svg'); }
@@ -91,7 +91,7 @@ body:has(main[data-page="home"]) #home #orders-pop button { pointer-events: auto
 body:has(main[data-page="home"]) #home #orders-pop button:hover { background: #29455c; }
 body:has(main[data-page="home"]) #home #searchbar:focus-within { border-color: #9eeaff; }
 
-body:has(main[data-page="route"]) :is(#nav,#rail,#route-panel) {
+body:has(main:is([data-page="route"],.ag-route-return)) :is(#nav,#rail,#route-panel) {
   background: rgb(20 30 49 / 88%);
   border-color: #ffffff42;
   box-shadow: inset 1px 1px 1px #ffffff35, inset 0 0 18px #ffffff0c, 0 4px 18px #0004;

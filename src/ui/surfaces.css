@@ -1,0 +1,139 @@
+/* Shared surfaces for the library, ranks, profile and wallet. */
+body:has(main:not([data-page="home"],[data-page="route"])) {
+  --bg:#e4edf5;
+  --panel:#f9fcff;
+  --line:#bdcedd;
+  --ink:#102d44;
+  --mute:#46617a;
+  --go:#075d80;
+  --tint:#d8edf7;
+  font-family:system-ui,"Microsoft YaHei",sans-serif;
+  --veil:linear-gradient(120deg,#eaf3faf0,#c7ddebdf);
+  background:var(--veil),
+             url(/starmap-2020-2560.webp) center/cover;
+  & :is(#nav,#rail) {
+    background:color-mix(in srgb,var(--panel) 56%,transparent);
+    box-shadow:0 0 0 1px var(--line);
+  }
+  & #nav button {border-radius:12px}
+  & section.on {gap:16px;padding-block:24px}
+  & .box {
+    border:1px solid color-mix(in srgb,var(--line) 75%,transparent);
+    background:linear-gradient(120deg,#ffffff0e,transparent 70%),color-mix(in srgb,var(--panel) 88%,transparent);
+    border-radius:18px;
+    padding:clamp(14px,1.6vw,24px);
+    box-shadow:inset 0 1px #ffffff38,0 6px 24px #0313210a;
+  }
+  & :is(h1,#fleet h2) {
+    display:flex; align-items:center;gap:12px;
+    font:600 21px/1.5 system-ui;letter-spacing:.04em;
+  }
+  & :is(#me,#rank,#wallet,#fleet) :is(h1,.ship-head h2):not(#me h2)::before {
+    content:"";width:38px;height:38px;background:var(--art) center/30px no-repeat,radial-gradient(circle,#193753 42%,#284967 69%,transparent 71%);
+    filter:drop-shadow(0 1px 2px #03132766);
+  }
+  & #fleet {--art:url(/atlas/astral-ships.svg)}
+  & #me {--art:url(/atlas/astral-me.svg)}
+  & #wallet {--art:url(/atlas/astral-wallet.svg)}
+  & #rank {--art:url(/atlas/astral-rank.svg)}
+  & :is(.ship-card,.pick,select) {border-radius:11px}
+  & .pick {margin:3px 4px 3px 0}
+  & #me label.row {margin:10px 0;justify-content:space-between;max-width:460px}
+  & #me select {padding:7px 12px;width:min(210px,100%);border:1px solid var(--line);background:var(--panel)}
+  & :is(.pick,.ship-card,select):enabled:hover {
+    border-color:var(--go);box-shadow:0 0 0 3px color-mix(in srgb,var(--go) 10%,transparent);
+  }
+}
+#ops14[open]:not(.maxed),#harbor[open] {border-radius:22px}
+#ops14[open] {--aqua:#b1e8ff;--rim:#badbff33}
+#harbor[open] :is(header,footer) {background:linear-gradient(115deg,#1b334b,#0d1e31)}
+#harbor[open] :is(button,select),#ops14[open] .bridge-card button,#route-panel .pick {border-radius:11px}
+:is(#ops14,#harbor,#route-panel,main,#nav,#rail) :is(button,select):focus-visible {
+  outline:2px solid currentColor;outline-offset:2px;
+}
+@media(prefers-reduced-motion:no-preference){
+  :is(#ops14,#harbor,main) :is(.pick,select,.bridge-link button,#harbor button){
+    transition:background-color .16s,border-color .16s,box-shadow .16s;
+  }
+}
+
+/* Projection emblem belongs to the workspace header, never the launch button. */
+@container bridge (min-width: 880px) {
+  #ops14[open] .opsh strong::before {
+    content:"";
+    display:inline-block;
+    vertical-align:middle;
+    width:50px;
+    height:36px;
+    margin-right:12px;
+    background:url(/atlas/astrogation.svg) center/contain no-repeat;
+  }
+}
+#orbit-folder .ag-core + p + .ag-ring::before {
+  content:"";
+  position:absolute;
+  inset:-27%;
+  border-radius:50%;
+  background:repeating-conic-gradient(#b7d6ef60 0deg .15deg,transparent .15deg 2deg);
+  mask:radial-gradient(closest-side,transparent 96%,black 96.5%);
+}
+
+#rank-list .timeline-summary {
+  color:#eff8ff;
+  background:linear-gradient(105deg,#091729fa,#112d4ca8),url(/starmap-2020-2560.webp) center/cover;
+  padding:28px;
+}
+.timeline-summary strong {font-size:20px}
+.timeline-summary p {margin:8px 0 0;color:#c4dae9}
+#rank-list h2 {font-size:16px;margin:10px 0 0}
+#rank-list details.box {padding:0}
+#rank-list summary {cursor:pointer;padding:16px 20px;border-radius:18px}
+#rank-list summary:hover {background:var(--tint)}
+#rank-list summary span {float:right;color:var(--go)}
+#rank-list ol {list-style:none;padding:0 20px;margin:0}
+#rank-list li {display:flex;flex-wrap:wrap;gap:8px 24px;padding:12px 0;border-top:1px solid var(--line)}
+#rank-list time,#rank-list small {color:var(--mute)}
+
+/* Match the map controls to their Dock entries without changing map geometry. */
+#route-panel .panel-head strong,
+#harbor[open] header strong {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font:600 16px/1.3 system-ui,"Microsoft YaHei",sans-serif;
+}
+#route-panel .panel-head strong::before,
+#harbor[open] header strong::before {
+  content:"";
+  flex:none;
+  width:26px;
+  height:26px;
+  background:url(/atlas/astral-route.svg) center/contain no-repeat;
+}
+#harbor[open] header strong::before {background-image:url(/atlas/astral-port.svg)}
+#route-panel .panel-head {
+  border-bottom:1px solid #badbff30;
+  padding-bottom:8px;
+}
+#route-panel .panel-body .ctl:has(#radius) {
+  grid-column:1 / -1;
+  display:grid;
+  grid-template-columns:1fr auto;
+  align-items:center;
+}
+#route-panel #radius-out {grid-area:1 / 2;color:var(--go)}
+#route-panel #radius {grid-column:1 / -1;margin:0;accent-color:var(--go)}
+#route-panel select {border-radius:11px}
+#harbor[open] {color-scheme:dark}
+#harbor[open] header {padding-block:9px;border-bottom:1px solid #badbff30}
+#harbor[open] #leave-port {width:34px;height:34px;padding:0;font-size:20px}
+#harbor[open] footer {border-top:1px solid #badbff30}
+#harbor[open] output {color:#cfe8fa;padding-bottom:0}
+#harbor[open] #official-stops {margin:8px 0}
+#harbor[open] button[aria-pressed=true] {background:#245271;color:#eaf9ff}
+:is(#harbor[open],#route-panel) :is(button,select):enabled:hover {
+  border-color:#99dfff;
+  box-shadow:inset 0 0 0 1px #99dfff55;
+}
+:is(#harbor[open],#route-panel) button:enabled:active {filter:brightness(.87)}
+#route-panel #radius:focus-visible {outline:2px solid var(--go);outline-offset:2px}

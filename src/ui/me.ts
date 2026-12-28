@@ -11,7 +11,7 @@ import { appVersion, buildDiagnostics, copyText } from "./errors.ts";
 import { onLangChange, t } from "./lang.ts";
 import { openIdentity } from "./identity.ts";
 import { refreshQualifications } from "./qualification.ts";
-import { clearSubscribeLog, refreshSubscribe } from "./subscribe.ts";
+import { clearSubscribeLog, refreshSubscribe, watchMembership } from "./subscribe.ts";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -123,6 +123,7 @@ function refreshAll(): void {
 }
 
 export function initMe(): void {
+  watchMembership();
   refreshAll();
   onLangChange(refreshAll);
   document.addEventListener("astra:page", (event) => {

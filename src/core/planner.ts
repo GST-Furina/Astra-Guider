@@ -50,6 +50,7 @@ export interface RoutePlan {
 }
 
 export interface PlannerOptions {
+  drive?:RouteOptions["drive"];
   waypoints?: readonly string[];
   radiusLy: number;
   /** 当前可用的虫洞（由调用方按权限过滤：stable，以及有权限时的 restricted） */
@@ -349,6 +350,7 @@ export type CustomPlanReason =
   | "loop";
 
 export interface CustomPlannerOptions {
+  drive?:RouteOptions["drive"];
   radiusLy: number;
   /** 当前可用的虫洞（已由 access.ts 过滤：stable，以及有权限时的 restricted） */
   availableWormholes: Wormhole[];
@@ -535,7 +537,7 @@ export function planWithWormholes(
 
   if (natural) {
     // 冒险路线：先拼到游隙入口（默认允许折跃），再为每个可达出口拼出出口之后的路段
-    const baseOptions: RouteOptions = { radiusLy: options.radiusLy, wormholes: null, allowFold: true };
+    const baseOptions: RouteOptions = { radiusLy: options.radiusLy, drive:options.drive, wormholes: null, allowFold: true };
     const segments: Segment[] = [];
     const visited = new Set<string>([fromId]);
     let cursor = fromId;
@@ -568,7 +570,7 @@ export function planWithWormholes(
     const entryVisited = new Set(visited);
 
     const candidates: AdventureCandidate[] = [];
-    const suffixRouteOptions: RouteOptions = { radiusLy: options.radiusLy, wormholes: gateList, allowFold: true };
+    const suffixRouteOptions: RouteOptions = { radiusLy: options.radiusLy, drive:options.drive, wormholes: gateList, allowFold: true };
     for (const exitId of natural.exits ?? []) {
       if (exitId === natural.from || !known.has(exitId)) continue;
       if (entryVisited.has(exitId)) continue;
@@ -629,6 +631,7 @@ export function planWithWormholes(
     const routeOptions: RouteOptions = {
       radiusLy: options.radiusLy,
       wormholes: variant.gates ? gateList : null,
+      drive:options.drive,
       allowFold: variant.allowFold,
     };
     const { segments, loop } = assembleFixed(

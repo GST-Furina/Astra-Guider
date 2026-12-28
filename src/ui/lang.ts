@@ -49,6 +49,11 @@ function applyLang(next: Lang): void {
   const label = document.querySelector<HTMLElement>("#lang span");
   if (label) label.textContent = current === "en" ? "中文" : "EN";
 
+  const button = document.querySelector<HTMLButtonElement>("#lang");
+  if (button) {
+    button.title = current === "en" ? "Switch to Chinese" : "切换至英文";
+    button.setAttribute("aria-label", button.title);
+  }
   writeStored(LANG_KEY, current);
   listeners.forEach((listener) => listener());
 }

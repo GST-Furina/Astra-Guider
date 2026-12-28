@@ -1,4 +1,4 @@
-/* 界面文案与扫星榜示例数据。
+/* 界面文案。
    星表、虫洞已换成真实数据（src/data/stars.json、wormholes.json），
    原来的三条假路线与示意「路况」已删除。 */
 
@@ -7,20 +7,6 @@ export interface Bilingual {
   zh: string;
   en: string;
 }
-
-/** 扫星榜示例行：名次 / 舰长名 / 已访问区域数 / 总访问次数。 */
-export interface RankRow {
-  rank: number;
-  name: string;
-  visited: number;
-  total: number;
-}
-
-export const RANK_ROWS: RankRow[] = [
-  { rank: 1, name: "Nova", visited: 12, total: 40 },
-  { rank: 2, name: "Orion", visited: 9, total: 31 },
-  { rank: 3, name: "Vega", visited: 7, total: 18 },
-];
 
 /** 路线页的固定文案。带名字的文案在 route.ts 里按实际终点拼。 */
 export const ROUTE_MESSAGES = {

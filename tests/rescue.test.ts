@@ -1,3 +1,4 @@
+import { yardPlan, yardToken } from "../src/core/yard.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { available, cr, execute, fresh, quote, type State } from "../src/core/operations.ts";
@@ -108,10 +109,12 @@ test("维修险排除已有损伤，只赔一次，保留旧保单",()=>{
   const a=execute(s,{op:"cover"},3);
   assert.equal(repairQuote(a.fleet[0]).benefit,0n);
   a.fleet[0].health=90;
-  const b=execute(a,{op:"repair"},4);
+  const q=yardPlan(a,0,4);
+  const pending=execute(a,{op:"repair",confirm:true,yardQuote:yardToken(q)},4);
+  const b=execute(pending,{op:"finishYard",n:q.id,confirm:true},4+q.ms);
   assert.equal(b.balance,a.balance-cr(0.1));
   assert.equal(b.log.find(x=>x.claim)?.claim?.benefit,cr(0.9));
-  assert.throws(()=>execute(b,{op:"repair"},5));
+  assert.throws(()=>yardPlan(b,0,b.clock+1));
   s.fleet[0].insured=true;
   assert.equal(repairQuote(s.fleet[0]).benefit,cr(0.1));
 });

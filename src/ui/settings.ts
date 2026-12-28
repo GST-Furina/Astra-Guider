@@ -1,7 +1,7 @@
 /* 设置页：距离单位与深浅色。
    单位状态放在这里，路线页只读取，不反向依赖设置页的 DOM。 */
 
-import { readStored, readStoredChoice, writeStored } from "../core/store.ts";
+import { readStoredChoice, writeStored } from "../core/store.ts";
 import type { DistanceUnit } from "../core/units";
 
 export interface SettingsHooks {
@@ -12,7 +12,7 @@ export interface SettingsHooks {
 }
 
 const UNIT_KEY = "unit";
-const THEME_KEY = "theme";
+
 const SHIP_SIZE_KEY = "shipSize";
 
 export type ShipSize = "small" | "medium" | "large";
@@ -38,24 +38,7 @@ export function getShipPx(): number {
   return SHIP_SIZE_PX[shipSize];
 }
 
-function toggleTheme(): void {
-  const root = document.documentElement;
-  const isDark = root.dataset.theme
-    ? root.dataset.theme === "dark"
-    : window.matchMedia("(prefers-color-scheme: dark)").matches;
-
-  const next = isDark ? "light" : "dark";
-  root.dataset.theme = next;
-  writeStored(THEME_KEY, next);
-}
-
 export function initSettings(hooks: SettingsHooks): void {
-  // 坏数据/老版本存的值一律忽略，回落到默认（单位 ly、主题跟随系统）。
-  const storedTheme = readStored(THEME_KEY);
-  if (storedTheme === "dark" || storedTheme === "light") {
-    document.documentElement.dataset.theme = storedTheme;
-  }
-
   const select = document.querySelector<HTMLSelectElement>("#unit");
   if (select) {
     select.value = unit;
@@ -84,6 +67,4 @@ export function initSettings(hooks: SettingsHooks): void {
       }
     });
   }
-
-  document.querySelector("#theme")?.addEventListener("click", toggleTheme);
 }

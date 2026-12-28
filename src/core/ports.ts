@@ -1,4 +1,5 @@
-import { capacity, fuelCapacity, fuelReserve, fuelPrice, powerPrice, kg6, gwh } from "./energy.ts";
+import { batteryLimit, tankLimit } from "./equipment.ts";
+import { fuelReserve, fuelPrice, powerPrice, kg6, gwh } from "./energy.ts";
 import type { State } from "./operations.ts";
 
 // Local simulation. Price factors are percentages, rates are per demo second.
@@ -12,11 +13,22 @@ export const ports = [
 export interface Stock { day:number; fuel:number; power:number }
 export type Fill = "both" | "fuel" | "power" | "reserve" | "small";
 export interface PortOrder {
+  vesselKey?:string;
   id:number; ship:number; port:string; name:string; start:number; ms:number;
   fuel:number; power:number; region:number; demand:number; day:number;
+  destination?:string; freight?:bigint; delay?:number;
+  contractUntil?:number;
   fuelCost:bigint; powerCost:bigint; price:bigint;
 }
 export const portJob = (s:State,i:number) => s.portOrders?.find(o=>o.ship===i);
+export function portIssue(s:State,o:PortOrder) {
+  const v=s.fleet[o.ship];
+  return !v || v.dock!==(o.destination??o.port) || v.stored || !!v.offer || !!v.retire ||
+    (!!o.vesselKey && (v.asset??v.serial)!==o.vesselKey) ||
+    kg6(v.gift+v.bought+o.fuel)>tankLimit(v) || gwh(v.power+o.power)>batteryLimit(v) ||
+    s.jobs.some(j=>j.ship===o.ship) || !!s.yardOrders?.some(y=>y.ship===o.ship) ||
+    !!s.rescues?.some(r=>r.ship===o.ship || r.helper===o.ship);
+}
 export function market(s:State,id:string,now:number) {
   const p=ports.find(p=>p.id===id);
   if (!p) return;
@@ -24,7 +36,7 @@ export function market(s:State,id:string,now:number) {
   const old=s.stocks?.[id];
   const stock=old?.day===day ? old : {day,fuel:p.fuel,power:p.power};
   const level=Math.min(stock.fuel/p.fuel,stock.power/p.power);
-  const demand=level<0.25 ? 120 : level<0.5 ? 110 : 100;
+  const demand=(s.contracts?.[id]??0)>now ? 100 : level<0.25 ? 120 : level<0.5 ? 110 : 100;
   const price=(base:bigint)=>(base*BigInt(p.region*demand)+5000n)/10000n;
   return {p,stock,demand,price};
 }
@@ -45,25 +57,34 @@ export function nearestPort(s:State,from:string,now:number,distance:(a:string,b:
   return best;
 }
 
-export function planPort(s:State,i:number,fill:Fill,now:number):PortOrder {
-  const v=s.fleet[i], m=v && market(s,v.dock,now);
+export function planPort(s:State,i:number,fill:Fill,now:number,source?:string,delay=0,route?:(from:string,to:string)=>number):PortOrder {
+  const v=s.fleet[i], m=v && market(s,source||v.dock,now);
+  if(!v||!ports.some(p=>p.id===v.dock)||![0,60000,300000,3600000].includes(delay))
+    throw Error("配送时段或站点无效 / Invalid delivery slot or port");
   if (!m || !["both","fuel","power","reserve","small"].includes(fill))
     throw Error("无适用的补给服务 / No applicable port service");
   const {stock,p,demand,price}=m;
-  const target=fill==="reserve" ? fuelReserve : fuelCapacity;
+  const target=fill==="reserve" ? fuelReserve : tankLimit(v);
   const fuel=fill==="power" ? 0 : Math.min(fill==="small"?1000:stock.fuel,stock.fuel,Math.max(0,kg6(target-v.gift-v.bought)));
-  const power=fill==="fuel" ? 0 : Math.min(fill==="small"?0.48:stock.power,stock.power,gwh(capacity-v.power));
+  const power=fill==="fuel" ? 0 : Math.min(fill==="small"?0.48:stock.power,stock.power,Math.max(0,gwh(batteryLimit(v)-v.power)));
   if (!fuel && !power) throw Error("已满足目标或库存不足 / Target reached or sold out");
   const fuelCost=price(fuelPrice(fuel)), powerCost=price(powerPrice(power));
   const ms=3000+Math.ceil(1000*Math.max(fuel/p.kgRate,power/p.gridRate));
-  return {id:s.rev+1,ship:i,port:p.id,name:v.name,start:now,ms,fuel,power,day:stock.day,
-    region:p.region,demand,fuelCost,powerCost,price:fuelCost+powerCost};
+  const cross=p.id!==v.dock;
+  const ly=cross?route?.(p.id,v.dock):0;
+  if(ly===undefined||!Number.isFinite(ly)||ly<0)throw Error("配送航线不可用 / No delivery route");
+  const freight=cross?BigInt(Math.ceil(100+ly*10+fuel/1000))*10000000000000n:0n;
+  const travel=cross?Math.ceil(5000+ly*1000):0;
+  return {id:s.rev+1,ship:i,vesselKey:v.asset??v.serial,port:p.id,name:v.name,start:now+delay,ms:ms+travel,fuel,power,day:stock.day,
+    delay,destination:v.dock,freight,
+    contractUntil:(s.contracts?.[p.id]??0)>now?s.contracts![p.id]:undefined,
+    region:p.region,demand,fuelCost,powerCost,price:fuelCost+powerCost+freight};
 }
 export function portToken(o:PortOrder) {
-  return [o.id,o.ship,o.port,o.day,o.fuel,o.power,o.price,o.ms].join("|");
+  return [o.id,o.ship,o.port,o.day,o.fuel,o.power,o.price,o.ms,o.region,o.demand,o.contractUntil,o.destination,o.delay,o.freight,o.vesselKey].join("|");
 }
 export function portFrame(o:PortOrder,now:number) {
   const elapsed=Math.max(0,now-o.start);
-  return {progress:Math.min(1,elapsed/o.ms),seconds:Math.ceil(Math.max(0,o.ms-elapsed)/1000),
+  return {progress:Math.min(1,elapsed/o.ms),seconds:Math.ceil(Math.max(0,o.ms+o.start-now)/1000),
     cancel:elapsed<3000,ready:elapsed>=o.ms};
 }

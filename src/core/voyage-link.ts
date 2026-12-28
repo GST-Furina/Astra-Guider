@@ -42,6 +42,6 @@ export function checkDeparture(s: State, dock: string) {
 }
 
 export function checkCommand(c: Command, active: boolean) {
-  if (active && ((c.op === "book" && c.mode !== "remote") || c.op === "issue" || c.op === "board"))
+  if (active && ((c.op === "book" && c.mode !== "remote") || ["meet","issue","returnExcess","buyPart","installPart","stripPart","sellPart","listPart","purchasePart","repairPart","collectParts","listShip","buyShip","demoSale"].includes(c.op) || c.op === "board"))
     throw Error("请先完成旧版正式航程 / Finish the legacy voyage first");
 }

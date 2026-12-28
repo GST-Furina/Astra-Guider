@@ -21,6 +21,40 @@ export async function shellSmoke(page, cdp, session, check) {
   await move(390);
   check("移动唤醒", !(await quiet()));
   await shot("home");
+  check("首页仅显示新版导航", await page.eval(`["nav","quick","brand","profile-link","map-tools"].every(id=>!document.getElementById(id).offsetWidth)
+    && document.querySelectorAll('#liquid-dock [data-entry]').length===7
+    && !!document.getElementById("island-brand").offsetWidth`));
+  await page.click("#island-brand");
+  await page.eval(`(()=>{const input=document.getElementById("route-search");input.value="机库";input.dispatchEvent(new Event("input"));})()`);
+  check("灵动岛可检索航务二级入口", await page.eval("!!document.querySelector('[data-command=hangar]')"));
+  await key("Escape");
+  await page.click("#orders-open");
+  await page.click("#minimize-orders");
+  check("订单收纳到运行区",await page.eval("document.querySelector('#orders-pop').hidden && !!document.querySelector('.ag-running[data-entry=orders]')"));
+  await page.click(".ag-running[data-entry=orders]");
+  check("订单从运行区恢复",await page.waitFor("!document.querySelector('#orders-pop').hidden"));
+  await key("Escape");
+  // Pointer travel must not move the button out from under its original centre.
+  await move(400);
+  await wait(340);
+  const orderCenter = await page.eval("(() => {const r=document.querySelector('#orders-open').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
+  await send("Input.dispatchMouseEvent",{type:"mouseMoved",...orderCenter});
+  await wait(340);
+  check("灵动岛悬停不移动订单入口",await page.eval(`(() => {
+    const b=document.querySelector('#orders-open'),r=b.getBoundingClientRect();
+    const x=${orderCenter.x},y=${orderCenter.y};
+    return Math.abs(r.left+r.width/2-x)<.5 && b.contains(document.elementFromPoint(x,y));
+  })()`));
+  await move(410);
+  await page.click('#liquid-dock [data-entry=explore]');
+  check("探索直接进入时光记录，无需等待收回动画",await page.eval(`(() => {
+    const folder=document.querySelector('#orbit-folder');
+    if(!folder.open)return false;
+    folder.querySelector('[data-entry=rank]').click();
+    return !folder.open && document.querySelector('main').dataset.page==='rank';
+  })()`));
+  await page.click('[data-p=home]');
+  await wait(200);
   const visibleNames = () => page.eval("Array.from(document.querySelectorAll('#map .map-label')).filter(e=>e.getBoundingClientRect().width>0).length");
   check("小窗中文全图 26 个星名", await visibleNames() === 26);
   const diagram = await coords();
@@ -30,7 +64,7 @@ export async function shellSmoke(page, cdp, session, check) {
   await page.click("#projection");
   check("示意投影可逆", diagram === await coords());
   await page.click("#orders-open");
-  check("右上订单可达", await page.eval("!document.querySelector('#orders-pop').hidden"));
+  check("灵动岛订单可达", await page.eval("!document.querySelector('#orders-pop').hidden"));
   await key("Escape");
   await send("Emulation.setDeviceMetricsOverride", {width:1920,height:1080,deviceScaleFactor:1,mobile:false});
   await move(422);

@@ -301,7 +301,7 @@ export function initStarMap(
   let pins = loadPins(schematic);
   function overviewCamera(): Camera {
     if (!schematic) return fitPoints([...actual.values()], view, PADDING);
-    return { cx: 0, cy: 0, scale: Math.max(1, Math.min(view.w / 32, (view.h - 128) / 14.5, view.h / 18)) };
+    return { cx: 0, cy: -.72, scale: Math.max(1, Math.min(view.w / 32, (view.h - 142) / 14.5, view.h / 18)) };
   }
   let pending: { id: number; x: number; y: number; dragged: boolean } | null = null;
   let suppressPointer = false;
@@ -466,6 +466,9 @@ export function initStarMap(
   unknownMark.style.display = "none";
   unknownLayer.append(unknownMark);
 
+  starLayer.classList.add("star-field");
+  routeLayer.classList.add("route-ink");
+  wormLayer.classList.add("route-ink");
   svg.append(defs, pinLayer, routeLayer, wormLayer, slideLayer, foldLayer, starLayer, unknownLayer, flashLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
@@ -613,7 +616,7 @@ export function initStarMap(
     }));
     if (page === "home" && !schematic) {
       boxes.push({ x1: 0, x2: view.w, y1: 0, y2: 65 },
-        { x1: 0, x2: view.w, y1: view.h - 68, y2: view.h });
+        { x1: 0, x2: view.w, y1: view.h - 108, y2: view.h });
     }
     const obstacles: Box[] = [];
     if (page === "route") {
@@ -657,12 +660,16 @@ export function initStarMap(
       const { x, y } = node.screen;
       if (schematic && page === "home") {
         const top = Math.max(65, view.w * .05);
-        const bottom = view.h - 65;
-        const dockWidth = view.w <= 1100 ? 110 : 250;
+        const bottom = view.h - (view.h <= 660 || view.w <= 740 ? 85 : 108);
+        const dockWidth = Math.min(view.w/2, 380);
         const placements = [y + (view.w < 1200 ? 27 : 34), y - 16].flatMap(baseline =>
           [x, x - 12, x + 12].map(center => ({
             x1: center - width / 2 - 3, x2: center + width / 2 + 3, y1: baseline - 16, y2: baseline + 5,
           })));
+        // Near the Dock, a longer translated name may only fit beside its star.
+        for (const left of [x + 13, x - 13 - width]) {
+          placements.push({ x1: left, x2: left + width, y1: y - 10, y2: y + 10 });
+        }
         const box = placements.find(b => b.x1 > 2 && b.x2 < view.w - 2 && b.y1 >= top && b.y2 < view.h - 3
           && (b.y2 < bottom || b.x2 < view.w / 2 - dockWidth || b.x1 > view.w / 2 + dockWidth)
           && !boxes.some(p => overlap(p, b)));

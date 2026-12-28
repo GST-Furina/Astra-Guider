@@ -132,7 +132,10 @@ export async function smokeCaptain(page) {
     const history=get(".captain-history");
     check(history.children.length===2&&history.innerText.includes("已失效")&&!history.innerText.includes(first.number),"filtered history");
     enter("#qualification details select","payment");
-    check(history.innerText.includes("购汇")&&!history.innerText.includes("FX"),"localized conversion");
+    // Base-36 DEMO order numbers may themselves contain FX.
+    const payments=data().entries.filter(e=>e.kind==="payment" && e.id);
+    const conversion=payments.reduce((text,e)=>text.replaceAll(e.id,""),history.innerText);
+    check(conversion.includes("购汇 −")&&!conversion.includes("FX"),"localized conversion: "+conversion);
     const funds=data().balances.USD;
     click("#me .plan button");
     click("#pay-body .pay-primary");network(5);click("#pay-body .pay-method");

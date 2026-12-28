@@ -1,3 +1,4 @@
+import { enterHarbor } from "./transitions";
 import { solarLeg } from "../core/voyage-link";
 import { departOfficial } from "../core/operations-db";
 import { headingDeg } from "../core/track";
@@ -455,7 +456,10 @@ export function initHarbor(): () => void {
       r: Number(text.previousElementSibling!.getAttribute("r")),
     }));
     draw();
-    if (view === "port") showPort(true);
+    if (view === "port") {
+      showPort(true);
+      enterHarbor(dialog,scene);
+    }
     if (!dock) status.textContent = l("暂无模拟停靠记录", "No simulation dock yet");
     if (!simulation && order && !live) status.textContent += l(" · 另有进行中订单", " · Existing voyage");
   }

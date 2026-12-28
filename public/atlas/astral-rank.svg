@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -24 48 48" stroke="#e3f2ff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="url(#glass)">
+<defs><linearGradient id="glass" x2=".45" y2="1"><stop stop-color="#e5f6ff" stop-opacity=".75"/><stop offset=".55" stop-color="#7996b3" stop-opacity=".24"/><stop offset="1" stop-color="#c6e4ff" stop-opacity=".65"/></linearGradient></defs>
+<style>.facet{fill:#c8e5ff;stroke-width:1}.lit{fill:white;stroke:#bde6ff}</style>
+<g transform="translate(-24 -24) scale(2)" stroke-width=".85"><circle cx="12" cy="12" r="10"/><ellipse fill="none" cx="12" cy="12" rx="4.6" ry="10"/><path fill="none" d="M2 12h20M4 6.5q8 3 16 0M4 17.5q8-3 16 0"/></g>
+</svg>

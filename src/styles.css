@@ -153,6 +153,12 @@ aside.shut .b:not(#more) {
   margin-top: auto;
 }
 
+#lang i {
+  height: 22px;
+  background: currentColor;
+  mask: url(/atlas/Translate.svg) center / contain no-repeat;
+}
+
 nav i svg,
 aside .b svg {
   width: 22px;
@@ -216,7 +222,7 @@ h1 {
   gap: 6px;
 }
 
-/* 扫星榜的卡片由数据生成，容器负责撑开卡片间距（原来是 section 的 gap） */
+/* 探索的时光卡片由数据生成，容器负责撑开卡片间距（原来是 section 的 gap） */
 #rank-list {
   display: flex;
   flex-direction: column;
@@ -1973,7 +1979,8 @@ main[data-page="route"] #stage {
 
 /* 首页浮层：标题、搜索与两个订单框暂时压在星图上，8D 再重做 */
 main[data-page="home"] > #home.on,
-main[data-page="route"] > #route.on {
+main[data-page="route"] > #route.on,
+main.ag-route-return > #route {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -1993,8 +2000,8 @@ main[data-page="route"] > #route.on {
 }
 
 /* 首页只留四件套：星图工具条（回到全图 / 图例）留给路线页，免得压住问候语 */
-main[data-page="home"] #fit,
-main[data-page="home"] #map-legend {
+main[data-page="home"]:not(.ag-route-return) #fit,
+main[data-page="home"]:not(.ag-route-return) #map-legend {
   display: none;
 }
 
@@ -2246,7 +2253,8 @@ main[data-page="home"] #map-legend {
 
 @media (max-width: 640px) {
   main[data-page="home"] > #home.on,
-  main[data-page="route"] > #route.on {
+  main[data-page="route"] > #route.on,
+  main.ag-route-return > #route {
     padding: 10px;
   }
 

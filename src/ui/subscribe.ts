@@ -3,11 +3,14 @@
    选档 → 支付页 → 模拟成功 → 记录订阅状态。订阅不会自动授予任何资格。 */
 
 import { loadAccount, saveAccount } from "../core/account.ts";
+import { owner } from "../core/captain.ts";
+import { peekOperations } from "../core/operations-db.ts";
+import { day, plans } from "../core/operations.ts";
 import { appendLog, clearLog, loadLog, type SubscribeRecord } from "../core/subscription-log.ts";
 import { readStoredChoice } from "../core/store.ts";
 import { CURRENCIES, DEFAULT_CURRENCY, type CurrencyCode } from "../data/currencies.ts";
 import { PLANS, PLAN_CATEGORIES, PLAN_PRICE_PENDING, plansOf, type Plan } from "../data/plans.ts";
-import { isEnglish, onLangChange, t } from "./lang.ts";
+import { isEnglish, t } from "./lang.ts";
 import { showPage } from "./nav.ts";
 import { startPayment } from "./pay.ts";
 
@@ -118,7 +121,7 @@ function planGroup(category: (typeof PLAN_CATEGORIES)[number], verified: boolean
   const active = current;
   status.textContent = active
     ? t({ zh: `订阅状态：${active}`, en: `Status: ${active}` })
-    : t({ zh: "订阅状态：待接入", en: "Status: not connected" });
+    : t({ zh: "未选择", en: "No selection" });
 
   head.append(title, subtitle, status);
 
@@ -130,6 +133,28 @@ function planGroup(category: (typeof PLAN_CATEGORIES)[number], verified: boolean
   return group;
 }
 
+let request = 0;
+async function updateMembership() {
+  const status = document.getElementById("ops-membership");
+  if (!status) return;
+  const token = ++request;
+  const account = owner();
+  try {
+    const s = await peekOperations();
+    if (token !== request || account !== owner() || !status.isConnected) return;
+    const remaining = s ? s.valid - s.years - (s.freeze ? 0 : Math.max(0, Date.now()-s.clock)*10/day) : 0;
+    const tier = remaining > 0 && s ? s.tier : 0;
+    const text = [account === "guest" ? t({zh:"游客练习",en:"Guest practice"}) : t({zh:"本机账户",en:"Local profile"}), plans[tier]];
+    if (tier) {
+      text.push(t({zh:"剩余 "+remaining.toFixed(2)+" 星际年",en:remaining.toFixed(2)+" years left"}));
+      if (s?.freeze) text.push(t({zh:"已暂停",en:"Paused"}));
+    }
+    if (s?.renewal) text.push(t({zh:"已预约续订",en:"Renewal scheduled"}));
+    status.textContent = text.join(" · ");
+  } catch {
+    if (token === request) status.textContent = t({zh:"暂时无法读取会员状态",en:"Membership unavailable"});
+  }
+}
 function render(): void {
   const host = document.querySelector<HTMLElement>("#subscribe");
   if (!host) return;
@@ -144,8 +169,26 @@ function render(): void {
   const head = document.createElement("div");
   head.className = "section-head";
   const title = document.createElement("h2");
-  title.textContent = t({ zh: "订阅", en: "Subscriptions" });
-  head.append(title);
+  title.textContent = t({ zh: "航务会员", en: "Operations membership" });
+  const status = document.createElement("span");
+  status.className = "mute";
+  status.id = "ops-membership";
+  status.setAttribute("role", "status");
+  const manage = document.createElement("button");
+  manage.type = "button";
+  manage.className = "pick";
+  manage.textContent = t({zh:"管理会员",en:"Manage membership"});
+  manage.onclick = () => document.dispatchEvent(new CustomEvent("astra:operations-view",{detail:{tab:5}}));
+  head.append(title, status, manage);
+
+  const demo = document.createElement("div");
+  demo.className = "section-head";
+  const legacy = document.createElement("h2");
+  legacy.textContent = t({zh:"旧版订阅演示",en:"Legacy subscription demo"});
+  const note = document.createElement("span");
+  note.className = "mute";
+  note.textContent = t({zh:"演示订单不改变航务会员权益",en:"Demo orders do not affect operations benefits."});
+  demo.append(legacy, note);
 
   if (!account.verified) {
     const gate = document.createElement("p");
@@ -154,14 +197,14 @@ function render(): void {
       zh: "需要先完成个人身份认证，档位暂不可选。",
       en: "Complete personal identity verification first; plans are disabled until then.",
     });
-    head.append(gate);
+    demo.append(gate);
   }
 
   const notes = document.createElement("p");
   notes.className = "notes";
   notes.textContent = t(NOTE);
 
-  const children: HTMLElement[] = [head, ...PLAN_CATEGORIES.map((category) => planGroup(category, account.verified, account.planId, currency)), notes];
+  const children: HTMLElement[] = [head, demo, ...PLAN_CATEGORIES.map((category) => planGroup(category, account.verified, account.planId, currency)), notes];
   if (notice) {
     const line = document.createElement("p");
     line.className = "pay-result success";
@@ -169,6 +212,7 @@ function render(): void {
     children.push(line);
   }
   host.replaceChildren(...children);
+  void updateMembership();
 }
 
 function timeText(iso: string): string {
@@ -206,7 +250,7 @@ function renderLog(): void {
   btn.type = "button";
   btn.className = "pick log-toggle";
   btn.setAttribute("aria-expanded", String(logOpen));
-  btn.textContent = t({ zh: `订阅记录（${records.length}）`, en: `Subscription records (${records.length})` });
+  btn.textContent = t({ zh: `演示订阅记录（${records.length}）`, en: `Demo subscription records (${records.length})` });
   btn.addEventListener("click", () => {
     logOpen = !logOpen;
     renderLog();
@@ -249,11 +293,13 @@ export function clearSubscribeLog(): void {
   renderLog();
 }
 
-export function initSubscribe(): void {
-  render();
-  renderLog();
-  onLangChange(() => {
-    render();
-    renderLog();
-  });
+export function watchMembership(): void {
+  const visible = () => {
+    if (document.querySelector("#me.on")) void updateMembership();
+  };
+  document.addEventListener("astra:page", visible);
+  document.addEventListener("astra:orders", visible);
+  document.addEventListener("close",event=>{if((event.target as HTMLElement)?.id==="ops14")visible()},true);
+  window.addEventListener("focus", visible);
+
 }

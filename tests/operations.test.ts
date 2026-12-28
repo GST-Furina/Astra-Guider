@@ -181,3 +181,14 @@ test("No first gift from repeat, no overdraft or hidden top-up", () => {
   assert.throws(() => x.run("exchange", { n: 11 }));
   assert.equal(x.s.balance, cr(10));
 });
+
+test("Ticket must match the current quote even after the preview dialog opens", () => {
+  const x = setup();
+  x.run("starter");
+  const fare = quote(x.s, "seat", 0, "earth", false, 10001).fee;
+  const before = structuredClone(x.s);
+  assert.throws(() => x.run("book", {mode:"seat", to:"earth", ticketFee:fare+1n}), /Fare changed/);
+  assert.deepEqual(x.s,before);
+  x.run("book", {mode:"seat", to:"earth", ticketFee:fare});
+  assert.equal(x.s.jobs[0].fee,fare);
+});

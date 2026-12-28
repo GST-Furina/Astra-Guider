@@ -1,0 +1,183 @@
+/* Theme tokens are shared by ordinary pages, the map shell and modal workspaces. */
+html[data-theme] body {
+  --bg:#e4edf5; --panel:#f9fcff; --ink:#102d44; --mute:#46617a;
+  --go:#075d80; --tint:#d8edf7; --stroke:#a2b9ce;
+  --veil:linear-gradient(120deg,#eaf3faf0,#c7ddebdf);
+  --line:color-mix(in srgb,var(--stroke) var(--edge-opacity),transparent);
+  --surface:color-mix(in srgb,var(--panel) var(--surface-opacity),transparent);
+  --glass:linear-gradient(135deg,#ffffff12,transparent 64%),var(--surface);
+  --edge:1px solid var(--line);
+  isolation:isolate; color-scheme:light; color:var(--ink);
+  background:var(--veil),url(/starmap-2020-2560.webp) center/cover;
+  accent-color:var(--go);
+}
+html[data-theme=blue] body {
+  --bg:#081321; --panel:#122337; --stroke:#46617a; --ink:#edf6ff;
+  --mute:#acc1d4; --go:#a8e5ff; --tint:#1a4057;
+  --veil:linear-gradient(120deg,#071322ed,#102940da);
+  color-scheme:dark;
+}
+html[data-theme=dark] body {
+  --bg:#101114; --panel:#222327; --stroke:#535661; --ink:#f4f5f8;
+  --mute:#bec1ce; --go:#accaff; --tint:#343e51;
+  --veil:linear-gradient(120deg,#18191bf5,#101114fa);
+  color-scheme:dark;
+}
+html[data-theme=blue] #sky { --sky-opacity:.7 }
+#wall-layer {position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+#wall-layer > * {width:100%;height:100%;object-fit:var(--wall-fit);filter:blur(var(--wall-blur))}
+html[data-wall] body {background:var(--bg)}
+html[data-wall] body main #stage:is(.schematic,div) {background:transparent}
+html[data-wall] #stage :is(#sky,#dust) {visibility:hidden}
+html[data-theme=light] #stage.schematic {
+  background:radial-gradient(ellipse at 57% 46%,#f4fbff,#cfdfed 64%,#b6cadc);
+}
+html[data-theme=dark] #stage.schematic {background:radial-gradient(ellipse,#212329,#090a0d)}
+html[data-theme=dark] #stage #dust {filter:grayscale(.9)}
+html[data-theme=light] #stage #dust {filter:invert(1) sepia(.5) hue-rotate(165deg);opacity:.44}
+html[data-theme=light] #stage #map circle[data-star] {fill:#144c74;stroke:white;stroke-width:1.4px}
+html[data-theme=light] #stage #map .map-label,
+html[data-theme=light] #stage #system-map .sys-label {fill:#102d44;stroke:#f4fbff;paint-order:stroke;stroke-width:3px}
+html[data-theme=light] #stage #system-view {background:#eaf3fa8c}
+html[data-theme=light] #stage #system-map .sys-orbit {stroke:#54789688}
+html[data-theme] body :is(#nav,#rail,#route-panel,#liquid-dock,#dock-menu,#orders-pop,#atlas-results,#map-tools,#fit,#system-back,#flight-hud),
+html[data-theme] body #home .home-top:is(.expanded,:not(.expanded)) #searchbar,
+html[data-theme] main section:is(.on,.ag-retiring) .box:not(.timeline-summary),
+html[data-theme] :is(#ops14,#harbor)[open] {
+  background:var(--glass);border-color:var(--line);color:var(--ink);
+  box-shadow:inset 0 1px 1px #ffffff35,0 6px 22px #03132715;
+}
+html[data-theme] body :is(#nav,#rail,#route-panel,#liquid-dock,#orders-pop,#dock-menu,#atlas-results),
+html[data-theme] #home #searchbar {backdrop-filter:blur(15px) saturate(1.25)}
+html[data-theme] body main #home :is(#island-brand,#island-brand span,#route-search,#orders-open,#map-tools button),
+html[data-theme] #home #searchbar :is(button,input),
+html[data-theme] body :is(#dock-menu,#orders-pop,#atlas-results,#liquid-dock,#flight-hud) button,
+html[data-theme] body #route-panel :is(select,option),
+html[data-theme] #nav .b {color:var(--ink)}
+html[data-theme] #home #route-search::placeholder,
+html[data-theme] body :is(#atlas-results,#orders-pop,#dock-menu) :is(small,summary,span) {color:var(--mute)}
+html[data-theme] body #route-panel select {background:var(--panel);border-color:var(--line)}
+html[data-theme] body #nav .b.on {background:var(--tint);color:var(--go)}
+
+html[data-theme] #route-panel .panel-body {scrollbar-color:var(--stroke) transparent}
+html[data-theme=light] :is(#liquid-dock,#orbit-folder) .ag-slot img,
+html[data-theme=light] :is(#ops14 .bridge-card,#ops14 .bridge-link) img,
+html[data-theme=light] #route-panel .panel-head strong::before,
+html[data-theme=light] #harbor[open] header strong::before {filter:brightness(.55) saturate(1.7) drop-shadow(0 1px 1px white)}
+html[data-theme] #orbit-folder {
+  color:var(--ink);
+  background:radial-gradient(ellipse at center,transparent,var(--bg)),var(--surface);
+  backdrop-filter:blur(22px);
+}
+html[data-theme=blue]:not([data-wall]) #orbit-folder {background:radial-gradient(ellipse,#14203b88,#040917db),url(/starmap-2020-2560.webp) center/cover}
+html[data-theme] #orbit-folder :is(button,p) {color:var(--ink)}
+html[data-theme=light] #orbit-folder .ag-slot>span {color:var(--ink);text-shadow:0 1px 4px white}
+html[data-theme=light] #orbit-folder .ag-ring {border-color:#2675a854}
+html[data-theme=light] #orbit-folder .ag-ring::before {filter:brightness(.45)}
+html[data-theme] :is(#ops14,#harbor)[open] {
+  color-scheme:inherit;--rim:var(--line);--aqua:var(--go);--wash:var(--tint);
+}
+html[data-theme] #harbor[open] :is(header,footer),
+html[data-theme] #ops14[open] :is(.opsh,.opstabs,section:not(.bridge-ticket,.bridge-hero),.bay) {
+  background:color-mix(in srgb,var(--surface) 65%,transparent);
+  border-color:var(--line);
+}
+html[data-theme] #ops14[open] :is(button:not(.primary),input,select,option),
+html[data-theme] #harbor[open] :is(button,select,option) {
+  color:var(--ink);border-color:var(--line);background-color:var(--panel);
+}
+html[data-theme] #ops14[open] :is(.bridge-link,.bridge-card) button {background:transparent}
+html[data-theme] #ops14[open] :is(.bridge-link.selected,button:not(:disabled):hover),
+html[data-theme] #harbor[open] :is([aria-pressed=true],button:not(:disabled):hover) {background:var(--tint);color:var(--go)}
+html[data-theme] #harbor[open] #depart {background:var(--go);color:var(--panel)}
+html[data-theme] #harbor[open] output,
+html[data-theme] #ops14[open] :is(.opsh,.opstabs,.opsmeta,.bridge-card) :is(span,small),
+html[data-theme] #ops14[open] :is(p,span,label,summary):not(.warn,.done,.now) {color:var(--mute)}
+html[data-theme=light] #ops14[open] :is(.warn,.warning,.bay.due .pair:first-child b) {color:#90490e}
+html[data-theme=light] #ops14[open] :is(.success,.rescue output,.rescue-steps .done) {color:#086850}
+html[data-theme=light] #ops14[open] [data-op=labReset] {color:#9d232d}
+html[data-theme]:not([data-theme=light]) #ops14[open] :is(.bridge-hero,.bridge-ticket,.chart-plane) :is(span,p,small):not(.warn) {color:#deefff}
+html[data-theme] :is(#ops14,#harbor)::backdrop {background:color-mix(in srgb,var(--bg) 42%,transparent)}
+html[data-theme=light] #ops14[open] .bridge-hero {color:white}
+html[data-theme=light] #ops14[open] .opsh strong::before {filter:drop-shadow(0 0 2px #22456b)}
+#appearance {margin-top:16px;border-top:1px solid var(--line);padding-top:14px;max-width:660px}
+.look-title,.palettes {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.look-title {justify-content:space-between}
+.palettes {margin:12px 0}
+.palettes button {
+  flex:1 1 108px;display:flex;align-items:center;justify-content:center;gap:9px;
+  background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:10px 6px;
+}
+.palettes button::before {
+  content:"";width:22px;height:22px;border-radius:50%;border:1px solid #7b95b877;
+  background:linear-gradient(135deg,#fff,#c3dcec);
+}
+.palettes [data-palette=blue]::before {background:linear-gradient(135deg,#365978,#071629)}
+.palettes [data-palette=dark]::before {background:linear-gradient(135deg,#494a51,#0b0b0e)}
+.palettes [data-palette=system]::before {background:linear-gradient(105deg,#edf6ff 50%,#252a37 50%)}
+.palettes button[aria-pressed=true] {background:var(--tint);color:var(--go);border-color:var(--go);box-shadow:inset 0 0 0 1px var(--go)}
+#appearance summary {cursor:pointer;color:var(--go);padding:5px 0}
+.look-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:14px 24px;margin:14px 0}
+.look-controls label {display:flex;align-items:center;gap:8px}
+.look-controls label span {flex:none}
+#me .look-controls select,.look-controls input {flex:1;min-width:0;width:100%}
+.look-controls output {min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
+#appearance small {color:var(--mute)}
+#look-status:not(:empty) {display:block;margin-top:8px}
+html[data-theme=light] #home #searchbar .searchbar-icon {stroke:var(--ink)}
+html[data-theme=light] #home #searchbar :is(#island-brand,#orders-open) img {filter:brightness(.44) saturate(2)}
+html[data-theme=light] #home #searchbar #orders-open {background:var(--tint)}
+html[data-theme=light] #home .home-command strong {color:var(--go)}
+html[data-theme] #ops14[open] :is(.bridge-chart,.locator,.bridge-ticket) {color:#eff8ff;--aqua:#91f0e8}
+html[data-theme] #ops14[open] .chart-plane button {background:transparent}
+html[data-theme] #ops14[open] .bridge-segments {background:var(--tint)}
+html[data-theme] #ops14[open] .bridge-segments button {background:transparent;color:var(--ink)}
+html[data-theme] #ops14[open] .bridge-segments button.primary {background:var(--go);color:var(--panel)}
+html[data-theme=light] #ops14[open].lab .opsh strong {color:#814711}
+html[data-theme] #ops14[open] .bridge-link.selected button {color:var(--go)}
+html[data-theme] #ops14[open] .bridge-link button span {color:inherit}
+html[data-theme] #ops14[open] .bridge-link:hover {background:var(--tint)}
+html[data-theme] #ops14[open] .bridge-card button:hover {color:var(--go)}
+html[data-wall] main section.on h1 {text-shadow:0 0 6px var(--bg),0 0 3px var(--bg)}
+html[data-wall] main section:is(.on,.ag-retiring) .box {backdrop-filter:blur(8px)}
+html[data-motion=off] #nav .b i {transition:none;transform:none}
+
+/* Operations uses the selected palette even inside the route chart and ticket.
+   The Jupiter artwork stays intact on the right of the overview. */
+html[data-theme=light] #ops14[open] :is(.bridge-chart,.locator,section.bridge-ticket) {
+  --aqua:var(--go);
+  background:linear-gradient(135deg,#fbfdfff7,#d4e9f5dd),url(/starmap-2020-2560.webp) center/cover;
+  color:var(--ink);
+  border-color:var(--line);
+}
+html[data-theme=light] #ops14[open] .bridge-hero {
+  color:var(--ink);
+  background:linear-gradient(105deg,#f8fcff,#cee6f2);
+  border-color:var(--line);
+}
+html[data-theme=light] #ops14[open] .bridge-hero:not(.jovian)::before { opacity:.13 }
+html[data-theme=light] #ops14[open] .bridge-hero.jovian::after {
+  background:linear-gradient(103deg,#f8fcff 12%,#e9f6ffeb 39%,transparent 79%);
+}
+html[data-theme=light] #ops14[open] :is(.bridge-hero,section.bridge-ticket) :is(h2,small,p,span,b,strong):not(.warn),
+html[data-theme=light] #ops14[open] .bridge-chart small { color:var(--ink) }
+html[data-theme=light] #ops14[open] :is(.bridge-hero,section.bridge-ticket) small {color:var(--go)}
+html[data-theme=light] #ops14[open] section.bridge-ticket footer {border-color:var(--line)}
+html[data-theme=light] #ops14[open] .locator output {background:#ebf6ffbe;color:var(--ink);border-top:1px solid var(--line)}
+html[data-theme=light] #ops14[open] .chart-plane polyline {stroke:var(--go)}
+html[data-theme=light] #ops14[open] .bridge-chart .chart-plane button span {
+  color:var(--ink); background:#f5fbffff; box-shadow:0 1px 5px #13486812;
+}
+html[data-theme=light] #ops14[open] .chart-plane button i {
+  background:#245477;box-shadow:0 0 0 2px #fbfdff,0 0 9px #72abd1;
+}
+html[data-theme=light] #ops14[open] .chart-plane :is(.target,.via) i { background:var(--go) }
+html[data-theme=light] #ops14[open] .bridge-chart .chart-plane .target span {color:var(--go)}
+html[data-theme=light] #ops14[open] :is(button,input,select,summary):focus-visible {outline-color:var(--go)}
+html[data-theme=dark] #ops14[open] :is(.bridge-chart,.locator,section.bridge-ticket) {
+  background:linear-gradient(140deg,#262830a3,#0d0f15e8),url(/starmap-2020-2560.webp) center/cover;
+}
+html[data-theme=dark] #ops14[open] .locator output {background:#14151b}
+html[data-theme=dark] #ops14[open] .bridge-hero {background:#1d1e23}
+html[data-theme=dark] #ops14[open] .bridge-hero::before {filter:saturate(.6)}
+html[data-theme=dark] #ops14[open] .chart-plane span {background:#15161cdb}

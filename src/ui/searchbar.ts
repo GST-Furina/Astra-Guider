@@ -4,6 +4,7 @@ import { readStored, writeStored } from "../core/store.ts";
 import { isEnglish, onLangChange } from "./lang.ts";
 import { focusSearchObject, planFromSearch } from "./route.ts";
 import "./searchbar.css";
+import { matches, runAction, label } from "./home-actions";
 
 const l = (zh: string, en: string) => isEnglish() ? en : zh;
 const storageKey = () => "favorites:" + (loadAccount().accountNo || "guest");
@@ -170,10 +171,11 @@ export function initSearchBar(): void {
     rows = q ? searchAtlas(q) : savedOnly ? saved : Array.from(new Set([...saved.slice(0, 3),
       ...["home", "jupiter", "europa", "sirius"].map(id => byId.get(id)!)]));
     active = 0;
+    const actions = savedOnly && !q ? [] : matches(q);
     const head = document.createElement("div");
     head.className = "atlas-heading";
     head.setAttribute("role", "status");
-    head.append(text("small", q ? l("搜索结果", "Results") + " · " + rows.length + (rows.length > 3 ? l("　↓ 滚动查看更多", "　↓ Scroll for more") : "") :
+    head.append(text("small", q ? l("搜索结果", "Results") + " · " + (rows.length+actions.length) + (rows.length+actions.length > 3 ? l("　↓ 滚动查看更多", "　↓ Scroll for more") : "") :
       savedOnly ? l("我的收藏", "Favorites") : l("快速访问", "Quick access")),
       button(savedOnly && !q ? l("快速访问", "Quick access") : l("★ 收藏", "★ Saved") + " · " + saved.length, () => {
         savedOnly = !!q || !savedOnly;
@@ -182,7 +184,7 @@ export function initSearchBar(): void {
         input.focus();
       }));
     pane.append(head);
-    if (!rows.length) pane.append(text("p", q ? l("没有匹配对象，试试英文名称或对象编号。", "No matches. Try another name or object ID.")
+    if (!rows.length && !actions.length) pane.append(text("p", q ? l("没有匹配对象，试试英文名称或对象编号。", "No matches. Try another name or object ID.")
       : l("还没有收藏，打开对象卡片即可收藏。", "Open an object to save it here.")));
     rows.forEach((o, i) => {
       const row = document.createElement("div");
@@ -198,7 +200,23 @@ export function initSearchBar(): void {
       }
       pane.append(row);
     });
+    const links = document.createDocumentFragment();
+    for (const a of actions) {
+      const row = document.createElement("div");
+      row.className = "atlas-row home-command";
+      row.dataset.command = a.id;
+      const launch = button("", () => { close(); runAction(a.id); }, "inspect-object");
+      launch.append(text("strong", label(a.zh,a.en)), text("small",label(a.en,a.zh)));
+      row.append(launch);
+      links.append(row);
+    }
+    if(!q && !savedOnly && !saved.length)head.after(links);
+    else pane.append(links);
+    highlight();
   }
+  document.addEventListener("astra:favorites",()=>{
+    input.focus();input.value="";savedOnly=true;list();
+  });
   function refresh() {
     input.placeholder = l("搜索天体或母港", "Search stars or HOME");
     input.setAttribute("aria-label", input.placeholder);
@@ -218,11 +236,12 @@ export function initSearchBar(): void {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (selected) list();
-      if (rows.length) active = (active + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      const total = pane.querySelectorAll(".atlas-row").length;
+      if (total) active = (active + (e.key === "ArrowDown" ? 1 : -1) + total) % total;
       highlight();
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (!selected && rows[active]) detail(rows[active]);
+      if (!selected) pane.querySelectorAll<HTMLButtonElement>(".atlas-row .inspect-object")[active]?.click();
     }
   };
   document.addEventListener("keydown", e => {

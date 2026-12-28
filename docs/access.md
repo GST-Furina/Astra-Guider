@@ -1,19 +1,15 @@
-# 虫洞权限占位（第 10 步）
+# 虫洞与星门通行规则
 
-`src/core/access.ts` 提供 `canUseWormhole(kind, account)`，用于决定某种类型的虫洞当前是否可用。
-**这是占位实现，不是最终的权限系统。** 等级系统与官方舰队都还没做，第 12 步会用真正的等级/舰队模块替换这里。
+导航按当前已认证账户的航务记录筛选路线。限制级通行需要账户号与记录所有者一致、已获得 U 级资格、已持有并启用 U 级卡，且该卡未挂失。读取失败、切换账户和未登录时不授予限制级通行。旧导航不会拿测试控制台的资格替代本人资格。
 
-| 类型 | 当前结果 | 原因 |
+| 类型 | 导航可用范围 | 航务直达订单 |
 | --- | --- | --- |
-| `stable` 星门 | 可用 | — |
-| `natural` 游隙 | 可用 | — |
-| `maintenance` 检修门 | 不可用 | `维护中` |
-| `restricted` 限制级虫洞 | 不可用（等第 12 步） | `需要 U 级执舰资格` |
+| `stable` 稳定星门 | 可参与默认规划 | 直连星系之间可报价 |
+| `restricted` 限制级 | 通过资格检查后可参与默认规划 | 下单时重新核对本档有效 U 卡 |
+| `maintenance` 检修门 | 维护期间关闭 | 不可下单 |
+| `natural` 游隙 | 可指定冒险方案，默认方案不选 | 不作为直达星门出售 |
 
-## 占位函数
-
-- `hasGradeU(account)`：等级系统还没有，普通路径恒返回 `false`。
-- `isOfficialFleet(account)`：官方舰队还没有，恒返回 `false`。
+导航在页面切入、航务变更或窗口重新获得焦点后更新资格。已在执行的模拟航程保留当前方案。官方舰队授权尚未接入，`isOfficialFleet` 保持关闭。测试控制台可以在其专用档案内演练 U 级下单。
 
 ## 开发环境模拟
 
@@ -27,16 +23,6 @@ localStorage.removeItem("astra:dev-grade");   // 取消模拟
 
 正式构建里 `DEV` 被 Vite 折叠成 `false`，读取 localStorage 的分支不会进入产物。
 
-## 默认方案过滤
+## 验证
 
-`defaultRouteWormholes(wormholes, account)` 只返回默认方案可用的虫洞：
-
-- `stable` 总是可用；
-- `restricted` 仅在 `canUseWormhole` 通过时可用；
-- `maintenance` 与 `natural` 不进默认方案。
-
-调用方（路线页）把过滤结果传给 `planRoutes`；`planRoutes` 本身保持纯函数，不读 localStorage、不看账号。
-
-## 未改动的东西
-
-本步没有修改认证、资格（`boarding.ts` / `identity.ts`）、钱包、支付、订阅模块。
+运行 `node --test tests/access.test.ts` 可复核挂失、换卡、账户不符和维护状态。旧导航使用 `defaultRouteWormholes` 过滤输入，规划器本身不访问账户或本地存储。

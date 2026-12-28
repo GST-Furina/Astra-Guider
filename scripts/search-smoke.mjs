@@ -36,7 +36,7 @@ export async function searchSmoke(page, cdp, session, check) {
   await clickVisible('#map circle[data-star="sun"]');
   check("真实鼠标命中恒星打开同一张卡", await page.eval("document.querySelector('#atlas-results').innerText.includes('astra:sun')"));
   await page.key("Escape","Escape",27);
-  await clickVisible("#route-search");
+  await clickVisible("#island-brand");
   await page.typeText("木星");
   check("真实鼠标唤醒和输入", await page.eval("document.querySelector('.atlas-row')?.dataset.object==='jupiter'"));
   await page.key("ArrowDown","ArrowDown",40);

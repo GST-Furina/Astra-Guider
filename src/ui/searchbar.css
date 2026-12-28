@@ -1,7 +1,7 @@
-main[data-page="home"] :is(#system-view, #flight-hud) { display: none; }
-main[data-page="route"] #system-view { z-index: 1; }
-main[data-page="route"] #system-back { right: auto; }
-main[data-page="route"]:has(#system-view:not([hidden])) :is(#fit,#map-legend) { display: none; }
+main[data-page="home"]:not(.ag-route-return) :is(#system-view, #flight-hud) { display: none; }
+main:is([data-page="route"],.ag-route-return) #system-view { z-index: 1; }
+main:is([data-page="route"],.ag-route-return) #system-back { right: auto; }
+main:is([data-page="route"],.ag-route-return):has(#system-view:not([hidden])) :is(#fit,#map-legend) { display: none; }
 #stage #map circle[data-star][data-focused] { stroke: #83eaff; stroke-width: 3; }
 body:has(main[data-page="home"]) #home .home-top.expanded {
   top: clamp(64px,6.6vw,128px);
@@ -82,7 +82,7 @@ body:has(main[data-page="home"]) #home .expanded #searchbar {
 #home .expanded .atlas-back { margin-right: 10px; padding: 0; width: 34px; font-size: 21px; }
 
 /* Keep the planning controls on the left and the system preview in the open area. */
-body:has(main[data-page="route"]) {
+body:has(main:is([data-page="route"],.ag-route-return)) {
   #route-panel { left: 82px; right: auto; top: 14px; max-height: calc(100% - 28px); }
   #fit, #map-legend, #system-back, #flight-hud { left: 406px; right: auto; }
   #system-back { top: 16px; }
@@ -94,7 +94,7 @@ body:has(main[data-page="route"]) {
   #system-map .sys-orbit { stroke: #aecff756; stroke-dasharray: none; }
   #system-map .sys-body.target { fill: #a3faff; stroke: #3aefff; stroke-width: 2px; }
   #system-map .sys-label.on { font-size: 13px; fill: white; }
-  main:has(#system-view:not([hidden])) #map { visibility: hidden; }
+  main[data-page="route"]:has(#system-view:not([hidden])) #map { visibility: hidden; }
   @media(max-width: 780px) {
     #route-panel { width: min(285px, 45vw); left: 68px; }
     #fit, #system-back { left: auto; right: 78px; }
@@ -110,7 +110,7 @@ body:has(main[data-page="route"]) {
   padding-bottom: 6px;
   border-bottom: 1px solid #ffffff20;
 }
-main[data-page="route"]:has(#system-view:not([hidden])) #route-panel :is(.row:has(#radius),#wormhole-panel) {
+main:is([data-page="route"],.ag-route-return):has(#system-view:not([hidden])) #route-panel :is(.row:has(#radius),#wormhole-panel) {
   display: none;
 }
 #route-panel .panel-body > * { flex-shrink: 0; }

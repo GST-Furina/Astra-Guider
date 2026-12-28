@@ -87,7 +87,7 @@ body.quiet:has(main[data-page="home"]) :is(#nav,#rail,#home.on,#map,.map-toast) 
 body.quiet:has(main[data-page="home"]) :is(#home.on *, #rail *, #nav *) { pointer-events: none; }
 body.quiet:not(.locked) #stage #map { pointer-events: auto; }
 body.locked :is(#nav, #rail, #home.on, #map) { visibility: hidden; }
-body:has(main[data-page="route"]) #rail:not(.shut) {
+body:has(main:is([data-page="route"],.ag-route-return)) #rail:not(.shut) {
   width: auto;
   flex-direction: row-reverse;
 }
@@ -109,7 +109,7 @@ html:lang(en) body.locked::after { content: "Esc  ·  Exit immersive mode"; }
   body:has(main[data-page="home"]) #home .home-top { left: 14px; transform: none; width: calc(100vw - 154px); }
   body:has(main[data-page="home"]) #home #map-tools { left: 10px; transform: none; gap: 1px; }
   body:has(main[data-page="home"]) #map-tools button { padding-inline: 7px; }
-  body:has(main[data-page="route"]) #map-legend { display: none; }
-  body:has(main[data-page="route"]) #flight-hud { width: calc(100% - 100px); }
-  body:has(main[data-page="route"]:has(#flight-hud:not([hidden]))) #route-panel { max-height: calc(100% - 260px); }
+  body:has(main:is([data-page="route"],.ag-route-return)) #map-legend { display: none; }
+  body:has(main:is([data-page="route"],.ag-route-return)) #flight-hud { width: calc(100% - 100px); }
+  body:has(main:is([data-page="route"],.ag-route-return):has(#flight-hud:not([hidden]))) #route-panel { max-height: calc(100% - 260px); }
 }

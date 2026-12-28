@@ -132,19 +132,19 @@
         <span data-en="Route">路线</span>
       </button>
       <button class="b" data-p="rank" type="button">
-        <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-5" /></svg></i>
-        <span data-en="Ranks">扫星榜</span>
+        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.6" ry="10"/><path d="M2 12h20M4 6.5q8 3 16 0M4 17.5q8-3 16 0"/></svg></i>
+        <span data-en="Explore log">探索的时光</span>
       </button>
       <button class="b" data-p="fleet" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 3 4.5 7 4.5 11L12 18l-4.5-4C7.5 10 9 6 12 3z" /><circle cx="12" cy="10" r="1.6" /></svg></i>
-        <span data-en="Ships">星舰</span>
+        <span data-en="Ship library">星舰库</span>
       </button>
       <button class="b" data-p="me" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></svg></i>
         <span data-en="Me">我的</span>
       </button>
       <button class="b end" id="lang" type="button">
-        <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18" /></svg></i>
+        <i aria-hidden="true"></i>
         <span>EN</span>
       </button>
     </nav>
@@ -229,7 +229,6 @@
           <button type="button" id="my-ship"><img src="/atlas/Rocket.svg" alt=""><span data-en="My ship">返回星舰</span></button>
           <button type="button" id="sim-ship"><img src="/atlas/Path.svg" alt=""><span data-en="Simulation">模拟星舰</span></button>
           <button type="button" id="home-port"><img src="/atlas/House.svg" alt=""><span data-en="Home port">返回母港</span></button>
-          <button type="button" data-action="fleet"><img src="/atlas/Diamond.svg" alt=""><span data-en="Fleet">我的星舰</span></button>
           <button type="button" id="overview"><img src="/atlas/ArrowsOutSimple.svg" alt=""><span data-en="Overview">回到全图</span></button>
           <button type="button" id="immerse"><img src="/atlas/EyeSlash.svg" alt=""></button>
         </div>
@@ -322,9 +321,8 @@
       </section>
 
       <section id="rank">
-        <h1 data-en="Exploration ranks (sample)">扫星榜（示例数据）</h1>
-        <div id="rank-list"></div>
-        <small data-en="Regions visited / total visits">访问区域数 / 访问次数</small>
+        <h1 data-en="Exploration timeline">探索的时光</h1>
+        <div id="rank-list" aria-live="polite"></div>
       </section>
 
       <section id="me">
@@ -360,7 +358,44 @@
               <option value="off" data-en="Keep controls">保留工具栏</option>
             </select>
           </label>
-          <button class="pick" id="theme" type="button" data-en="Toggle light / dark">切换深浅色</button>
+          <div id="appearance">
+            <div class="look-title"><strong data-en="Appearance">外观</strong><button type="button" class="pick small" id="reset-look" data-en="Restore default light">恢复默认浅色</button></div>
+            <div class="palettes" role="group" aria-label="主题 / Theme">
+              <button type="button" data-palette="light" data-en="Light">浅色</button>
+              <button type="button" data-palette="blue" data-en="Deep blue">深蓝</button>
+              <button type="button" data-palette="dark" data-en="Dark">深色</button>
+              <button type="button" data-palette="system" data-en="System">跟随系统</button>
+            </div>
+            <details>
+              <summary data-en="Wallpaper, transparency and motion">壁纸、透明度与动效</summary>
+              <div class="look-controls">
+                <label><span data-en="Wallpaper">壁纸</span><select id="wallpaper"><option value="" data-en="Theme background">主题背景</option></select></label>
+                <div><button type="button" class="pick" id="import-wall" data-en="Import image or video">导入图片或视频</button>
+                <button type="button" class="pick" id="remove-wall" data-en="Remove" disabled>移除</button></div>
+                <input type="file" hidden id="wall-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm">
+                <label><span data-en="Fit">显示方式</span><select id="wall-fit"><option value="cover" data-en="Fill">填充</option><option value="contain" data-en="Fit">适应</option><option value="fill" data-en="Stretch">拉伸</option></select></label>
+                <label><span data-en="Transitions">页面动效</span><select id="look-motion"><option value="normal" data-en="Adaptive">灵动</option><option value="quick" data-en="Quick">简洁</option><option value="off" data-en="Off">关闭</option></select></label>
+                <label><span data-en="Panel transparency">面板透明度</span><input type="range" id="transparency" min="0" max="100"><output></output></label>
+                <label><span data-en="Wallpaper visibility">壁纸可见度</span><input type="range" id="visibility" min="0" max="100"><output></output></label>
+                <label><span data-en="Wallpaper blur">壁纸模糊</span><input type="range" id="blur" min="0" max="30"><output></output></label>
+                <label><span data-en="Border strength">边框强度</span><input type="range" id="edge" min="0" max="100"><output></output></label>
+              </div>
+              <button id="motion-custom" type="button" class="pick" aria-controls="motion-options" aria-expanded="false" data-en="Customize motion">自定义动效</button>
+              <div id="motion-options" hidden>
+                <div class="look-controls">
+                  <label><span data-en="Transition speed">转场速度</span><input type="range" id="tempo" min="60" max="160" step="5"><output></output></label>
+                  <label><span data-en="Spring">弹性强度</span><input type="range" id="elastic" min="0" max="100"><output></output></label>
+                  <label><span data-en="Glass highlights">光影强度</span><input type="range" id="shine" min="0" max="100"><output></output></label>
+                  <label><span data-en="Orbit drift">星环巡航速度</span><input type="range" id="drift" min="0" max="200" step="5"><output></output></label>
+                  <label><input type="checkbox" id="spatial"><span data-en="Spatial effects">空间动效</span></label>
+                  <button id="motion-preview" type="button" class="pick" data-en="Preview motion">预览动效</button>
+                </div>
+                <small data-en="Adaptive mode uses these settings. System reduced motion takes priority.">灵动模式使用以上参数，系统减少动态效果优先。</small>
+              </div>
+              <small data-en="Local only · PNG, JPEG, WebP, GIF, AVIF, MP4, WebM · Videos loop silently">仅保存在本机 · PNG、JPEG、WebP、GIF、AVIF、MP4、WebM · 视频静音循环</small>
+            </details>
+            <small id="look-status" role="status"></small>
+          </div>
         </div>
 
         <div class="box" id="subscribe"></div>

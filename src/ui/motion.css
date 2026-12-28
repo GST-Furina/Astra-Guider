@@ -1,0 +1,128 @@
+/* Keep controls stationary. Light and spring effects belong to their visual layers. */
+#appearance #motion-custom {display:block;margin:12px 0}
+#motion-options {margin-bottom:10px;padding-block:3px 12px;border-block:1px solid var(--line)}
+#motion-options #spatial {width:18px;height:18px;flex:0 0 18px;margin:0}
+#motion-options label {cursor:pointer}
+#motion-options .look-controls {margin-bottom:8px}
+#appearance .palettes button {position:relative}
+.palette-marker,.tab-glass {
+  position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:color-mix(in srgb,var(--go) 10%,transparent);
+  box-shadow:inset 0 0 0 1px var(--go),inset 0 1px 2px #ffffff66;
+}
+#ops14 .opstabs .bridge-link {position:relative}
+#ops14 .tab-glass {
+  background:var(--tint);border:1px solid var(--line);
+  box-shadow:inset 0 1px 2px #ffffff44,0 2px 8px #072b4712;
+}
+#ops14[open] .opstabs .bridge-link:has(.tab-glass) {background:transparent;box-shadow:none}
+#ops14 .bridge-link button {position:relative}
+#home .expanded #island-resume {display:none}
+#home #searchbar #island-resume {
+  padding:3px;flex:0 0 30px;border-radius:50%;height:30px;
+  border:1px solid var(--line);background:var(--tint);line-height:1;
+}
+#island-resume img {width:22px;height:22px}
+html[data-theme=light] #island-resume img {filter:brightness(.5)}
+.ag-flight-surface {
+  position:fixed;pointer-events:none;z-index:2147483000;
+  background:var(--glass);border:1px solid var(--line);
+  box-shadow:0 6px 40px #0002,inset 0 1px 3px #ffffff70;
+  border-radius:24px;
+}
+img.ag-flight-surface {width:30px;height:30px;background:#173650;border:0;box-shadow:0 0 14px #82dcff80}
+#home-scene .port-warp {
+  position:absolute;inset:-50%;pointer-events:none;
+  background:repeating-conic-gradient(from 16deg,transparent 0 5deg,#d1eaffca 5.04deg,transparent 5.19deg 14deg),
+    repeating-conic-gradient(from 8deg,transparent 0 6deg,#78b1f790 6.08deg,transparent 6.17deg 9deg),
+    radial-gradient(closest-side,transparent 13%,#b9edff25 34%,transparent 59%);
+  mask:radial-gradient(closest-side,transparent 15%,#000 32%,transparent 62%);
+}
+#orbit-folder .ag-core {
+  translate:calc(-50% + var(--ax,0px)) calc(-50% + var(--ay,0px));
+  transition:translate .48s cubic-bezier(.2,.72,.3,1);
+}
+#orbit-folder .ag-ring::after {
+  left:0;top:0;offset-path:ellipse(50% 50% at 50% 50%);
+  offset-distance:var(--phase);opacity:var(--shine);
+}
+#orbit-folder .ag-ring {background:radial-gradient(closest-side,transparent 92%,#93d5ff08 100%)}
+#orbit-folder .ag-slot::before,#liquid-dock .ag-slot:not(.ag-trip)::before {
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:radial-gradient(closest-side,#9de9ff55,transparent);border-radius:50%;
+  transition:opacity .2s ease-out;
+}
+#liquid-dock .ag-slot {position:relative}
+#orbit-folder .ag-slot.ag-lit::before,#liquid-dock .ag-slot.ag-lit:not(.ag-trip)::before {opacity:var(--shine)}
+html[data-motion=normal] :is(.pick,.wallet-card,.ship-card,.palettes button,.bridge-link,.bridge-card,#harbor button).ag-lit:not(#stage *) {
+  position:relative;
+}
+html[data-motion=normal] :is(.pick,.wallet-card,.ship-card,.palettes button,.bridge-link,.bridge-card,#harbor button).ag-lit:not(#stage *)::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  opacity:var(--shine);
+  background:radial-gradient(110px 60px at var(--glint-x) var(--glint-y),#93ddff50,transparent);
+  box-shadow:inset 0 1px 1px #ffffffa0,inset 0 0 0 1px #7dcfff55;
+}
+#orbit-folder .ag-arc {
+  position:absolute;inset:-1px;border-radius:inherit;
+  border:1.5px solid var(--go);opacity:0;transition:opacity .18s;
+  mask-image:radial-gradient(130px at var(--near-x) var(--near-y),#000 8%,transparent);
+  box-shadow:0 0 7px #7fceff80,inset 0 0 10px #7fceff70;
+}
+#orbit-folder .ag-trace {position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#orbit-folder .ag-trace ellipse {stroke:var(--go);stroke-width:1.4;stroke-dasharray:1;fill:none}
+html[data-spatial=false] #orbit-folder :is(.ag-arc,.ag-trace){display:none}
+html[data-motion=off] #motion-preview {opacity:.5}
+
+@keyframes instant-fade {from {opacity:.22}}
+@keyframes timeline-open {from {opacity:.15;translate:0 6px}}
+@keyframes record-line {from {scale:1 0}}
+@keyframes ticket-open {from {opacity:.3;translate:0 -7px}}
+@media(prefers-reduced-motion:no-preference){
+  html[data-motion=quick] :is(main>section.on,#harbor[open]) {animation:instant-fade 125ms ease-out}
+  html[data-motion=normal] {
+    & #me .box,& #me .pick,& #nav .b,& #me select {
+      transition:background-color .2s,color .18s,border-color .2s,box-shadow .18s;
+    }
+    & #orders-pop .order-card {animation:ticket-open calc(.18s / var(--tempo)) ease-out}
+    & #rank-list details[open] ol {position:relative;padding-left:32px;animation:timeline-open .18s ease-out}
+    & #rank-list details[open] ol::before {
+      content:"";position:absolute;left:18px;top:0;bottom:18px;width:1px;
+      background:var(--go);opacity:.55;transform-origin:top;
+      animation:record-line calc(.32s / var(--tempo)) ease-out;
+    }
+    & #rank-list details[open] li {position:relative}
+    & #rank-list details[open] li::before {
+      content:"";position:absolute;left:-17px;top:19px;width:7px;height:7px;
+      background:var(--go);border-radius:50%;box-shadow:0 0 8px var(--go);
+    }
+    & #rank-list details[open] li:nth-child(2)::before {animation:instant-fade .2s .06s backwards}
+    & #rank-list details[open] li:nth-child(n+3)::before {animation:instant-fade .2s .12s backwards}
+    & #orbit-folder .ag-slot>span {transition:transform .21s cubic-bezier(.18,.8,.22,1.3)}
+    & #orbit-folder .ag-slot:hover>span {transform:translateY(-2px) scale(1.075)}
+    & #orbit-folder .ag-slot:active>span {transform:scale(.95)}
+    & :is(#ops14,#harbor)[open]::backdrop {animation:instant-fade .18s ease-out}
+  }
+
+}
+html[data-motion=off] :is(#orbit-folder,#liquid-dock,#nav,#ops14) * {transition:none!important}
+html[data-motion=off] #orbit-folder .ag-slot>span {transform:none}
+
+/* Light the glass rim without shifting either of the island actions. */
+#home .home-top:not(.expanded) #searchbar::after {
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  opacity:0;box-shadow:inset 0 1px 2px #fff9,0 0 0 1px #9bdcffbb,0 0 23px #77ccff77;
+  transition:opacity 170ms ease-out;
+}
+html[data-motion=normal] #home .home-top:not(.expanded) #searchbar:hover::after {opacity:var(--shine)}
+html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open) img {
+  transition:scale .18s cubic-bezier(.16,.8,.26,1.35);
+}
+html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open):hover img {scale:1.1}
+html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open):active img {scale:.94}
+
+/* The outgoing route remains visible for a few frames but never captures input. */
+#map .ag-route-ink, #map .ag-route-ink *, .ag-retiring, .ag-retiring * {pointer-events:none!important}
+@media(min-width:781px){
+  main.ag-route-return:not(:has(#system-view:not([hidden]))) #map-legend[hidden] {display:flex}
+}

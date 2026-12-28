@@ -111,15 +111,31 @@ function commit(d: Ledger, e: Entry) {
 export function record(kind: "identity" | "command" | "boarding") {
   return commit(ledger(), { kind, at: Date.now(), text: "✓" });
 }
+// Only an unambiguous registration event from the account ledger can date a veteran.
+export function veteranService(entries: Entry[], at:number) {
+  const registrations=entries.filter(e=>e.kind==="identity");
+  if(registrations.length!==1) return 0;
+  const start=registrations[0].at;
+  if(!Number.isSafeInteger(start) || start<=0 || start>at) return 0;
+  const anniversary=new Date(start), year=new Date(at).getUTCFullYear();
+  const years=year-anniversary.getUTCFullYear();
+  anniversary.setUTCFullYear(year);
+  return years-Number(anniversary.getTime()>at);
+}
 export function clearLedger() {
   writeStored(key(), "");
 }
 export function claimGuestLedger() {
-  if (owner() === "guest" || readStored(key())) return;
-  const guest = readStored("demo-wallet:guest");
-  if (!guest) return;
-  writeStored(key(), guest);
-  if (readStored(key()) === guest) writeStored("demo-wallet:guest", "");
+  // Registration may inherit shortcuts, never guest money, cards or credentials.
+  const account=owner();
+  if (account==="guest" || readStored(key())) return;
+  const dest="home-dock:"+account, raw=readStored("home-dock:guest");
+  if (!raw || readStored(dest)!==null) return;
+  try {
+    const ids:unknown=JSON.parse(raw);
+    if (Array.isArray(ids) && ids.every(v=>typeof v==="string"))
+      writeStored(dest,JSON.stringify(ids));
+  } catch { /* Ignore invalid optional preferences. */ }
 }
 /** 署名属于当前卡的展示偏好。禁止已失效卡片修改新卡。 */
 export function saveSignature(version: string, settings: Signature) {

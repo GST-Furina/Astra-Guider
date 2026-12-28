@@ -32,7 +32,7 @@ import {
 import { layoutSystem } from "../core/system.ts";
 import { shipFxOf } from "../core/shipfx.ts";
 import { WORMHOLES, STARS } from "../data/catalog.ts";
-import { canUseWormhole, defaultRouteWormholes } from "../core/access.ts";
+import { activeU, canUseWormhole, defaultRouteWormholes } from "../core/access.ts";
 import { loadAccount } from "../core/account.ts";
 import { ROUTE_MESSAGES, type Bilingual } from "../data/sample.ts";
 import {
@@ -139,7 +139,30 @@ function wormholeDirectionName(hole: Wormhole, entry: WormholeEntrySide): string
 }
 
 /** 选择虫洞被拒绝（维护 / 无权限 / 上限等）时的双语提示。 */
-function wormholeDenyMessage(hole: Wormhole, account = loadAccount()): Bilingual | null {
+let clearance: Pick<import("../core/operations.ts").State,"owner"|"rank"|"active"|"cards"|"lockedCards">|undefined;
+let gateRead=0;
+let readClearance:()=>Promise<typeof clearance>;
+const routeAccount=()=>({...loadAccount(),clearance});
+async function syncGateAccess(){
+  const read=++gateRead;
+  const current=loadAccount();
+  const s=current.verified && current.accountNo
+    ? await readClearance().catch(()=>undefined)
+    : undefined;
+  if(read!==gateRead || loadAccount().accountNo!==current.accountNo)return;
+  const changed=clearance?.owner!==(activeU(s)?s?.owner:undefined);
+  clearance=activeU(s)&&s ? {owner:s.owner,rank:s.rank,active:s.active,cards:s.cards,lockedCards:s.lockedCards}:undefined;
+  if(changed && ui && !locked()){
+    selection=selection.filter(step=>{
+      const hole=wormholeOf(step.wormholeId);
+      return hole && canUseWormhole(hole.kind,routeAccount()).ok;
+    });
+    afterSelectionChange();
+    renderLegend();
+  }
+}
+
+function wormholeDenyMessage(hole: Wormhole, account = routeAccount()): Bilingual | null {
   const access = canUseWormhole(hole.kind, account);
   if (access.ok) return null;
   if (hole.kind === "maintenance" || access.reason === "维护中") {
@@ -688,7 +711,7 @@ function solve(reset: boolean): CustomPlanReason | null {
     return null;
   }
 
-  const account = loadAccount();
+  const account = routeAccount();
   const usable = defaultRouteWormholes(WORMHOLES, account);
   const excluded = WORMHOLES.filter(
     (hole) => hole.kind !== "natural" && !canUseWormhole(hole.kind, account).ok,
@@ -1219,7 +1242,7 @@ function setPanelText(): void {
 /** 虫洞常驻图标：四条虫洞的端点 + 当前方案用到的虫洞 + 自选序列的序号。 */
 function syncWormholeIcons(): void {
   if (!map) return;
-  const account = loadAccount();
+  const account = routeAccount();
   const orderOf = new Map<string, number>();
   selection.forEach((step, index) => orderOf.set(step.wormholeId, index + 1));
 
@@ -1375,7 +1398,7 @@ function renderWormholeList(): void {
   placeholder.textContent = en ? "Add a wormhole…" : "添加虫洞…";
   options.push(placeholder);
   if (selection.length < MAX_CUSTOM_WORMHOLES) {
-    const account = loadAccount();
+    const account = routeAccount();
     for (const hole of WORMHOLES) {
       if (selectedIds.has(hole.id)) continue;
       const option = document.createElement("option");
@@ -1998,7 +2021,8 @@ export function refreshText(): void {
 }
 
 /** 绑定路线页。语言变化后整体重刷。 */
-export function initRoute(): void {
+export function initRoute(read:typeof readClearance): void {
+  readClearance=read;
   const mapEl = document.querySelector<SVGSVGElement>("#map");
   const systemMapEl = document.querySelector<SVGSVGElement>("#system-map");
   const systemBack = document.querySelector<HTMLButtonElement>("#system-back");
@@ -2189,6 +2213,12 @@ export function initRoute(): void {
 
   renderAll();
   onLangChange(renderAll);
+  void syncGateAccess();
+  document.addEventListener("astra:orders",syncGateAccess);
+  document.addEventListener("astra:page",event=>{
+    if((event as CustomEvent).detail==="route")void syncGateAccess();
+  });
+  window.addEventListener("focus",syncGateAccess);
 
   onShipChange(() => {
     if (!map) return;

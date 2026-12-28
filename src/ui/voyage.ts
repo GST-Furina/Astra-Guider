@@ -1,3 +1,4 @@
+import { enter } from "./transitions.ts";
 /* 首页右下角的「航程订单」小按钮与浮层（第八步D）。
  * 只在首页出现：当前 / 历史订单 / 历史模拟订单；只读汇总旧订单与航务中心，"清空历史"用页内二次确认。
  * 文案用 createElement + textContent，不拼 innerHTML。 */
@@ -129,13 +130,21 @@ let revision = 0;
 async function appendOperations(container: HTMLElement, version: number, live: boolean) {
   const state = await peekOperations();
   if (!state || version !== revision || state.owner !== owner()) return;
-  const count = Number(live) + state.jobs.length + (state.rescues?.length ?? 0) + (state.portOrders?.length ?? 0);
+  const count = Number(live) + state.jobs.length + (state.rescues?.length ?? 0) + (state.portOrders?.length ?? 0) + (state.yardOrders?.length ?? 0);
   if (badge) {
     badge.hidden = !count;
     badge.textContent = count ? String(count) : "";
   }
-  if (tab === "current" && (state.jobs.length || state.portOrders?.length || state.rescues?.length)) {
+  if (tab === "current" && (state.jobs.length || state.yardOrders?.length || state.portOrders?.length || state.rescues?.length)) {
     if (!live) container.replaceChildren();
+    for (const y of state.yardOrders ?? []) {
+      const card=element("button","order-card") as HTMLButtonElement;
+      card.type="button";
+      card.append(element("span","order-route",y.name+" · "+starName(y.dock)),
+        element("span","order-meta",t({zh:"维修单",en:"Service"})+" #"+y.id));
+      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      container.append(card);
+    }
     for (const o of state.portOrders ?? []) {
       const card=element("button","order-card") as HTMLButtonElement;
       card.type="button";
@@ -158,6 +167,8 @@ async function appendOperations(container: HTMLElement, version: number, live: b
       card.dataset.id = "ops-" + j.id;
       const name = state.fleet[j.ship]?.name ?? t({ zh: "平台出行", en: "Transport" });
       const status = !j.boarded ? t({ zh: "待登舰", en: "Pickup" })
+        : phase(j, Date.now()) === "reroute" ? t({zh:"等待执行改航",en:"Ready to reroute"})
+        : j.request ? t({zh:"改航已排队",en:"Reroute queued"})
         : phase(j, Date.now()) === "stop" ? t({ zh: "到站待继续", en: "At stop" })
         : phase(j, Date.now()) === "arrival" ? t({ zh: "待确认抵达", en: "Arrival pending" })
         : j.paused ? t({ zh: "已暂停", en: "Paused" })
@@ -233,6 +244,7 @@ export function openVoyage(): void {
   if (!pop || !button) return;
   open = true;
   pop.hidden = false;
+  enter(pop,[{opacity:.25,clipPath:"inset(0 0 66% round 20px)",scale:.97},{opacity:1,clipPath:"inset(0 0 0 round 20px)",scale:1}],250);
   button.setAttribute("aria-expanded", "true");
   renderVoyage();
 }

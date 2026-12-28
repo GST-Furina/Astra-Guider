@@ -1,3 +1,5 @@
+import { enter } from "./transitions.ts";
+import { motion } from "./home-motion.ts";
 import { ledger } from "../core/captain.ts";
 /* 钱包：三个入口（币种 / 汇率 / 充值），各自是子页面，可返回。
  * 币种选择存在 astra:currency；汇率是构建期生成的平均值，运行时零网络请求。
@@ -433,7 +435,21 @@ function render(): void {
         : view === "topup"
           ? renderTopup()
           : renderList();
+  const prior=body.dataset.view;
+  body.dataset.view=view;
   body.replaceChildren(...content);
+  if (!document.querySelector("#wallet.on")) return;
+  if(view!=="list"||motion.quick){
+    if(prior!==view) enter(body,[{opacity:.25,translate:"8px 0"},{opacity:1,translate:"0 0"}],180);
+  }else if(!prior||prior==="list"){
+    body.querySelectorAll(".wallet-card").forEach((card,i)=>{
+      enter(card,[{opacity:.3,translate:"0 10px",transform:motion.space?"perspective(700px) rotateX(-15deg)":"none"},{opacity:1,translate:"0 0",transform:"none"}],250,i*35);
+    });
+    // Reveal actual values only. Never interpolate the simulated balance itself.
+    body.querySelectorAll(".captain-box > strong").forEach(value=>{
+      enter(value,[{opacity:.15,translate:"0 .45em"},{opacity:1,translate:"0 0"}],220,65);
+    });
+  }else enter(body,[{opacity:.65},{opacity:1}],105);
 }
 
 /** 从侧栏进入钱包：默认回到入口页 */

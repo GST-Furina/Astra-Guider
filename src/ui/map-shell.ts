@@ -1,6 +1,7 @@
 import { readStoredChoice, writeStored } from "../core/store";
 import "./map-shell.css";
 import "./atlas.css";
+import { initHome } from "./home";
 import { isEnglish, onLangChange } from "./lang";
 
 export function initMapShell(): void {
@@ -8,7 +9,7 @@ export function initMapShell(): void {
   const body = document.body;
   const home = () => el("main").dataset.page === "home";
   const railOpen = () => !el("#rail").classList.contains("shut");
-  const reading = () => !!document.querySelector("#harbor[open], #ops14[open]") || !!document.querySelector(
+  const reading = () => !!document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open]") || !!document.querySelector(
     ".map-card:not([hidden]), .map-menu:not([hidden]), #orders-pop:not([hidden]), #atlas-results:not([hidden])"
   );
   const preference = el("#idle-map") as HTMLSelectElement;
@@ -25,7 +26,7 @@ export function initMapShell(): void {
   function idle(): void {
     if (!home() || locked || preference.value === "off") return;
     if (pressed || reading() || railOpen() || document.querySelector(
-      "#route-search:focus, #nav:not(.mini), button:focus-visible, #quick:hover, #map-tools:hover, #nav:hover, #rail:hover"
+      "#route-search:focus, #nav:not(.mini), button:focus-visible, #quick:hover, #map-tools:hover, #liquid-dock:hover, #dock-menu:not([hidden]), .home-top:hover, #orbit-folder[open], #nav:hover, #rail:hover"
     )) {
       timer = window.setTimeout(idle, 1000);
       return;
@@ -41,7 +42,7 @@ export function initMapShell(): void {
   function lock(value: boolean): void {
     locked = value;
     body.classList.toggle("locked", locked);
-    for (const node of document.querySelectorAll("#nav, #rail, #home, #map")) node.toggleAttribute("inert", locked);
+    for (const node of document.querySelectorAll("#nav, #rail, #home, #map")) node.toggleAttribute("inert", locked || node.classList.contains("ag-retiring"));
     if (locked) {
       clearTimeout(timer);
       body.classList.add("quiet");
@@ -51,7 +52,6 @@ export function initMapShell(): void {
     ["[data-action=lang]", "English", "中文"],
 
     ["[data-action=wallet-open]", "钱包", "Wallet"],
-    ["[data-action=fleet]", "我的星舰", "Fleet"],
     ["#profile-link", "我的", "Profile"],
     ["#brand", "回到全图", "Overview"],
     ["#plan-link", "模拟规划", "Plan simulation"],
@@ -64,7 +64,7 @@ export function initMapShell(): void {
     ["#immerse", "锁定沉浸 · Esc 退出", "Immersive · Esc to exit"],
   ];
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) {
-    button.onclick = () => el(button.dataset.action === "fleet" ? '[data-p="fleet"]' : "#" + button.dataset.action).click();
+    button.onclick = () => el("#" + button.dataset.action).click();
   }
   el("#brand").onclick = () => el("#fit").click();
   function labels(): void {
@@ -112,7 +112,7 @@ export function initMapShell(): void {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener("keydown", e => {
-    if (document.querySelector("#harbor[open], #ops14[open]")) return;
+    if (document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open]")) return;
     if (e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;
@@ -149,5 +149,6 @@ export function initMapShell(): void {
       el("#immerse").click();
     }
   }, true);
-  if (preference.value !== "off") body.classList.add("quiet");
+  initHome();
+  wake();
 }

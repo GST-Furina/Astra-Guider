@@ -4,6 +4,7 @@ import {
   type State,
   type Trip,
 } from "./operations.ts";
+import { arc, sample, flybyProgress } from "./flight-course.ts";
 import { findTarget } from "../data/systems.ts";
 
 export const hostStar = (id: string) =>
@@ -11,7 +12,7 @@ export const hostStar = (id: string) =>
 export function subject(s: State, index: number) {
   const person = index === -1;
   const trip = s.jobs.find((j) =>
-    person ? j.mode !== "remote" && j.boarded : j.ship === index,
+    !j.waiting && (person ? j.mode !== "remote" && j.boarded : j.ship === index),
   );
   const dock = person ? s.loc : s.fleet[index]?.dock;
   if (!dock) throw Error("Unknown vessel");
@@ -25,6 +26,11 @@ export function frame(j: Trip, now: number) {
   const ms = elapsed(j, now);
   const leg = Math.max(0, ends.findIndex(end => ms <= end));
   const start = leg ? ends[leg - 1] : 0;
-  const progress = (ms - start) / (ends[leg] - start);
+  let progress = (ms - start) / (ends[leg] - start);
+  if (j.legs) progress=flybyProgress(route[leg],route[leg+1],progress,j.legs[leg]);
+  else if (j.mode==="pilot" || j.mode==="remote" || j.mode==="gate" && leg>0) {
+    const path=arc(route[leg],route[leg+1],leg,j.course);
+    progress=sample(path,progress).fraction;
+  }
   return { from: route[leg], to: route[leg + 1], leg, progress, ratio: ms / j.ms };
 }

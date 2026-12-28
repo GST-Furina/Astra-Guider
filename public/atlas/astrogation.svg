@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 88">
+<defs>
+ <radialGradient id="sphere" cx=".32" cy=".22" r=".8"><stop stop-color="#cdf6ff" stop-opacity=".8"/><stop offset=".48" stop-color="#87e4ff" stop-opacity=".16"/><stop offset=".88" stop-color="#5baccb" stop-opacity=".27"/><stop offset="1" stop-color="#a0f9ff" stop-opacity=".63"/></radialGradient>
+ <linearGradient id="hull"><stop stop-color="#e3f9ff"/><stop offset=".45" stop-color="#547691"/><stop offset="1" stop-color="#bbe7ff"/></linearGradient>
+</defs>
+<g stroke="#b9edff" stroke-width="1.35" fill="none">
+<ellipse cx="60" cy="68" rx="36" ry="11" fill="url(#hull)" opacity=".8"/>
+<ellipse cx="60" cy="65" rx="33" ry="10" fill="#142e4a"/>
+<ellipse cx="60" cy="64" rx="23" ry="6" fill="url(#sphere)"/>
+<g transform="translate(60 34)">
+<circle r="29" fill="url(#sphere)"/>
+<ellipse rx="14" ry="29" opacity=".65"/><ellipse rx="29" ry="10" opacity=".65"/>
+<ellipse rx="43" ry="12" transform="rotate(-24)"/>
+<circle r="5" fill="#fff8dc"/>
+<circle cx="29" cy="-21" r="3" fill="white"/>
+</g>
+<path fill="url(#sphere)" d="M24 33Q-9 49 28 63V81Q4 74 4 59V46Q5 38 24 33ZM96 33Q129 49 92 63V81Q116 74 116 59V46Q115 38 96 33Z"/>
+<path stroke="#83f8ff" d="M8 61l5 5 3-6 4 10 5 2m74-3v5m5-10v7m5-12v8M14 23l12-6m-12 1 14-7m67 5 12 6m-12-12 12 6"/>
+</g></svg>

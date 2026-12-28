@@ -607,6 +607,11 @@ async function smokeOrders(page) {
 async function smokeBackground(page, requests) {
   console.log("\n背景：只用本地星图文件");
 
+  eq("初始主题为浅色",await page.eval("document.documentElement.dataset.theme"),"light");
+  await page.click('[data-p="me"]');
+  await page.click('[data-palette="blue"]');
+  await page.click('[data-p="home"]');
+  await page.waitFor("Math.abs(Number(getComputedStyle(document.querySelector('#sky')).opacity)-0.7)<0.01");
   const sky = await page.eval(`(() => {
     const el = document.querySelector('#sky');
     if (!el) return null;
@@ -614,7 +619,7 @@ async function smokeBackground(page, requests) {
     return { bg, opacity: Number(getComputedStyle(el).opacity) };
   })()`);
   truthy("#sky 存在且有背景图", sky && sky.bg.includes("starmap"), sky?.bg ?? "missing");
-  truthy("深色下不透明度 0.7", sky && Math.abs(sky.opacity - 0.7) < 0.01, `opacity=${sky?.opacity}`);
+  truthy("深蓝下不透明度 0.7", sky && Math.abs(sky.opacity - 0.7) < 0.01, `opacity=${sky?.opacity}`);
 
   // 图是首帧之后才挂的：等它真的挂上（data-ready=1），别只看到占位底色就算过
   const ready = await page.waitFor("document.querySelector('#sky')?.dataset.ready === '1'", 3000);
@@ -623,9 +628,10 @@ async function smokeBackground(page, requests) {
   // 浅色主题下压到 0.13，且必须仍是同一张本地图
   await page.click('[data-p="me"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'me'");
-  await page.click("#theme");
+  await page.click('[data-palette="light"]');
   await page.click('[data-p="home"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
+  await page.waitFor("Math.abs(Number(getComputedStyle(document.querySelector('#sky')).opacity)-0.13)<0.01");
   const lightSky = await page.eval(`(() => {
     const el = document.querySelector('#sky');
     return { bg: getComputedStyle(el).backgroundImage, opacity: Number(getComputedStyle(el).opacity) };
@@ -634,7 +640,9 @@ async function smokeBackground(page, requests) {
   truthy("浅色下还是同一张本地图", Boolean(lightSky?.bg.includes("starmap")), String(lightSky?.bg));
   await page.click('[data-p="me"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'me'");
-  await page.click("#theme");
+  await page.click('[data-palette="dark"]');
+  eq("深色主题",await page.eval("document.documentElement.dataset.theme"),"dark");
+  await page.click("#reset-look");
   await page.click('[data-p="home"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'home'");
 
@@ -916,6 +924,8 @@ async function main() {
 
     const { harborSmoke } = await import("./harbor-smoke.mjs");
     await harborSmoke(page, cdp, sessionId, truthy);
+    const { lifecycleSmoke } = await import("./lifecycle-smoke.mjs");
+    await lifecycleSmoke(page, truthy);
     console.log("\n清空冒烟留下的本地状态");
     await page.eval("localStorage.clear()");
   } catch (error) {

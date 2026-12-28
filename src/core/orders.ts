@@ -103,7 +103,7 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
   if (Array.isArray(input.waypoints) && input.waypoints.length && input.waypoints.length <= 12 && input.waypoints.every(trimText)) {
     order.waypoints = input.waypoints.map(trimText);
   }
-  if (order.mode === "simulation" && trimText(input.owner)) order.owner = trimText(input.owner);
+  if (order.mode !== "official" && trimText(input.owner)) order.owner = trimText(input.owner);
   if (order.mode === "official" && trimText(input.owner)) {
     const leg = input.legIndex;
     if (typeof leg === "number" && Number.isInteger(leg) && leg >= 0 && leg <= (order.waypoints?.length ?? 0)) order.legIndex = leg;
@@ -158,12 +158,12 @@ function readBook(): OrderBook {
 }
 
 export function belongsHere(order: VoyageOrder): boolean {
-  return !order.owner || order.owner === (loadAccount().accountNo || "guest");
+  return !!order.owner && order.owner === (loadAccount().accountNo || "guest");
 }
 
 export function loadBook(): OrderBook {
   const book = readBook();
-  return { current: book.current, history: book.history.filter(belongsHere) };
+  return { current: book.current?.owner ? book.current : null, history: book.history.filter(o=>!o.owner || belongsHere(o)) };
 }
 
 // An arrival and its replay marker are one localStorage write. If the window
@@ -187,9 +187,14 @@ export function recoverArrival(): boolean {
 export function saveBook(book: OrderBook): OrderBook {
   if (!recoverArrival()) return loadBook();
   const old = readBook();
-  if ((old.current && !belongsHere(old.current)) || (book.current && !belongsHere(book.current))) return loadBook();
+  if ((old.current?.owner && !belongsHere(old.current)) || (book.current && !belongsHere(book.current))) return loadBook();
   const safe = sanitizeBook(book);
-  const history = [...safe.history.filter(belongsHere), ...old.history.filter(o => !belongsHere(o))];
+  // Preserve shared records verbatim. Never accept a newly assigned owner for a legacy ID.
+  const shared=old.history.filter(o=>!o.owner);
+  if(old.current&&!old.current.owner) shared.unshift(old.current);
+  if(safe.current && shared.some(x=>x.id===safe.current!.id)) return loadBook();
+  const history = [...safe.history.filter(o=>(!o.owner||belongsHere(o))&&!shared.some(x=>x.id===o.id)),
+    ...old.history.filter(o => o.owner&&!belongsHere(o)), ...shared];
   const done = history[0];
   const arriving = !safe.current && old.current?.status === "flying" && done?.status === "arrived"
     && done.id === old.current.id && done.mode && done.owner && belongsHere(done);
@@ -210,6 +215,8 @@ function routeOf(
   if (route.waypoints?.length) out.waypoints = [...route.waypoints];
   if (route.mode) out.mode = route.mode;
   if (route.owner) out.owner = route.owner;
+  // Stamp newly created classic orders only. Never infer ownership on restore.
+  else if (!route.mode) out.owner=loadAccount().accountNo||"guest";
   const subId = route.subId?.trim() ?? "";
   if (subId !== "") out.subId = subId;
   const landedAt = route.landedAt?.trim() ?? "";
