@@ -1,3 +1,4 @@
+import { arrivalTime } from "./solar-course.ts";
 import { STARS } from "../data/catalog.ts";
 import { findTarget } from "../data/systems.ts";
 import { loadAccount } from "./account.ts";
@@ -10,7 +11,8 @@ export interface NavigationState {
   dock: string;
   officialArrival?: { owner: string; id: string; from: string };
   simulatedDock: string | null;
-  lastView: { x: number; y: number; zoom: number; schematic?: boolean } | null;
+  simTimeMs?: number;
+  lastView: { x: number; y: number; zoom: number; angle?: number; tilt?: number; schematic?: boolean } | null;
 }
 
 const initial = (): NavigationState => ({ home: HOME, dock: HOME, simulatedDock: null, lastView: null });
@@ -27,6 +29,7 @@ export function loadNavigation(owner?: string): NavigationState {
   if (!raw) return state;
   try {
     const saved = JSON.parse(raw);
+    if (Number.isFinite(saved?.simTimeMs) && saved.simTimeMs>0 && saved.simTimeMs<Date.UTC(3000,0,1)) state.simTimeMs=saved.simTimeMs;
     if (known(saved?.dock)) state.dock = saved.dock;
     if (known(saved?.simulatedDock)) state.simulatedDock = saved.simulatedDock;
     const a = saved?.officialArrival;
@@ -34,7 +37,10 @@ export function loadNavigation(owner?: string): NavigationState {
       state.officialArrival = { owner: a.owner, id: a.id, from: a.from };
     const view = saved?.lastView;
     if (view && [view.x, view.y, view.zoom].every(Number.isFinite) && view.zoom > 0) {
-      state.lastView = { x: view.x, y: view.y, zoom: view.zoom, ...(view.schematic === true ? { schematic: true } : {}) };
+      state.lastView = { x: view.x, y: view.y, zoom: view.zoom,
+        ...(Number.isFinite(view.angle) ? {angle: view.angle} : {}),
+        ...(Number.isFinite(view.tilt) ? {tilt: Math.max(0, Math.min(Math.PI/3, view.tilt))} : {}),
+        ...(view.schematic === true ? { schematic: true } : {}) };
     }
   } catch {
     // Preserve unreadable storage. Never infer a dock from an old order.
@@ -54,6 +60,9 @@ export function recordArrival(order: VoyageOrder): boolean {
   if (order.mode === "simulation") state.simulatedDock = destination;
   else if (order.mode === "official") {
     state.dock = destination;
+    if (order.course && order.planKind==="solar") {
+      state.simTimeMs = arrivalTime([order.fromId,...(order.waypoints??[]),order.toId],order.course);
+    }
     delete state.officialArrival;
     if (order.owner && order.planKind === "solar" && !order.subId)
       state.officialArrival = { owner: order.owner, id: order.id, from: order.fromId };

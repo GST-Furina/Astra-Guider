@@ -2,6 +2,7 @@ import { peekOperations } from "./core/operations-db";
 import { initOperations } from "./ui/operations";
 import { recoverArrival } from "./core/orders";
 import { initHarbor } from "./ui/harbor";
+import { initSolar } from "./ui/solar";
 import { initMapShell } from "./ui/map-shell";
 /* Astra Guider 前端入口：只做装配，不放具体逻辑。
    界面在 index.html + src/styles.css，交互拆在 src/ui/，
@@ -110,6 +111,7 @@ function startApplication() {
   );
   timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
   initMapShell();
+  initSolar();
   const openLegacyShip = initHarbor();
   initOperations(openLegacyShip);
   timed("init:lang", () => initLang());

@@ -12,6 +12,9 @@ export interface Camera {
   cy: number;
   /** 缩放：像素 / 光年 */
   scale: number;
+  /** Clockwise yaw and inclination, in radians. Missing values keep the original overhead projection. */
+  angle?: number;
+  tilt?: number;
 }
 
 export interface ViewSize {
@@ -31,16 +34,28 @@ const num = (value: number, fallback: number): number => (Number.isFinite(value)
 
 const safeScale = (scale: number): number => Math.max(MIN_SCALE, num(scale, MIN_SCALE));
 
+function basis(camera: Camera) {
+  const angle = num(camera.angle ?? 0, 0);
+  const tilt = Math.min(Math.PI / 3, Math.max(0, num(camera.tilt ?? 0, 0)));
+  return { c: Math.cos(angle), s: Math.sin(angle), v: Math.cos(tilt) };
+}
+
+export function turnCamera(camera: Camera, dx: number, dy: number): Camera {
+  const a = (camera.angle ?? 0) + dx * 0.006;
+  return { ...camera, angle: Math.atan2(Math.sin(a), Math.cos(a)),
+    tilt: Math.max(0, Math.min(Math.PI / 3, (camera.tilt ?? 0) - dy * 0.005)) };
+}
+
 /** 世界坐标 → 屏幕像素。 */
 export function worldToScreen(camera: Camera, view: ViewSize, point: Vec2): Vec2 {
   const w = Math.max(0, num(view.w, 0));
   const h = Math.max(0, num(view.h, 0));
   const scale = safeScale(camera.scale);
 
-  return {
-    x: (num(point.x, 0) - num(camera.cx, 0)) * scale + w / 2,
-    y: h / 2 - (num(point.y, 0) - num(camera.cy, 0)) * scale,
-  };
+  const { c, s, v } = basis(camera);
+  const dx = (num(point.x, 0) - num(camera.cx, 0)) * scale;
+  const dy = (num(camera.cy, 0) - num(point.y, 0)) * scale;
+  return { x: w / 2 + c * dx - s * dy, y: h / 2 + (s * dx + c * dy) * v };
 }
 
 /** 屏幕像素 → 世界坐标。 */
@@ -49,10 +64,10 @@ export function screenToWorld(camera: Camera, view: ViewSize, point: Vec2): Vec2
   const h = Math.max(0, num(view.h, 0));
   const scale = safeScale(camera.scale);
 
-  return {
-    x: num(camera.cx, 0) + (num(point.x, 0) - w / 2) / scale,
-    y: num(camera.cy, 0) - (num(point.y, 0) - h / 2) / scale,
-  };
+  const { c, s, v } = basis(camera);
+  const dx = (num(point.x, 0) - w / 2) / scale;
+  const dy = (num(point.y, 0) - h / 2) / (scale * v);
+  return { x: num(camera.cx, 0) + c * dx + s * dy, y: num(camera.cy, 0) + s * dx - c * dy };
 }
 
 /** 以屏幕上某点为中心缩放：缩放前后，该点下面的世界坐标保持不动。 */
@@ -65,35 +80,24 @@ export function zoomAt(
 ): Camera {
   const scale = safeScale(camera.scale);
   if (!Number.isFinite(factor) || factor <= 0) {
-    return { cx: num(camera.cx, 0), cy: num(camera.cy, 0), scale };
+    return { ...camera, cx: num(camera.cx, 0), cy: num(camera.cy, 0), scale };
   }
 
   const min = Math.max(MIN_SCALE, Math.min(limits.min, limits.max));
   const max = Math.max(min, Math.max(limits.min, limits.max));
   const next = Math.min(max, Math.max(min, scale * factor));
 
-  const world = screenToWorld({ cx: num(camera.cx, 0), cy: num(camera.cy, 0), scale }, view, screenPoint);
-  const w = Math.max(0, num(view.w, 0));
-  const h = Math.max(0, num(view.h, 0));
-  const sx = num(screenPoint.x, 0);
-  const sy = num(screenPoint.y, 0);
-
-  return {
-    cx: world.x - (sx - w / 2) / next,
-    cy: world.y + (sy - h / 2) / next,
-    scale: next,
-  };
+  const world = screenToWorld(camera, view, screenPoint);
+  const offset = screenToWorld({ ...camera, scale: next, cx: 0, cy: 0 }, view, screenPoint);
+  return { ...camera, cx: world.x - offset.x, cy: world.y - offset.y, scale: next };
 }
 
 /** 拖动平移：把画面内容移动 (dxPx, dyPx) 像素（屏幕方向）。 */
 export function panBy(camera: Camera, dxPx: number, dyPx: number): Camera {
   const scale = safeScale(camera.scale);
 
-  return {
-    cx: num(camera.cx, 0) - num(dxPx, 0) / scale,
-    cy: num(camera.cy, 0) + num(dyPx, 0) / scale,
-    scale,
-  };
+  const center = screenToWorld(camera, {w: 0, h: 0}, {x: -dxPx, y: -dyPx});
+  return { ...camera, cx: center.x, cy: center.y, scale };
 }
 
 /**
@@ -143,10 +147,10 @@ export function fitPoints(points: readonly Vec2[], view: ViewSize, padding: numb
   };
 }
 
-/** 由全图相机推导缩放范围：适配全图的 0.5 倍到 40 倍。 */
+/** 由全图相机推导缩放范围：适配全图的 0.05 倍到 160 倍。 */
 export function zoomLimits(fit: Camera): ZoomLimits {
   const scale = safeScale(fit.scale);
-  return { min: scale * 0.5, max: scale * 40 };
+  return { min: scale * 0.05, max: scale * 160 };
 }
 
 /**
@@ -161,6 +165,7 @@ export function followStep(
   marginRatio = 0.3,
 ): Camera {
   const safe: Camera = {
+    ...camera,
     cx: num(camera.cx, 0),
     cy: num(camera.cy, 0),
     scale: safeScale(camera.scale),
@@ -205,6 +210,7 @@ export function followEase(
   options: FollowEaseOptions = {},
 ): Camera {
   const safe: Camera = {
+    ...camera,
     cx: num(camera.cx, 0),
     cy: num(camera.cy, 0),
     scale: safeScale(camera.scale),
@@ -220,6 +226,7 @@ export function followEase(
   if (Math.hypot((goal.cx - safe.cx) * safe.scale, (goal.cy - safe.cy) * safe.scale) < 1.5) return goal;
   const alpha = Math.min(1, 1 - Math.exp(-dt / tau));
   return {
+    ...safe,
     cx: safe.cx + (goal.cx - safe.cx) * alpha,
     cy: safe.cy + (goal.cy - safe.cy) * alpha,
     scale: safe.scale,
@@ -248,6 +255,7 @@ export function slideCamera(start: Camera, to: Vec2, progress: number): Camera {
   const cx = num(start.cx, 0);
   const cy = num(start.cy, 0);
   return {
+    ...start,
     cx: cx + (num(to.x, 0) - cx) * eased,
     cy: cy + (num(to.y, 0) - cy) * eased,
     scale: safeScale(start.scale),

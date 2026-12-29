@@ -1,6 +1,6 @@
 import type { Mode, State, Trip, Vessel } from "./operations.ts";
 import { arc, cruise, distance } from "./flight-course.ts";
-import { containment, kg6, refillPlan } from "./energy.ts";
+import { containment, emergency, gwh, kg6, refillPlan } from "./energy.ts";
 import { market, planPort, ports, type PortOrder } from "./ports.ts";
 import { wear, yardPlan, type YardOrder } from "./yard.ts";
 import { valuation } from "./market.ts";
@@ -16,7 +16,7 @@ export type StopReport = {
 export interface Work {
   id:number; index:number; dock:string; start:number; ms:number; fee:bigint;
   yard?:YardOrder; port?:PortOrder; home?:ReturnType<typeof refillPlan>;
-  fuelToDate:number; yearsToDate:number;
+  fuelToDate:number; yearsToDate:number; powerToDate?:number;
 }
 export const canSupply=(id:string)=>id==="home" || ports.some(p=>p.id===id);
 export const canPlan=(mode:Mode)=>["pilot","remote","fold"].includes(mode);
@@ -74,7 +74,7 @@ export function prefix(j:Trip,v:Vessel,index:number) {
   for(let k=0;k<=index;k++) {
     const leg=j.legs?.[k]??(j.course?arc(route[k],route[k+1],k,j.course):cruise(distance(route[k],route[k+1])));
     years+=leg.years;
-    fuel=kg6(fuel+leg.kg);
+    fuel=kg6(fuel+leg.kg-(j.propulsion?.segments[k].savedKg??0));
   }
   return {fuelToDate:kg6(fuel+containment(v,years).fieldKg),yearsToDate:years};
 }
@@ -101,6 +101,12 @@ export function planWork(s:State,j:Trip,k:number,now:number):Work {
   local.fleet[i]=v;
   const used=prefix(j,v,k);
   if(a.includes("refuel")){
+    if(j.propulsion){
+      work.powerToDate=gwh(j.propulsion.segments.slice(0,k+1).reduce((n,x)=>n+x.power,0));
+      const draw=gwh(work.powerToDate-(j.debited?.power??0));
+      if(draw<0 || draw>j.energy || gwh(v.power-draw)<emergency)throw Error("航段用量无效 / Invalid leg usage");
+      v.power=gwh(v.power-draw);
+    }
     work.fuelToDate=used.fuelToDate;
     const burn=kg6(used.fuelToDate-(j.debited?.kg??0));
     if (burn<0 || burn>kg6(v.gift+v.bought))throw Error("航段用量无效 / Invalid leg usage");

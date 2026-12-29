@@ -86,6 +86,7 @@
       font-size: 12px;
     }
   </style>
+    <script src="/navigation/solar-orbit.js"></script>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
@@ -190,6 +191,10 @@
         </div>
       </div>
       <section id="home" class="on">
+        <div id="solar-tools">
+          <button type="button" id="open-solar"><img src="/atlas/ui-Orbit.svg" alt=""><span data-en="Solar System">太阳系</span></button>
+          <button type="button" id="chart-bearing" title="右键拖动旋转与俯仰 · 点击回正方向">1.00×</button>
+        </div>
         <button id="brand" type="button">Astra-Guider</button>
         <div id="quick">
           <button type="button" data-action="lang"><img src="/atlas/Translate.svg" alt=""></button>

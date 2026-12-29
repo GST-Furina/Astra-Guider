@@ -1,0 +1,44 @@
+body.connecting>*{visibility:hidden}
+body.connecting::after{content:"正在计算航线…";display:grid;position:fixed;inset:0;place-items:center;color:#9cd9ec}
+#planner.custom{padding:16px;max-height:calc(100vh - var(--top) - 12px)}
+#planner.custom #endpoints{padding:8px 13px;margin:12px 0}
+#planner.custom #endpoints span:nth-child(2){grid-template-rows:25px 25px}
+#planner.custom .route{padding:10px 12px;gap:4px}
+#planner.custom .route small{font-size:12px}
+#planner.custom .route small span{padding:0 5px}
+#legTools{display:flex;justify-content:space-between;gap:7px;margin-top:11px}
+#legTools button,#options .filterStops{border:1px solid var(--edge);border-radius:10px;background:#9dd3ff09;color:#d3e5f6;font-size:13px;padding:8px 10px}
+#legTools button{flex:1}
+#legTools button:hover{background:#9dd3ff22}
+.custom #launch{margin-top:12px}
+#planner #launch:disabled{opacity:.5}
+#options .filterStops{width:100%;margin:4px 0}
+#options .row select{background:#15243b;max-width:63%;padding:6px;border:1px solid var(--edge);border-radius:8px;font-size:13px}
+#options .row button{width:20px;color:#ffd2be}
+#options .choice small{white-space:pre-line}
+#options .choice:disabled{opacity:.9;cursor:default}
+#menu:has(.stopRow){width:min(375px,91vw)}
+#endpoints b{max-width:158px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#flight:has(#seek:disabled) #seek{cursor:default}
+@media(max-height:680px) {
+ #planner.custom{padding:12px}
+ #planner.custom .route{padding:6px 11px}
+ #planner.custom #endpoints{margin:6px 0;padding:5px 10px}
+ #planner.custom #endpoints span:nth-child(2){grid-template-rows:20px 20px}
+ .custom #routes{gap:5px}
+ .custom #launch{margin-top:8px;height:37px}
+ .custom #preview{margin-top:2px;height:27px}
+ #legTools{margin-top:6px}
+ #legTools button{padding:5px}
+}
+@media(max-width:650px) {
+ #planner{max-width:calc(100vw - 80px)}
+ #planner #endpoints b{font-size:13px;max-width:109px}
+ #planner.custom .route small{font-size:11px}
+ #viewbar{right:8px}
+ #planner:not([hidden])~#viewbar{bottom:11px}
+ #planner:not([hidden])~aside{right:9px}
+ #menu{top:68px;max-height:calc(100vh - 82px);width:min(360px,94vw)}
+ #instruction{max-width:calc(100vw - 75px)}
+ #flight .readings b{font-size:12px}
+}

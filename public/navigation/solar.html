@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>太阳系 · Astra Guider</title>
+<link rel="stylesheet" href="solar.css">
+</head>
+<body id="solar">
+<canvas id="sky" aria-label="滚轮定点缩放，拖动平移，右键拖动旋转与俯仰"></canvas>
+<header>
+  <button class="glass" id="back"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg>星图</button>
+  <div class="glass" id="crumb"><i></i>太阳系<span id="area"></span></div>
+  <button class="glass" id="trial"><svg viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8zM11 13 21 3"/></svg>2.5D 试航</button>
+</header>
+<div id="tools">
+ <button id="epoch-picker" class="glass" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span></span></button>
+ <div class="glass" id="toolbar">
+  <button id="layers" aria-expanded="false" title="图层及测距"><svg viewBox="0 0 24 24"><path d="m2 9 10-5 10 5-10 5zM2 13l10 5 10-5M2 17l10 5 10-5"/></svg><span>图层</span></button>
+  <button id="traffic" aria-pressed="false" title="模拟路况"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="5"/><path d="M12 7v.1M12 12v.1M12 17v.1" stroke-width="3"/></svg><span>路况</span></button>
+  <button id="radiation" aria-pressed="false" title="辐射示意"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8 6a8 8 0 0 0-3 6M16 6a8 8 0 0 1 3 6M9 18a8 8 0 0 0 6 0" stroke-width="4"/></svg><span>辐射</span></button>
+  <button id="reach" aria-expanded="false" title="可达范围"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-dasharray="2 3"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>可达</span></button>
+ </div>
+</div>
+<section class="glass tool-panel" id="layer-panel" hidden>
+ <button id="measure" class="entry">连续测距与航线试算 <span>↗</span></button>
+ <div id="layer-list"></div>
+ <label>名称<select id="names"><option value="zh">中文</option><option value="en">English</option><option value="off">隐藏</option></select></label>
+ <label>密度<select id="density"><option value="normal">标准</option><option value="high">详细</option><option value="low">精简</option></select></label>
+ <label>背景亮度<input type="range" id="brightness" min="15" max="100" step="5" value="80"></label>
+ <button class="entry" id="restore-layers">恢复默认图层</button>
+</section>
+<section class="glass tool-panel" id="date-panel" hidden>
+ <strong>星历对照</strong>
+ <div class="modes"><button data-date="now">现实</button><button data-date="sim">模拟</button><button data-date="custom">自选</button></div>
+ <input type="date" id="custom-date" min="0001-01-01" max="3000-12-31">
+ <p id="epoch-status"></p>
+ <label><input type="checkbox" id="spread">均匀展开行星，方便辨认</label>
+ <label><input type="checkbox" id="ghosts">叠加现实位置 · 切换到星历方位</label>
+ <p>NASA / JPL 近似轨道，地球按地月质心估算。卫星相位、站点与纹理为示意。对照日期只改变浏览视图。</p>
+ <div id="objects"></div>
+ <details><summary>资料与标记说明</summary><div id="sources"></div></details>
+</section>
+<section class="glass tool-panel" id="range-panel" hidden>
+ <strong>可达试算</strong>
+ <label>参考点<select id="anchor"></select></label>
+ <label>模拟速度 · km/s<input type="number" id="velocity" min="1" max="299792" value="1000"></label>
+ <label>推进剂 · kg<input type="number" id="budget" min="1" max="1000000" value="1600"></label>
+ <label>消耗 · kg/AU<input type="number" id="burn" min="1" max="1000000" value="120"></label>
+ <label>时限 · 天<input type="number" id="cutoff" min="1" max="36525" value="24"></label>
+ <label><input type="checkbox" id="return-trip">预留往返及 20% 余量</label>
+ <div id="reachable"></div>
+ <p>独立直线试算，不含交会、引力、绕行和补给。仅供游戏规划参考。</p>
+ <button class="entry" id="range-map">保留范围并查看星图</button>
+ <button id="range-off" class="entry">关闭可达范围</button>
+</section>
+<section class="glass tool-panel" id="measure-panel" hidden>
+ <div class="heading"><strong>连续测距</strong><button id="end-measure" title="退出测距">×</button></div>
+ <p>点天体或空白处添加位置，拖动平移。空白点按压缩轨道反算，近轨请点天体。</p>
+ <label><select id="pick-node" aria-label="选择天体或站点"></select><button class="entry" id="append-node">添加 +</button></label>
+ <div id="measure-nodes"></div>
+ <div class="modes"><button id="undo">撤销</button><button id="redo">重做</button><button id="clear">清空</button></div>
+ <label>总长<select id="unit"><option value="auto">自动</option><option value="km">km</option><option value="au">AU</option><option value="ls">光秒</option></select></label>
+ <output id="total"></output>
+ <p id="calculation"></p>
+ <button class="entry" id="snap" hidden>将自由点吸附至最近的可规划天体</button>
+ <button class="entry" id="measured-trial">按测距路线试航</button>
+ <button class="entry" id="measured-official">从当前泊位正式规划</button>
+ <p id="measure-note"></p>
+</section>
+<div id="legend" class="glass" hidden></div>
+<section id="details" class="glass" hidden>
+ <div class="heading"><div><small id="kind"></small><h1 id="name"></h1></div><button id="dismiss" aria-label="关闭详情">×</button></div>
+ <div id="stats"></div>
+ <div id="provenance"></div>
+ <div class="routes"><button id="official">正式规划</button><button id="simulate">模拟规划</button></div>
+ <div class="routes shortcuts"><button id="measure-from">从这里测距</button><button id="reach-from">查看可达</button></div>
+ <button id="parent" hidden></button>
+ <div id="catalogue" hidden>
+   <div class="filter"><strong id="count"></strong><input type="search" id="query" placeholder="筛选卫星" aria-label="按名称或编号筛选卫星"></div>
+   <div id="moons"></div>
+ </div>
+</section>
+<aside>
+ <button id="north" class="glass" title="方向回正 · 0"><svg id="needle" viewBox="0 0 32 32"><path d="M16 1 24 21 16 17 8 21Z" fill="#70fbe1"/><path d="M16 20 22 23 16 31 10 23Z" fill="#a2b6cf"/></svg></button>
+ <div class="glass">
+   <button id="plus" title="放大">+</button><button id="minus" title="缩小">−</button>
+ </div>
+ <button id="home" title="回到全图 · H" class="glass"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
+ <button id="compare" title="对比八大行星真实大小比例" class="glass" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="7" cy="15" r="4"/><circle cx="15" cy="9" r="6"/></svg></button>
+</aside>
+<div id="reading"><b id="scale"></b><span id="angles"></span></div>
+<footer>
+ <div id="tip">拖动平移　·　右键拖动旋转与俯仰　·　滚轮定点缩放</div>
+ <nav class="glass" id="planets" aria-label="选择行星"></nav>
+ <div id="caption">轨道与大小经过压缩　·　位置示意</div>
+</footer>
+<output class="glass" id="message">正在绘制太阳系…</output>
+<script src="engine.js"></script><script src="assets.js"></script><script src="map.js"></script>
+<script src="solar-orbit.js"></script><script src="solar-layers.js"></script><script src="solar.js"></script>
+</body></html>

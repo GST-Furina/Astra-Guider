@@ -9,6 +9,7 @@ import {dispatchPower} from "../core/energy";
 import { decisionIndex, type StopPlan, type StopAction } from "../core/stop-tasks";
 import { changeTask, taskName, stationCard, stationRecord, pendingWork, workDescription } from "./stop-tasks";
 import { pickupLeft } from "../core/dispatch";
+import { localCruise, type DriveRequest, type DrivePlan, type Rhythm } from "../core/operations-drive";
 import { previewMeeting, previewWork, previewQueue, previewReroute, type RerouteReceipt, completedStop, canUndo, planPrice, ticketKey, premium, retirementChecks } from "../core/operations";
 import { ports, market, nearestPort, planPort, portJob, portToken, portFrame, portIssue, type Fill, type PortOrder } from "../core/ports";
 import { fuelPrice, powerPrice } from "../core/energy";
@@ -28,6 +29,9 @@ import {
   subscription, cr, restricted, day, creditBand, baseQuote,
   display,
   elapsed,
+  playbackRates,
+  playbackRemaining,
+  meetingRemaining,
   execute,
   phase,
   limitMs,
@@ -152,10 +156,11 @@ export function initOperations(legacy: () => void) {
     dragKind="";render()
   }
   let lab:Lab|undefined;
-  let tucked: {account:string;tab:number;ship?:string;scroll:number;target:string;mode:Mode;offline:boolean;combine:boolean;stops:string[];tasks:StopPlan[]} | undefined;
+  let tucked: {account:string;tab:number;ship?:string;scroll:number;target:string;mode:Mode;offline:boolean;combine:boolean;stops:string[];tasks:StopPlan[];rhythm:Rhythm; assisted:string[]} | undefined;
   const clock=()=>Date.now()+(lab?.offset??0);
   let stops: string[] = [];
   let tasks:StopPlan[]=[],expandedTask=-1;
+  let rhythm:Rhythm="standard", assisted=new Set<string>();
   function moveStop(from:number,to:number) {
     const active=tasks[expandedTask];
     stops.splice(to,0,...stops.splice(from,1));
@@ -177,6 +182,31 @@ export function initOperations(legacy: () => void) {
   const val = (key: string) => el(key)?.value || "";
   const get = (key: string) => Number(val(key));
   const danger = (text: string) => window.confirm(text);
+  const rhythmLabels=()=>t("快速,标准,沉浸","Quick,Standard,Immersive").split(",");
+  const rhythms:Rhythm[]=["fast","standard","immersive"];
+  const segmentKey=(route:string[],k:number)=>[i,k,route[k],route[k+1]].join("|");
+  function driveRequest():DriveRequest|undefined {
+    const v=s.fleet[i];
+    if(!v)return;
+    const route=[v.dock,...stops,target];
+    if(localCruise(mode,route))return {rhythm,assist:route.slice(1).map((_,k)=>assisted.has(segmentKey(route,k)))};
+  }
+  function driveOptions(plan?:Trip){
+    const req=driveRequest();
+    if(!req)return "";
+    const route=[s.fleet[i].dock,...stops,target];
+    return '<div class="ops-drive"><label>'+t("航行节奏","Pacing")+
+      select("rhythm",rhythms,rhythmLabels(),rhythm)+'</label>'+
+      req.assist.map((on,k)=>'<label><span>'+(k+1)+' · '+esc(loc(route[k]))+" → "+esc(loc(route[k+1]))+
+        '</span>'+select("assist-"+k,["fusion","electric"],[t("聚变推进","Fusion"),t("电力辅助","Battery assist")],on?"electric":"fusion")+'</label>').join("")+
+      (plan ? '<output>'+durationText(plan.ms/(plan.speed??1))+' · '+plan.kg+' kg · '+plan.energy.toFixed(3)+' GWh</output>':"")+
+      '<small>'+t("电力辅助由主电池分担最多 20 MW，保留应急电量。","Battery assistance supplies up to 20 MW from main power only.")+'</small></div>';
+  }
+  function driveDetails(plan:DrivePlan){
+    return line(t("航行节奏","Pacing"),rhythmLabels()[rhythms.indexOf(plan.rhythm)])+
+      plan.segments.map((seg,k)=>line((k+1)+" · "+(seg.assisted?t("电力辅助","Battery assist"):t("聚变推进","Fusion")),
+        seg.power ? seg.power.toFixed(4)+" GWh · "+t("节省 ","saved ")+seg.savedKg+" kg" : "0 GWh")).join("");
+  }
   let leaseDock=ports[0].id,leaseDays=7,nextLeaseChange=Infinity;
   let partOffers:PartOffer[]=[];
   let product=0;
@@ -228,6 +258,7 @@ export function initOperations(legacy: () => void) {
     offlineDefault:["离线偏好","Offline preference"],
     book: ["已下单","Booked"], board: ["登舰","Boarded"], pause: ["暂停","Paused"],
     resume: ["继续航行","Resumed"], speed: ["调整倍速","Speed changed"],
+    speedAll: ["统一航程倍速","Playback synchronized"], speedIndependent: ["恢复独立倍速","Individual rates restored"],
     skipLeg: ["跳过本段","Leg skipped"], skip: ["跳过播放","Playback skipped"],
     startWork:["开始本站任务","Station work started"],finishWork:["本站任务已验收","Station tasks accepted"],
     skipWork:["跳过本站任务","Station tasks skipped"],
@@ -319,6 +350,7 @@ export function initOperations(legacy: () => void) {
     if (v?.paidCR === undefined || v.paidIUC === undefined || v.energy === undefined ||
         v.playedMs === undefined || v.years === undefined) return "";
     return (v.reports?.length ? '<div class="station-summary">'+v.reports.map(stationRecord).join("")+'</div>' : "") +
+      (v.propulsion?driveDetails(v.propulsion):"")+
       (v.meeting ? line(t("会合计划","Rendezvous"),"#"+v.meeting) : "")+
       (v.dispatch ? line(t("接驾","Pickup")+" · "+v.dispatch.id+" · "+loc(v.dispatch.from)+" → "+loc(v.route[0]), money(v.pickup??0n)) : "")+
       (v.version ? line(t("结算路线版本","Settled route version"),"v"+v.version) : "") +
@@ -331,10 +363,44 @@ export function initOperations(legacy: () => void) {
         (v.playedMs / 1000).toFixed(2) + " s / " + v.years.toFixed(6));
   }
 
+  function durationText(ms:number){
+    const tenths=Math.ceil(ms/100);
+    return tenths<100 ? tenths/10+" s" : Math.ceil(ms/1000)+" s";
+  }
+  function globalControl(){
+    const values=playbackRates.map(String);
+    const mode=s.globalSpeed;
+    if(mode!==undefined && !values.includes(String(mode)))values.push(String(mode));
+    return '<label class="ops-rate-scope">'+t("全局航程倍速","Fleet playback")+
+      select("fleet-rate",["independent",...values],[t("各自调速","Independent"),...values.map(x=>x+"×")],String(mode??"independent"))+
+      '</label>';
+  }
+  function rateControl(j:Trip,now:number){
+    const state=phase(j,now);
+    if(!["running","paused","pickup"].includes(state))return "";
+    const rates=playbackRates.map(String), current=String(j.speed??1);
+    if(!rates.includes(current))rates.push(current);
+    const name=j.meeting?t("会合双方","Linked pair"):t("本航程","This trip");
+    return '<div class="ops-play-time">'+(s.globalSpeed===undefined
+      ? '<label>'+name+select("speed-"+j.id,rates,rates.map(x=>x+"×"),current)+'</label>'
+      : '<span>'+t("全局","Fleet")+" · "+current+"×</span>")+
+      '<output class="flight-eta">'+tripETA(j,now)+'</output></div>';
+  }
+  function tripETA(j:Trip,now:number){
+    if(j.meeting) {
+      const ms=meetingRemaining(s.jobs,j.meeting,now);
+      return ms===null?t("等待恢复航行","Awaiting resume"):t("双方到齐约 ","Meet in ")+durationText(ms);
+    }
+    const ms=playbackRemaining(j,now);
+    if(!j.boarded && !ms)return t("可登舰","Ready to board");
+    const label=!j.boarded?t("接驾","Pickup"):j.request?t("改航点","Course change")
+       :limitMs(j)<j.ms?t("下一停靠站","Next stop"):t("抵达","Arrival");
+    return label+(j.paused?t(" · 继续后 "," · on resume "):t(" · 剩余 "," · in "))+durationText(ms);
+  }
   function pickupInfo(j:Trip,now:number,id:string,cancel:string){
     const left=pickupLeft(j,now), plan=j.dispatch;
     return (plan?line(plan.id+" · "+loc(plan.from)+" → "+loc(j.from),money(j.pickup)):"")+
-      (plan && left ? '<div class="pickup-progress"><progress max="'+plan.ms+'" value="'+(plan.ms-left)+'"></progress><output>'+Math.ceil(left/1000)+' s</output></div>'+
+      (plan && left ? '<div class="pickup-progress"><progress aria-label="'+t("接驾进度","Pickup progress")+'" max="'+plan.ms+'" value="'+(plan.ms-left)+'"></progress></div>'+
         (j.paused?btn("resumePickup",t("继续接驾","Resume pickup"),true,id):"")+
         btn("skipPickup",t("跳至接驾点","Skip to pickup"),!j.paused,id):
         btn("board", t("接驾已到 · 登舰", "Pickup ready · Board"), true, id))+cancel;
@@ -349,7 +415,9 @@ export function initOperations(legacy: () => void) {
       line(t("会合点","Rendezvous"),loc(j.to))+
       line(t("客票 / 私舰用量","Fare / private fuel"),money(payment)+" · "+fuel+" kg")+
       group.map(v=>line(v.ship<0?t("本人","Person"):esc(s.fleet[v.ship].name),
-        v.waiting?t("原地等待","Waiting here"):phase(v,now)==="arrival"?t("已到达","Arrived"):tripLabel(v,now))).join("")+
+        v.waiting?t("原地等待","Waiting here"):phase(v,now)==="arrival"?t("已到达","Arrived"):tripLabel(v,now)+
+        (v.paused?"":" · "+durationText(playbackRemaining(v,now))))).join("")+
+      (!active&&!ready?line(t("会合","Rendezvous"),t("已到达，等待另一方","Arrived · waiting for the other party")):"")+
       (ready?btn("finish",t("确认会合并结算","Meet & settle"),true,id):
         (active?btn(j.paused?"resume":"pause",j.paused?t("继续","Resume"):t("暂停","Pause"),false,id):"")+
         btn("skip",t("双方跳至会合点","Skip both to rendezvous"),true,id))+"</div>";
@@ -405,10 +473,9 @@ export function initOperations(legacy: () => void) {
         line(t("任务年", "Mission years"), j.years.toFixed(6)) +
         btn("finish", t("确认抵达并结算", "Confirm arrival & settle"), true, id);
     const canSkipLeg = !j.request && !j.offline && j.stops.some((_,k)=>k>=frame(j,now).leg && !j.legs?.[k].exit);
-    const rates = ["1","2","4","8","16"];
     return reroute+'<div class="playback">' +
       btn(j.paused ? "resume" : "pause", standby ? t("出发", "Depart") : j.paused ? t("继续", "Resume") : j.ship>=0 && !j.split && !j.request ? t("暂停 / 改航","Pause / reroute") : t("暂停", "Pause"), false, id) +
-      '<label>' + t("倍速 ", "Speed ") + select("speed-" + id, rates, rates.map(x=>x+"×"), String(j.speed ?? 1)) + '</label></div>' +
+      '</div>' +
       (canSkipLeg ? btn("skipLeg", t("跳过本段", "Skip leg"), false, id) : "") +
       btn("skip", j.request ? t("跳至改航点","Skip to change point") : limitMs(j) < j.ms ? t("跳至下一站", "Skip to stop") : t("跳至终点", "Skip to end"), false, id) + cancel;
   }
@@ -431,6 +498,7 @@ export function initOperations(legacy: () => void) {
       '<div class="opspath flight-view-'+ui.view+'"><i id="ops-route' + j.id + '" data-left="' + (fraction * 94) + '">➤</i>'+[j.from,...j.stops,j.to].map((id,k,list)=>'<span data-left="'+(3+94*k/(list.length-1))+'" title="'+esc(loc(id))+'"></span>').join("")+'</div><p>' +
       path.join(" › ") + '</p>' +
       line(tripLabel(j, now), j.offline ? t("离线开启", "Offline enabled") : t("仅应用运行时", "App running only")) +
+      rateControl(j,now)+
       '<div class="job-meter '+(ui.ring?'ring':'')+'" data-percent="'+fraction*100+'">'+(ui.ring?"":"<span>"+t("播放进度","Playback")+"</span>")+"<output>"+Math.floor(fraction*100)+'%</output><progress id="ops-p' + j.id + '" max="' + j.ms + '" value="' + elapsed(j, now) + '"></progress></div>' +
       (state === "arrival" ? "" : line(t("冻结", "Hold"), money(j.fee) + " + " + display(j.split, 18) + " IUC")) +
       controls(j, now) + "</article>";
@@ -822,7 +890,7 @@ export function initOperations(legacy: () => void) {
       pendingToken=undefined;pendingFee=undefined
       try {
         checkCommand({ op: "book", mode }, !!active);
-        const j = quote(s, mode, i, target, offline, clock(), stops,undefined,tasks);
+        const j = quote(s, mode, i, target, offline, clock(), stops,undefined,tasks,undefined,driveRequest());
         const remain = f ? f.gift + f.bought - j.kg : 0;
         const gap = combine && j.fee > available(s) ? j.fee - available(s) : 0n;
         preview=j;split=gap;pendingFee=j.fee;pendingToken=ticketKey(j,combine)
@@ -830,7 +898,9 @@ export function initOperations(legacy: () => void) {
           (j.legs ? line(t("含飞越转向耗油","Incl. flyby turn fuel"),kg6(j.legs.reduce((sum,l)=>sum+l.turnKg,0))+" kg"):"")+
           (j.foldStats?line("F-03 · "+j.foldStats.range+" ly",j.foldStats.jumps+t(" 跳 · 等待 "," jumps · wait ")+(j.foldStats.jumps-1)*j.foldStats.wait+" h"):"")+
           line(t("预计任务年", "Mission years"), j.years.toFixed(5)) +
-          (j.dispatch?line(j.dispatch.id+" · "+loc(j.dispatch.from)+" → "+loc(j.from),Math.ceil(j.dispatch.ms/1000)+" s")+
+          line(t("航程播放 · 不含等待","Flight playback · excl. waits"),durationText(j.ms/(j.speed??1))+" · "+(j.speed??1)+"×")+
+          (j.propulsion?driveDetails(j.propulsion):"")+
+          (j.dispatch?line(j.dispatch.id+" · "+loc(j.dispatch.from)+" → "+loc(j.from),durationText(j.dispatch.ms/(j.speed??1)))+
             (j.dispatch.surcharge?line(t("含跨星系接驾","Incl. interstellar pickup"),money(cr(j.dispatch.surcharge))):""):"")+
           line(t("平台接驾", "Pickup"), money(j.pickup)) +
           line(t("预授权总额", "Total hold"), money(j.fee)) +
@@ -877,6 +947,7 @@ export function initOperations(legacy: () => void) {
       }
       const activityPanel = box(
           t("在途与接驾", "Active orders"),
+          globalControl()+
           (s.yardOrders ?? []).map(yardCard).join("") +
           (s.portOrders ?? []).map(portCard).join("") +
           (s.rescues?.length ? btn("tab",t("救援进度","Rescue progress")+" · "+s.rescues.length,true,"8") : "") +
@@ -918,6 +989,7 @@ export function initOperations(legacy: () => void) {
         (mode==="gate"?"":btn("addStop",t("加为停靠点","Add stop")))+(stops.length?btn("removeStop",t("撤回一站","Undo stop")):"")+
         ui.fares(s,!!active,modes,modeNames(),mode,i,target,stops,offline,clock(),tasks)+
         (priv?choose:"")+
+        driveOptions(preview)+
         '<label><input id="ops-offline" type="checkbox" '+(offline?"checked":"")+'>'+t(" 离线航行 · 到站等待确认"," Continue offline · confirm stops")+'</label>'+
         '<label><input id="ops-offline-default" type="checkbox" '+(s.offlineDefault?"checked":"")+'>'+t(" 新订单默认离线"," Default for new trips")+'</label><br><label><input type="checkbox" id="ops-combine" '+(combine?"checked":"")+'>'+t(" CR 不足时用 IUC 补足"," Use IUC for shortfall")+'</label>'+
         (preview?btn("preview",t("预览船票","Preview ticket"),true):review))+'</div>'+activityPanel
@@ -1428,7 +1500,7 @@ export function initOperations(legacy: () => void) {
         tab=13;focusJob=s.jobs.find(j=>j.meeting&&!j.waiting)?.id??0;settlement=undefined;offline=!!s.offlineDefault;
       }
       if(c.op==="offlineDefault")offline=!!s.offlineDefault;
-      if(c.op==="book"){stops=[];tasks=[];expandedTask=-1;offline=!!s.offlineDefault;ticket=false;tab=13;focusJob=s.jobs[s.jobs.length-1]?.id??0}
+      if(c.op==="book"){assisted.clear();stops=[];tasks=[];expandedTask=-1;offline=!!s.offlineDefault;ticket=false;tab=13;focusJob=s.jobs[s.jobs.length-1]?.id??0}
       if(c.op==="finish"){
         tab=13;const entry=s.log.find(v=>v.action==="finish"&&v.voyage?.id===c.n)
         settlement=entry?.voyage
@@ -1463,6 +1535,22 @@ export function initOperations(legacy: () => void) {
   panel.oninput = price;
   panel.onchange = (e) => {
     const key = (e.target as HTMLElement).id;
+    if(key==="ops-rhythm" || key.startsWith("ops-assist-")){
+      if(key==="ops-rhythm")rhythm=val("rhythm") as Rhythm;
+      else {
+        const k=Number(key.slice(11));
+        const id=segmentKey([s.fleet[i].dock,...stops,target],k);
+        if(val("assist-"+k)==="electric")assisted.add(id);
+        else assisted.delete(id);
+      }
+      render();
+      panel.querySelector<HTMLElement>("#"+key)?.focus({preventScroll:true});
+      return;
+    }
+    if (key==="ops-fleet-rate") {
+      void save(val("fleet-rate")==="independent"?{op:"speedIndependent"}:{op:"speedAll", speed:get("fleet-rate")});
+      return;
+    }
     if(key.startsWith("ops-wait-")) {
       const index=Number(key.slice(9));
       tasks[index].seconds=Number((e.target as HTMLSelectElement).value);
@@ -1575,7 +1663,8 @@ export function initOperations(legacy: () => void) {
         const message=[
           (queued?t("改航排队","Queue reroute"):t("确认改航","Confirm reroute"))+" #"+n+" · v"+(change.version-1)+" → v"+change.version,
           ...rerouteRows(change).map(([k,v])=>k+"  "+v),
-          t("新全程用量","New trip total")+"  "+next.kg+" kg · "+next.energy+" GWh",
+          t("新全程用量","New trip total")+"  "+next.kg+" kg · "+gwh(next.energy+(next.debited?.power??0))+" GWh",
+          next.propulsion?t("新航段默认聚变推进，已飞用量保留。","New legs use fusion. Completed usage is retained."):"",
           t("预计剩余燃料","Estimated fuel left")+"  "+remaining+" kg",
           remaining<fuelReserve?t("低于建议储备","Below recommended reserve"):"",
           queued ? t("沿原航线飞至改航点并暂停，届时可执行或撤回。","Fly to the change point, then pause for your decision.")
@@ -1624,7 +1713,7 @@ export function initOperations(legacy: () => void) {
     if(op==="book"){
       if(!ticket||pendingFee===undefined)return
       try{
-        if(ticketKey(quote(s,mode,i,target,offline,clock(),stops,undefined,tasks),combine)!==pendingToken){hint=t("报价已变，请重新确认","Quote changed · review again");render();return}
+        if(ticketKey(quote(s,mode,i,target,offline,clock(),stops,undefined,tasks,undefined,driveRequest()),combine)!==pendingToken){hint=t("报价已变，请重新确认","Quote changed · review again");render();return}
       }catch(e){hint=String(e);ticket=false;render();return}
     }
     if(op==="finish")dispatched=s.jobs.some(j=>j.id===n && !j.meeting && j.mode==="remote")
@@ -1775,7 +1864,7 @@ export function initOperations(legacy: () => void) {
     if (op === "minimize" && !ticket && !lab && !yardReview && !portReview && !reviewed && !question) {
       const id = tab===13?"ops":["travel","fleet","energy","license","funds","plans","ledger","locate","rescue","market","equipment","hangar"][tab];
       if (id) {
-        tucked={account:s.owner,tab,ship:s.fleet[i]?.asset,scroll:panel.querySelector(".bridge-body")?.scrollTop??0,target,mode,offline,combine,stops:[...stops],tasks:structuredClone(tasks)};
+        tucked={account:s.owner,tab,ship:s.fleet[i]?.asset,scroll:panel.querySelector(".bridge-body")?.scrollTop??0,target,mode,offline,combine,stops:[...stops],tasks:structuredClone(tasks),rhythm,assisted:[...assisted]};
         const rect=panel.getBoundingClientRect();
         panel.close();
         document.dispatchEvent(new CustomEvent("astra:minimize",{detail:id}));
@@ -1967,6 +2056,7 @@ export function initOperations(legacy: () => void) {
       ticketFee: op==="book" ? pendingFee : undefined,
       stops,
       tasks:op==="book"?tasks:undefined,
+      drive:op==="book"?driveRequest():undefined,
       confirm: true,
     });
   };
@@ -1978,6 +2068,7 @@ export function initOperations(legacy: () => void) {
     i=question=0;
     selected=helper=-1;
     stops=[];tasks=[];expandedTask=-1; offers=[]; partOffers=[];
+    rhythm="standard";assisted.clear();
     combine=false;offline=!!s.offlineDefault;meetAt="";
     mode="ride"; supplier="";delay=0;fill="both"; service="tow";
     target=s.loc==="earth"?"europa":"earth";
@@ -2037,6 +2128,7 @@ export function initOperations(legacy: () => void) {
       tucked=undefined;
       if(restore){
         target=restore.target;mode=restore.mode;offline=restore.offline;combine=restore.combine;stops=restore.stops;tasks=restore.tasks;
+        rhythm=restore.rhythm;assisted=new Set(restore.assisted);
         asset=restore.ship;
       }
       // The first Home snapshot can precede the one-time assignment of asset IDs.
@@ -2128,11 +2220,12 @@ export function initOperations(legacy: () => void) {
               running.querySelector("output")!.textContent=Math.ceil(left/1000)+" s";
             }
             const pickup=article.querySelector(".pickup-progress");
+            const eta=article.querySelector(".flight-eta");
+            if(eta)eta.textContent=tripETA(j,clock());
             if(pickup && j.dispatch){
               const left=pickupLeft(j,clock());
               if(!left){render();break}
               pickup.querySelector("progress")!.value=j.dispatch.ms-left;
-              pickup.querySelector("output")!.textContent=Math.ceil(left/1000)+" s";
             }
             const pair=article.querySelector<HTMLElement>(".meeting-status");
             if(pair && pair.dataset.ready!==String(s.jobs.every(x=>x.meeting!==j.meeting || phase(x,clock())==="arrival"))){render();break}

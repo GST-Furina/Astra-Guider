@@ -1,5 +1,6 @@
 import { STARS, WORMHOLES } from "../data/catalog.ts";
 import { SYSTEMS, KIND_LABELS } from "../data/systems.ts";
+import { moonById, satellites } from "../data/solar.ts";
 import type { WormholeKind } from "./router.ts";
 
 type Names = { nameZh: string; nameEn: string };
@@ -12,6 +13,7 @@ export type AtlasObject = Names & {
   role: "star" | "body" | "port" | "gate";
   source?: string;
   orbitAu?: number;
+  periodDays?: number;
 };
 const gates: Record<WormholeKind, AtlasObject["kind"]> = {
   stable: { zh: "星门", en: "Star gate" },
@@ -45,6 +47,9 @@ const aliases: Record<string, string[]> = {
   uranus: ["tianwangxing"], neptune: ["haiwangxing"],
 };
 const normalize = (q: string) => q.normalize("NFKC").toLowerCase().replace(/[\s·_-]/g, "");
+for (const m of satellites) if (m.id!=="moon") {
+  aliases[m.id]=[...(aliases[m.id]??[]),m.nameZh.slice(0,2)+m.no];
+}
 const index = objects.map(o => ({
   o, names: [o.nameZh, o.nameEn, o.id, ...(aliases[o.id] ?? [])].map(normalize),
   related: [o.kind.zh, o.kind.en, ...(o.role === "gate" ? ["虫洞", "wormhole"] : []),
@@ -78,6 +83,11 @@ export function fact(o: AtlasObject, en: boolean): string {
   if (o.role === "star" && host.id === "sun") return en ? "Origin of the local star map" : "近邻星图的距离基准";
   if (o.role === "star") return (en ? "From Sun " : "距太阳 ") + host.distanceLy + " ly  ·  "
     + (en ? "RA " : "赤经 ") + host.raDeg + "°  ·  " + (en ? "Dec " : "赤纬 ") + host.decDeg + "°";
+  const moon=moonById.get(o.id);
+  if (moon) return (en ? "Mean radius ≈ " : "平均半径约 ")+moon.radiusKm+" km · "+
+    (en ? "Semi-major axis ≈ " : "轨道半长轴约 ")+moon.axisKm.toLocaleString()+" km";
+  if (o.orbitAu && o.periodDays) return (en ? "Semi-major axis ≈ " : "轨道半长轴约 ") + o.orbitAu
+    + " AU · " + (en ? "Period ≈ " : "公转周期约 ") + o.periodDays + (en ? " days" : " 天");
   if (o.orbitAu) return (en ? "Orbital radius ≈ " : "轨道半径约 ") + o.orbitAu + " AU";
   return host.id === "sun" ? (en ? "Orbital distance unavailable" : "暂无轨道距离数据")
     : (en ? "Host star from Sun " : "所属恒星距太阳 ") + host.distanceLy + " ly";

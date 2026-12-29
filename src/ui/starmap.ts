@@ -1,3 +1,7 @@
+import { aimCamera } from "../core/route-guidance.ts";
+import { guidance, saveGuidance } from "./route-navigation.ts";
+import { orbitalView } from "./orbital-view.ts";
+import { radiusKm } from "../data/solar.ts";
 import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
 import { schematicPoints } from "../core/atlas.ts";
 import { loadNavigation, rememberView } from "../core/navigation.ts";
@@ -8,8 +12,8 @@ import { loadNavigation, rememberView } from "../core/navigation.ts";
 
 import {
   fitPoints,
-  followEase,
   panBy,
+  turnCamera,
   screenToWorld,
   slideCamera as slideCameraAt,
   worldToScreen,
@@ -142,6 +146,7 @@ export interface StarMapHooks {
   onWormholeClick?(wormholeId: string, side: "from" | "to"): void;
   /** 点了地图上的航线：切换方案 */
   selectPlan(index: number): void;
+  planTitle?(index:number):string;
   /** 用户拖动/缩放地图后自动关闭跟随时通知 HUD */
   onFollowChange?(following: boolean): void;
   /** 镜头真的变了才回调一次（世界坐标中心 + 缩放），远景视差靠它，不要每帧都调 */
@@ -155,7 +160,10 @@ export interface StarMapHandle {
   /** 按进度摆放星舰，返回轨迹采样（没有航线时为 null）；保留给非飞行动画的旧路径 */
   place(progress: number): TrackSample | null;
   /** 按飞行帧摆船、画转场并处理镜头跟随 */
-  placeFlight(frame: FlightFrame, dtSec?: number): void;
+  placeFlight(frame: FlightFrame, dtSec?: number, lookAhead?: FlightFrame): void;
+  currentZoom():number;
+  watchTransfer():void;
+  finishWatching():void;
   /** 清掉飞行帧与转场特效，回到按 progress 的静态摆船 */
   clearFlight(): void;
   /** 只清转场/提示状态，不丢当前飞行帧；出发重建时间线时用 */
@@ -303,7 +311,8 @@ export function initStarMap(
     if (!schematic) return fitPoints([...actual.values()], view, PADDING);
     return { cx: 0, cy: -.72, scale: Math.max(1, Math.min(view.w / 32, (view.h - 142) / 14.5, view.h / 18)) };
   }
-  let pending: { id: number; x: number; y: number; dragged: boolean } | null = null;
+  let blockContext = false;
+  let pending: { id: number; x: number; y: number; dragged: boolean; rotate: boolean } | null = null;
   let suppressPointer = false;
 
   svg.replaceChildren();
@@ -477,9 +486,31 @@ export function initStarMap(
   let headingLegs: HeadingLeg[] = [];
   function refreshHeadings(): void {
     // 舰首与插值位置共用当前投影，换段时直接对齐，避免舰体侧移。
-    headingLegs = buildHeadingLegs(plans[selectedPlan] ?? [], id => worldPoints.get(id) ?? null);
+    headingLegs = buildHeadingLegs(plans[selectedPlan] ?? [], id => {
+      const p = worldPoints.get(id);
+      if (!p) return null;
+      const q = worldToScreen({ ...camera, cx: 0, cy: 0, scale: 1 }, { w: 0, h: 0 }, p);
+      return {x: q.x, y: -q.y};
+    });
   }
   let following = true;
+  let returnView:Camera|null = null;
+  let projectedCourse:FlightFrame|undefined;
+  let nextRelayout = 0;
+  const futureLine = svgEl("path");
+  const pastLine = svgEl("path");
+  futureLine.setAttribute("class","r-flow");
+  pastLine.setAttribute("class","r-progress");
+  const tunnel = svgEl("g");
+  tunnel.setAttribute("class","fx-tunnel");
+  const tunnelPaths = ["#bfeaff","#83b1ff","#e9bdff"].map(color=>{
+    const lines=svgEl("path");
+    lines.setAttribute("fill","none");
+    lines.setAttribute("stroke",color);
+    tunnel.append(lines);
+    return lines;
+  });
+  slideLayer.append(tunnel);
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
@@ -560,7 +591,7 @@ export function initStarMap(
     if (!next) return;
     if (next.w === view.w && next.h === view.h) return;
 
-    const wasFull = camera.scale === fitCamera.scale && camera.cx === fitCamera.cx && camera.cy === fitCamera.cy;
+    const wasFull = !camera.angle && !camera.tilt && camera.scale === fitCamera.scale && camera.cx === fitCamera.cx && camera.cy === fitCamera.cy;
     view = next;
     for (const node of nodes) node.labelWidth = 0;
     fitCamera = overviewCamera();
@@ -758,7 +789,8 @@ export function initStarMap(
       const path = reuse?.paths[legIndex] ?? svgEl("path");
       if (!reuse?.paths[legIndex]) group.append(path);
       path.setAttribute("d", d);
-      path.setAttribute("class", `r ${segment.type}`);
+      const traveled=selected && flightFrame && legIndex<flightFrame.legIndex;
+      path.setAttribute("class", "r "+segment.type+(traveled?" traveled":""));
       paths[legIndex] = path;
 
       // 透明加粗的命中层：点哪一段都能选中这条方案
@@ -766,8 +798,12 @@ export function initStarMap(
       if (!reuse?.hits[legIndex]) {
         hit.setAttribute("data-plan", String(index));
         hit.addEventListener("pointerdown", (event) => {
+          if(event.button!==0 || event.shiftKey || fxRun.open)return;
           event.stopPropagation();
-          hooks.selectPlan(index);
+          const overlap=plans.flatMap((rows,i)=>rows.some(other=>
+            other.from===segment.from && other.to===segment.to && other.type===segment.type)?[i]:[]);
+          if(overlap.length>1)showChoices(overlap,event);
+          else hooks.selectPlan(index);
         });
         group.append(hit);
       }
@@ -777,6 +813,22 @@ export function initStarMap(
     });
 
     return { group, paths, hits };
+  }
+
+  function showChoices(indices:number[],event:PointerEvent) {
+    closeOverlays();
+    const choices=indices.map(i=>{
+      const b=document.createElement("button");
+      b.type="button";
+      b.textContent=(i===selectedPlan?"✓ ":"")+(hooks.planTitle?.(i)??String(i+1));
+      b.onclick=()=>{menu.hidden=true;hooks.selectPlan(i)};
+      return b;
+    });
+    menu.replaceChildren(...choices);
+    menu.hidden=false;
+    const p=localPoint(event);
+    menu.style.left=clamp(p.x,6,Math.max(6,view.w-menu.offsetWidth-6))+"px";
+    menu.style.top=clamp(p.y,6,Math.max(6,view.h-menu.offsetHeight-6))+"px";
   }
 
   /** 航线层的结构签名：方案集合、选中项、起终点或页面变了才重建节点。 */
@@ -1178,6 +1230,7 @@ export function initStarMap(
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function stopFollowing(): void {
+    returnView=null;
     if (!following) return;
     following = false;
     hooks.onFollowChange?.(false);
@@ -1216,6 +1269,17 @@ export function initStarMap(
       `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
     );
 
+    if(flightFrame.type==="cruise" && fxRun.open){
+      const start=worldPoints.get(flightFrame.from),end=worldPoints.get(flightFrame.to);
+      const group=routeNodes?.plans[selectedPlan]?.group;
+      if(start&&end&&group){
+        if(pastLine.parentNode!==group)group.append(pastLine,futureLine);
+        const a=worldToScreen(camera,view,start),b=worldToScreen(camera,view,end);
+        pastLine.setAttribute("d","M "+a.x+" "+a.y+" L "+placed.x+" "+placed.y);
+        futureLine.setAttribute("d","M "+placed.x+" "+placed.y+" L "+b.x+" "+b.y);
+        futureLine.setAttribute("stroke-dashoffset",reducedMotion()?"0":String(-flightFrame.legT*365));
+      }
+    } else { pastLine.remove();futureLine.remove(); }
     placeFoldLine(flightFrame);
     paintSlideFx(flightFrame);
     paintWormFlash(flightFrame);
@@ -1652,10 +1716,19 @@ export function initStarMap(
   /** 上一次通知出去的镜头；只有变化时才喊 onCameraMove。 */
   let notifiedCamera = "";
 
+  let headingAngle = 0, headingTilt = 0;
   function render(relayout = true): void {
+    if (headingAngle !== (camera.angle ?? 0) || headingTilt !== (camera.tilt ?? 0)) {
+      headingAngle = camera.angle ?? 0;
+      headingTilt = camera.tilt ?? 0;
+      refreshHeadings();
+    }
     svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
 
     const zoom = (camera.scale / fitCamera.scale).toFixed(2) + "×";
+    const orientation = document.getElementById("chart-bearing");
+    const readout = zoom + " · " + Math.round(headingAngle*180/Math.PI) + "° / " + Math.round(headingTilt*180/Math.PI) + "°";
+    if (orientation && orientation.textContent !== readout) orientation.textContent = readout;
     if (magnification.textContent !== zoom) magnification.textContent = zoom;
     const cameraKey = `${camera.cx.toFixed(3)},${camera.cy.toFixed(3)},${camera.scale.toFixed(4)}`;
     if (hooks.onCameraMove && cameraKey !== notifiedCamera) {
@@ -1704,7 +1777,7 @@ export function initStarMap(
   function saveCamera(): void {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    rememberView({ x: camera.cx, y: camera.cy, zoom: camera.scale / fitCamera.scale, schematic });
+    rememberView({ x: camera.cx, y: camera.cy, zoom: camera.scale / fitCamera.scale, angle: camera.angle, tilt: camera.tilt, schematic });
   }
   function describeProjection(): void {
     stage.classList.toggle("schematic", schematic);
@@ -1727,6 +1800,11 @@ export function initStarMap(
     camera = { ...fitCamera };
     describeProjection();
   }
+  document.getElementById("chart-bearing")?.addEventListener("click", () => {
+    camera = { ...camera, angle: 0, tilt: 0 };
+    render();
+    saveCamera();
+  });
   describeProjection();
   onLangChange(describeProjection);
   projection.onclick = () => {
@@ -1740,13 +1818,17 @@ export function initStarMap(
     if (!previousView) return;
     stopFollowing();
     switchProjection(previousView.schematic === true);
-    camera = { cx: previousView.x, cy: previousView.y,
+    camera = { cx: previousView.x, cy: previousView.y, angle: previousView.angle, tilt: previousView.tilt,
       scale: clamp(previousView.zoom * fitCamera.scale, limits.min, limits.max) };
     closeOverlays();
     saveCamera();
   });
   svg.addEventListener("dblclick", event => {
     clearTimeout(inspectTimer);
+    if (page === "home" && starAt(localPoint(event))?.id === "sun") {
+      document.dispatchEvent(new CustomEvent("astra:chart", {detail:"sun"}));
+      return;
+    }
     stopFollowing();
     camera = zoomAt(camera, view, localPoint(event), 1.65, limits);
     closeOverlays();
@@ -1757,10 +1839,18 @@ export function initStarMap(
   svg.addEventListener("wheel", (event) => {
     event.preventDefault();
     menu.hidden = true;
-    stopFollowing();
-
     const raw = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
     const factor = Math.exp(-clamp(raw, -300, 300) * 0.0016);
+    if(page==="route" && following && flightFrame && fxRun.open && !flightFrame.arrived){
+      if(guidance.auto)guidance.bias=clamp(guidance.bias*factor,.05,20);
+      else guidance.zoom=clamp(guidance.zoom*factor,.05,160);
+      saveGuidance();
+      const ship=shipWorldOf(flightFrame);
+      camera=zoomAt(camera,view,ship?worldToScreen(camera,view,ship):localPoint(event),factor,limits);
+      render();
+      return;
+    }
+    stopFollowing();
     camera = zoomAt(camera, view, localPoint(event), factor, limits);
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(saveCamera, 220);
@@ -1770,7 +1860,8 @@ export function initStarMap(
 
   // —— 拖动与点选 ——
   svg.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 && event.button !== 2) return;
+    blockContext = false;
 
     // 某些 WebView / 合成事件下 capture 会抛 NotFoundError；捕获失败不影响拖动本身
     try {
@@ -1779,7 +1870,7 @@ export function initStarMap(
       // 没有捕获时 pointermove 仍会冒泡到 SVG，只是拖出元素后会断，属于可接受的降级
     }
     const point = localPoint(event);
-    pending = { id: event.pointerId, x: point.x, y: point.y, dragged: false };
+    pending = { id: event.pointerId, x: point.x, y: point.y, dragged: false, rotate: event.button === 2 || event.shiftKey };
     suppressPointer = false;
     svg.classList.add("dragging");
   });
@@ -1800,7 +1891,8 @@ export function initStarMap(
 
     if (!pending.dragged) return;
 
-    camera = panBy(camera, dx, dy);
+    camera = pending.rotate ? turnCamera(camera, dx, dy) : panBy(camera, dx, dy);
+    blockContext = pending.rotate;
     fitted = true;
     pending.x = point.x;
     pending.y = point.y;
@@ -1817,7 +1909,7 @@ export function initStarMap(
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
 
     if (dragged) saveCamera();
-    if (dragged || suppressPointer) {
+    if (dragged || suppressPointer || event.button === 2) {
       suppressPointer = false;
       return;
     }
@@ -1860,6 +1952,7 @@ export function initStarMap(
   // —— 右键菜单 ——
   svg.addEventListener("contextmenu", (event) => {
     event.preventDefault();
+    if (blockContext) { blockContext = false; return; }
 
     const point = localPoint(event);
     const star = starAt(point);
@@ -1955,6 +2048,28 @@ export function initStarMap(
     }
     slideStreaks.setAttribute("d", strands.join(" "));
     slideStreaks.style.display = reducedMotion() ? "none" : "";
+    // Screen-space streaks are derived from phaseT, never a second clock.
+    // They converge on the available viewport even for an unrevealed rift.
+    const showTunnel=following&&!reducedMotion();
+    tunnel.style.display=showTunnel?"":"none";
+    if(showTunnel){
+      const {left,right,top,bottom}=visibleBounds();
+      const t=frame.phaseT, x=(left+right)*.5,y=(top+bottom)*.5;
+      const radius=Math.hypot(right-left,bottom-top)*.66;
+      tunnel.setAttribute("opacity",String(.78*Math.sin(Math.PI*t)));
+      for(let k=0;k<tunnelPaths.length;k++){
+        const strokes:string[]=[];
+        for(let n=0;n<18;n++){
+          const id=n*3+k, angle=id*2.399963+t*.31;
+          const depth=(t*(.9+k*.4)+id*.618)%1;
+          const r=radius*(.025+depth**3),far=r*(1.22+depth*.25);
+          const dx=Math.cos(angle),dy=Math.sin(angle);
+          strokes.push("M"+(x+dx*r).toFixed(1)+" "+(y+dy*r).toFixed(1)+" L"+(x+dx*far).toFixed(1)+" "+(y+dy*far).toFixed(1));
+        }
+        tunnelPaths[k].setAttribute("d",strokes.join(" "));
+        tunnelPaths[k].setAttribute("stroke-width",String(.7+k*.42));
+      }
+    }
     slideLayer.style.display = "";
   }
 
@@ -1984,7 +2099,38 @@ export function initStarMap(
     flashLayer.style.display = "";
   }
 
-  function placeFlight(frame: FlightFrame, dtSec = 0): void {
+  function visibleBounds(){
+    const panel=document.getElementById("route-panel")!;
+    const hud=document.getElementById("flight-hud")!;
+    const bounds=panel.getBoundingClientRect();
+    const left=panel.classList.contains("folded")?78:Math.min(view.w-124,Math.max(76,bounds.right+12));
+    const right=view.w-(view.w>780?75:12);
+    const box=hud.getBoundingClientRect();
+    const bottom=box.width&&box.top>view.h*.35?box.top-14:view.h-28;
+    return {left,right,top:72,bottom:Math.max(158,bottom)};
+  }
+  function guide(frame:FlightFrame,world:Vec2,dt:number) {
+    const start=worldPoints.get(frame.from)??world;
+    const end=worldPoints.get(frame.to)??world;
+    const finish=frame.atTo?world:end;
+    const dx=finish.x-world.x,dy=finish.y-world.y;
+    const segment=Math.hypot(end.x-start.x,end.y-start.y);
+    const peek=projectedCourse && projectedCourse.legIndex>=frame.legIndex?shipWorldOf(projectedCourse):null;
+    const upcoming=peek && projectedCourse?.type==="cruise"?{x:peek.x-world.x,y:peek.y-world.y}:{x:0,y:0};
+    const reach=Math.hypot(upcoming.x,upcoming.y);
+    const imminent=frame.type==="cruise"&&projectedCourse&&projectedCourse.legIndex>frame.legIndex;
+    const course=imminent&&reach>segment*.04?upcoming:{x:end.x-start.x,y:end.y-start.y};
+    const arriving=frame.type==="cruise"?clamp((frame.pathT-.68)/.32,0,1):1;
+    // At low speed view a sizeable portion of the current leg. At high speed
+    // include several turns, without ever deriving the ship's pose from them.
+    const windowSize=frame.type==="cruise"?Math.max(.04,segment*(.11-.087*arriving),reach*1.9):Math.max(.08,segment*.09);
+    const ahead=frame.type==="cruise"&&Math.hypot(dx,dy)<windowSize&&!imminent?{x:dx,y:dy}:upcoming;
+    return aimCamera(camera,view,visibleBounds(),limits,fitCamera.scale,world,course,ahead,
+      windowSize,dt,guidance,arriving,reducedMotion());
+  }
+
+  function placeFlight(frame: FlightFrame, dtSec = 0, lookAhead?:FlightFrame): void {
+    projectedCourse=lookAhead;
     const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
     // 只在「新的一帧换段/换阶段」时解除静默：停止后残留的一次 tick 会重放同一帧，
     // 不能让那次重放把图标重新点亮
@@ -2003,15 +2149,19 @@ export function initStarMap(
         // 穿越：镜头沿航线滑到出口，结束后 followEase 从这里接手，不会再跳一次
         moved = slideCamera(frame);
       } else {
-        const next = followEase(camera, view, world, dtSec, { marginRatio: 0.3, timeConstant: 0.25 });
-        if (next.cx !== camera.cx || next.cy !== camera.cy) {
-          camera = next;
-          moved = true;
+        if(dtSec>0 || frame.arrived){
+          camera=guide(frame,world,dtSec);
+          moved=true;
         }
       }
     }
 
-    if (moved) render(previous !== `${frame.legIndex}:${frame.phase}`);
+    if (moved) {
+      const now=performance.now();
+      const relayout=previous !== `${frame.legIndex}:${frame.phase}` || now>=nextRelayout;
+      if(relayout)nextRelayout=now+240;
+      render(relayout);
+    }
     else {
       if (previous !== `${frame.legIndex}:${frame.phase}`) paintWormholes();
       placeFlightShip();
@@ -2027,6 +2177,9 @@ export function initStarMap(
 
   function resetFlightFx(): void {
     effectLayer.replaceChildren();
+    returnView=null;
+    pastLine.remove();
+    futureLine.remove();
     toast.hidden = true;
     toastKey = "";
     if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -2078,16 +2231,29 @@ export function initStarMap(
   }
 
   function setFollow(on: boolean): void {
+    returnView=null;
     following = on;
     hooks.onFollowChange?.(on);
     if (!on || !flightFrame) return;
     const world = shipWorldOf(flightFrame);
     if (world) {
-      camera = { ...camera, cx: world.x, cy: world.y };
+      camera = guide(flightFrame,world,0);
       render();
     }
   }
 
+  function watchTransfer(){
+    const before={...camera};
+    setFollow(true);
+    returnView=before;
+  }
+  function finishWatching(){
+    if(!returnView)return;
+    camera=returnView;
+    stopFollowing();
+    render();
+  }
+  function currentZoom(){return clamp(camera.scale/fitCamera.scale,.05,160)}
   function follows(): boolean {
     return following;
   }
@@ -2167,12 +2333,12 @@ export function initStarMap(
     closeOverlays();
   }
 
-  return { focusObject, setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
+  return { currentZoom,watchTransfer,finishWatching,focusObject, setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
 }
 
 /* —— 恒星系视图：星图上方叠的一层 SVG ——
    恒星居中、轨道圈、天体点与标签；星舰沿直线从出发点飞向目标。
-   视图固定适配全部天体，不做跟随镜头，也不自己跑循环：
+   视图初始适配全部天体，支持手动转向、定点缩放与舰位跟随：
    位置由路线页逐帧喂进来，和星际段共用同一套贴图与尾焰。 */
 
 export interface SystemShowOptions {
@@ -2264,27 +2430,19 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   let layout: SystemLayout | null = null;
   let entry: Vec2 = { x: 0, y: 0 };
   let spot: Vec2 = { x: 0, y: 0 };
-  let baseHeading = 0;
   let au = 0;
   let artKey = "";
   let tailLevel = 0;
   let lastFrame: FlightFrame | null = null;
   let tracking = false;
-  let pan = { x: 0, y: 0 };
-  let drag: { x: number; y: number } | null = null;
-  svg.addEventListener("pointerdown", e => {
-    if (e.button !== 0) return;
-    svg.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY };
-  });
-  svg.addEventListener("lostpointercapture", () => { drag = null; });
-  svg.addEventListener("pointermove", e => {
-    if (!drag) return;
+  let sceneOrigin = { x:0, y:0 };
+  const plane = orbitalView(svg, () => {
     tracking = false;
-    pan.x -= e.clientX - drag.x;
-    pan.y -= e.clientY - drag.y;
-    drag = { x: e.clientX, y: e.clientY };
-    svg.setAttribute("viewBox", `${pan.x} ${pan.y} ${svg.clientWidth} ${svg.clientHeight}`);
+    drawScene();
+    placeShip(lastFrame);
+  }, () => {
+    tracking = false;
+    if (relayout()) { drawScene(); placeShip(lastFrame); }
   });
 
   /** 让系内图避开展开的航线面板，保留真实的 SVG 尺寸。 */
@@ -2334,59 +2492,67 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   function drawScene(): void {
     if (!options || !layout) return;
 
-    orbitLayer.replaceChildren();
-    // 所有轨道圈合成一条 path：节点少，重画只要一次 replaceChildren
-    const arcs: string[] = [];
-    for (const radius of layout.orbits) {
-      const left = (layout.center.x - radius).toFixed(2);
-      const right = (layout.center.x + radius).toFixed(2);
-      const centerY = layout.center.y.toFixed(2);
-      arcs.push(
-        `M ${right} ${centerY}`
-        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${left} ${centerY}`
-        + ` A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 1 0 ${right} ${centerY}`,
-      );
-    }
-    if (arcs.length > 0) {
-      const orbitPath = svgEl("path");
-      orbitPath.setAttribute("class", "sys-orbit");
-      orbitPath.setAttribute("d", arcs.join(" "));
-      orbitLayer.append(orbitPath);
-    }
-
+    const project = plane.projection();
+    const scale = plane.scale;
+    sceneOrigin = project(layout.center);
+    const {x:cx, y:cy} = sceneOrigin;
+    orbitLayer.removeAttribute("transform");
+    bodyLayer.removeAttribute("transform");
+    const orbitPath = svgEl("path");
+    orbitPath.setAttribute("class", "sys-orbit");
+    orbitPath.setAttribute("d",layout.orbits.map(r=>{
+      const rx = r*scale, ry = rx*plane.flatten;
+      return "M "+(cx+rx)+" "+cy+" a "+rx+" "+ry+" 0 1 0 "+(-2*rx)+" 0 a "+rx+" "+ry+" 0 1 0 "+(2*rx)+" 0";
+    }).join(" "));
     const star = svgEl("circle");
     star.setAttribute("class", "sys-star");
-    star.setAttribute("cx", layout.center.x.toFixed(2));
-    star.setAttribute("cy", layout.center.y.toFixed(2));
-    star.setAttribute("r", "6.5");
+    star.setAttribute("cx", String(cx));
+    star.setAttribute("cy", String(cy));
+    const starRadius = clamp(13*Math.sqrt(scale),4,80);
+    star.setAttribute("r", String(starRadius));
     const starLabel = svgEl("text");
     starLabel.setAttribute("class", "sys-label star");
-    starLabel.setAttribute("x", layout.center.x.toFixed(2));
-    starLabel.setAttribute("y", (layout.center.y + 20).toFixed(2));
+    starLabel.setAttribute("x", String(cx));
+    starLabel.setAttribute("y", String(cy+starRadius+15));
     starLabel.textContent = options.starName;
-    orbitLayer.append(star, starLabel);
+    orbitLayer.replaceChildren(orbitPath,star,starLabel);
 
     const nodes: SVGElement[] = [];
-    for (const body of layout.bodies) {
-      const target = options.bodies.find((entryBody) => entryBody.id === body.id);
+    const targets = new Map(options.bodies.map(t=>[t.id,t]));
+    const occupied: {x:number;y:number;half:number}[] = [];
+    const targetId = options.targetId;
+    const bodies = [...layout.bodies].sort((a,b)=>Number(b.id===targetId)-Number(a.id===targetId));
+    for (const body of bodies) {
+      const target = targets.get(body.id);
+      if (!target) continue;
+      const isTarget = body.id === targetId;
+      const km = radiusKm(body.id);
+      const moon = body.kind === "moon";
+      if (moon && !isTarget && scale<6 && (km??Infinity)<1000) continue;
+      const {x,y} = project(body);
+      const r = km ? (moon ? Math.max(1.2,2.4*Math.sqrt(km/2600)) : 4.5*(km/6371)**.39) : 4;
+      const size = clamp(r*Math.sqrt(scale),isTarget?4:1.6,64);
       const dot = svgEl("circle");
-      const isTarget = body.id === options.targetId;
       const classes = ["sys-body", body.kind];
       if (body.fictional) classes.push("fiction");
       if (isTarget) classes.push("target");
       dot.dataset.objectId = body.id;
       dot.setAttribute("class", classes.join(" "));
-      dot.setAttribute("cx", body.x.toFixed(2));
-      dot.setAttribute("cy", body.y.toFixed(2));
-      dot.setAttribute("r", body.kind === "moon" ? "2.6" : isTarget ? "5.2" : "4");
+      dot.setAttribute("cx", String(x));
+      dot.setAttribute("cy", String(y));
+      dot.setAttribute("r", String(size));
       nodes.push(dot);
 
-      if (!target || !body.labelVisible) continue;
+      if (!isTarget && (!body.labelVisible && scale<2 || moon && scale<1.6)) continue;
+      const title = labelOf(target), half = title.length*5.5;
+      const ly = y+size+14;
+      if (!isTarget && occupied.some(p=>Math.abs(p.x-x)<half+p.half+4 && Math.abs(p.y-ly)<16)) continue;
+      occupied.push({x,y:ly,half});
       const label = svgEl("text");
       label.setAttribute("class", isTarget ? "sys-label on" : "sys-label");
-      label.setAttribute("x", body.labelX.toFixed(2));
-      label.setAttribute("y", body.labelY.toFixed(2));
-      label.textContent = labelOf(target);
+      label.setAttribute("x", String(x));
+      label.setAttribute("y", String(ly));
+      label.textContent = title;
       nodes.push(label);
     }
     bodyLayer.replaceChildren(...nodes);
@@ -2401,16 +2567,21 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     const t = clamp(frame.pathT, 0, 1);
     const x = entry.x + (spot.x - entry.x) * t;
     const y = entry.y + (spot.y - entry.y) * t;
-    if (tracking && svg.clientWidth) {
-      const w = svg.clientWidth, h = svg.clientHeight;
-      pan = { x: x - (w + panelInset(svg.getBoundingClientRect())) / 2, y: y - h / 2 };
-      svg.setAttribute("viewBox", `${pan.x} ${pan.y} ${w} ${h}`);
+    if (tracking && svg.clientWidth && layout) {
+      plane.center({x,y},panelInset(svg.getBoundingClientRect())/2);
+      const center = plane.projection()(layout.center);
+      const shift = "translate("+(center.x-sceneOrigin.x)+" "+(center.y-sceneOrigin.y)+")";
+      orbitLayer.setAttribute("transform",shift);
+      bodyLayer.setAttribute("transform",shift);
     }
+    const project = plane.projection();
+    const marker = project({x,y});
+    const bearing = headingBetween(project(entry),project(spot));
     shipGroup.style.display = frame.visible ? "" : "none";
     shipGroup.setAttribute("opacity", frame.opacity.toFixed(2));
     shipGroup.setAttribute(
       "transform",
-      `translate(${x.toFixed(2)} ${y.toFixed(2)}) rotate(${baseHeading.toFixed(2)}) scale(${frame.scale.toFixed(3)})`,
+      `translate(${marker.x.toFixed(2)} ${marker.y.toFixed(2)}) rotate(${bearing.toFixed(2)}) scale(${frame.scale.toFixed(3)})`,
     );
   }
 
@@ -2428,13 +2599,11 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
       selectedId: opts.targetId,
       labelOf,
     });
-    pan = { x: -inset, y: 0 };
-    svg.setAttribute("viewBox", `${-inset} 0 ${size.w} ${size.h}`);
+    plane.reset({x:size.w/2-inset,y:size.h/2});
     entry = entryPoint(layout, { from: opts.from, to: opts.to, sameStar: opts.sameStar });
     const body = layout.bodies.find((item) => item.id === opts.targetId);
     spot = body ? { x: body.x, y: body.y } : { x: layout.center.x, y: layout.center.y };
     au = body ? body.au : 0;
-    baseHeading = headingBetween(entry, spot);
     return true;
   }
 

@@ -190,6 +190,21 @@
   gap: 8px;
 }
 #ops14 .playback select { width: auto; }
+#ops14 .ops-rate-scope, #ops14 .ops-play-time, #ops14 .ops-play-time label {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px 12px;
+  font-variant-numeric:tabular-nums;
+}
+#ops14 :is(.ops-rate-scope,.ops-play-time) {justify-content:space-between}
+#ops14 :is(.ops-rate-scope,.ops-play-time) select {width:auto; margin-right:0}
+#ops14 .ops-drive {display:grid;gap:6px;margin:10px 0;padding:10px 0;border-block:1px solid var(--rim)}
+#ops14 .ops-drive label {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0}
+#ops14 .ops-drive select {width:auto;margin:0}
+#ops14 .ops-drive output {font-variant-numeric:tabular-nums;font-weight:600}
+#ops14 .ops-drive small {line-height:1.5;opacity:.8}
+#ops14 .flight-eta {font-weight:600; font-size:14px}
 #ops14 [data-phase="arrival"] progress { accent-color: #7af3ce; }
 #ops14 .power-bars {display:grid; grid-template-columns:4fr 1fr; gap:5px;}
 #ops14 .power-bars progress:last-child {accent-color:#7ae5bc;}

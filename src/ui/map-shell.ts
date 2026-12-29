@@ -9,7 +9,7 @@ export function initMapShell(): void {
   const body = document.body;
   const home = () => el("main").dataset.page === "home";
   const railOpen = () => !el("#rail").classList.contains("shut");
-  const reading = () => !!document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open]") || !!document.querySelector(
+  const reading = () => !!document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open], #solar-view[open]") || !!document.querySelector(
     ".map-card:not([hidden]), .map-menu:not([hidden]), #orders-pop:not([hidden]), #atlas-results:not([hidden])"
   );
   const preference = el("#idle-map") as HTMLSelectElement;
@@ -26,7 +26,7 @@ export function initMapShell(): void {
   function idle(): void {
     if (!home() || locked || preference.value === "off") return;
     if (pressed || reading() || railOpen() || document.querySelector(
-      "#route-search:focus, #nav:not(.mini), button:focus-visible, #quick:hover, #map-tools:hover, #liquid-dock:hover, #dock-menu:not([hidden]), .home-top:hover, #orbit-folder[open], #nav:hover, #rail:hover"
+      "#route-search:focus, #nav:not(.mini), button:focus-visible, #quick:hover, #map-tools:hover, #liquid-dock:hover, #dock-menu:not([hidden]), .home-top:hover, #orbit-folder[open], #solar-view[open], #nav:hover, #rail:hover"
     )) {
       timer = window.setTimeout(idle, 1000);
       return;
@@ -112,7 +112,7 @@ export function initMapShell(): void {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener("keydown", e => {
-    if (document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open]")) return;
+    if (document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open], #solar-view[open]")) return;
     if (e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;

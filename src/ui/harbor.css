@@ -9,6 +9,7 @@
 #harbor text { font:13px system-ui; paint-order:stroke; stroke:#040917; stroke-width:3px; }
 #harbor button,#harbor select { background:#233c5c; color:white; border:1px solid #ffffff38; padding:8px 12px; border-radius:18px; cursor:pointer; }
 #harbor button:hover,#harbor button[aria-pressed=true] { border-color:#85e5ff; }
+#harbor #nav-open { color:#041e25; background:#6cf4de; font-weight:600; }
 #harbor #depart { background:#a6ddff; color:#081426; }
 #harbor output { display:block; padding-bottom:10px; }
 #harbor [hidden] { display:none; }

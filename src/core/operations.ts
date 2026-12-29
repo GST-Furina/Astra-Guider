@@ -1,4 +1,5 @@
 import { activeU } from "./access.ts";
+import { planDrive, type DrivePlan, type DriveRequest } from "./operations-drive.ts";
 import { dispatch, pickupLeft, type Pickup } from "./dispatch.ts";
 import { convert } from "./fx.ts";
 import { drives, foldPlan, jumpsFor, realDayMs } from "./flight-rules.ts";
@@ -87,6 +88,7 @@ export interface RerouteReceipt {
   energyDelta: number;
 }
 export interface Receipt {
+  propulsion?: DrivePlan;
   meeting?:number;
   dispatch?:Pickup;
   pickup?:bigint;
@@ -108,6 +110,7 @@ export interface Receipt {
   energy?: number;
 }
 export interface Trip {
+  propulsion?: DrivePlan;
   meeting?:number;
   waiting?:boolean;
   dispatch?:Pickup;
@@ -115,7 +118,7 @@ export interface Trip {
   legs?:FlybyLeg[];
   reports?:StopReport[];
   work?:Work;
-  debited?:{kg:number;gift:number};
+  debited?:{kg:number;gift:number;power?:number};
   servicedYears?:number;
   course?: Course;
   request?: RerouteRequest;
@@ -137,6 +140,8 @@ export interface Trip {
   elapsed: number;
   boarded: boolean;
   speed?: number;
+  /** Rate to restore after temporarily synchronizing the fleet. */
+  independentSpeed?: number;
   playedMs?: number;
   nextStop?: number;
   session?: string;
@@ -215,6 +220,7 @@ export function baseQuote(amount:number,code:string,redeem=false) {
 export interface State {
   baseCents?:Partial<Record<BaseCurrency,bigint>>;
   offlineDefault?:boolean;
+  globalSpeed?:number;
   carriers?:Record<string,string>;
   rewards?:Reward[];
   owner: string;
@@ -333,6 +339,10 @@ export function available(s: State) {
 // Playback, locator and offline recovery share the same leg boundaries.
 export function legEnds(j: Trip): number[] {
   if (!j.stops.length) return [j.ms];
+  if(j.propulsion){
+    let end=0;
+    return j.propulsion.segments.map(x=>end+=x.ms);
+  }
   const route = [j.from, ...j.stops, j.to];
   const weights = route.slice(1).map((x, k) => {
     if (j.legs) return j.legs[k].years;
@@ -364,6 +374,30 @@ export function elapsed(j: Trip, now: number) {
   const delta = j.paused ? 0 : Math.max(0, now - j.start) * (j.speed ?? 1);
   return Math.min(limitMs(j), j.elapsed + delta);
 }
+export const playbackRates:readonly number[] = [.25,.5,1,2,5,10,50,100];
+// Legacy 4/8/16× rates may still occur in saved voyages and reroutes.
+const validPlaybackRate = (n:unknown):n is number =>
+  typeof n==="number" && (playbackRates.includes(n) || [4,8,16].includes(n));
+
+/** Wall-clock milliseconds to the next decision at the current rate, excluding pauses. */
+export function playbackRemaining(j:Trip,now:number) {
+  const left=j.boarded ? Math.max(0,limitMs(j)-elapsed(j,now)) : pickupLeft(j,now);
+  return left/(j.speed??1);
+}
+
+/** null means another participant must resume before an ETA can be given. */
+export function meetingRemaining(jobs:readonly Trip[],meeting:number,now:number) {
+  const pair=jobs.filter(j=>j.meeting===meeting);
+  if(pair.length!==2 || pair[0].to!==pair[1].to)return null;
+  let remaining=0;
+  for(const job of pair) {
+    if(job.waiting)continue;
+    const time=playbackRemaining(job,now);
+    if(time>0 && job.paused)return null;
+    remaining=Math.max(remaining,time);
+  }
+  return remaining;
+}
 export function phase(j: Trip, now: number) {
   if (!j.boarded) return "pickup";
   const ms = elapsed(j, now);
@@ -375,12 +409,22 @@ export function phase(j: Trip, now: number) {
 // Only actual running time overlaps the account's natural clock. Skips,
 // pauses and time spent awaiting confirmation do not count as playback.
 function checkpoint(j: Trip, now: number) {
+  if (!j.boarded && j.dispatch) {
+    j.dispatch.savedMs=j.dispatch.ms-pickupLeft(j,now);
+    j.start=now;
+    return;
+  }
   const ms = elapsed(j, now);
   j.playedMs = j.boarded
     ? (j.playedMs ?? j.elapsed) + Math.max(0, ms - j.elapsed) / (j.speed ?? 1)
     : 0;
   j.elapsed = ms;
   j.start = now;
+}
+function retime(j:Trip, speed:number, now:number) {
+  if(j.waiting || j.speed===speed)return;
+  checkpoint(j,now);
+  j.speed=speed;
 }
 
 export function recoverPlayback(s: State, session: string, previous: string, last: number, now: number): State {
@@ -394,10 +438,8 @@ export function recoverPlayback(s: State, session: string, previous: string, las
     }
     if (!j.offline && !j.paused && (j.boarded || j.dispatch) && j.session !== session) {
       const end = j.session && j.session === previous && Number.isFinite(last) ? Math.min(last, now) : j.start;
-      if (!j.boarded && j.dispatch) {
-        j.dispatch={...j.dispatch,savedMs:j.dispatch.ms-pickupLeft(j,end)};
-        j.start=now;
-      } else checkpoint(j, Math.max(j.start, end));
+      if(!j.boarded && j.dispatch)j.dispatch={...j.dispatch};
+      checkpoint(j, Math.max(j.start, end));
       j.paused = true;
       changed = true;
     }
@@ -440,6 +482,7 @@ export function quote(
   course?: Course,
   plans?: StopPlan[],
   previous?: Trip,
+  drive?: DriveRequest,
 ): Trip {
   const {priv,f}=checkSlots(s,mode,ship);
   const from = priv ? f.dock : s.loc;
@@ -465,10 +508,18 @@ export function quote(
   let kg = 0,
     years = 0;
   const gateExit = mode === "gate" && course?.gatePaid !== undefined;
+  const costs:{years:number;kg:number;spent?:number}[]=[];
   for (let k = mode === "gate" ? 1 : 0; k < lengths.length; k++) {
     const leg = legs?.[k] ?? (course ? arc(route[k], route[k+1], k, course) : cruise(lengths[k]));
+    costs.push(leg);
     kg = kilos(kg + leg.kg);
     years += leg.years;
+  }
+  const propulsion=planDrive(f,mode,route,lengths,costs,drive,previous);
+  if(propulsion) {
+    kg=kilos(kg-propulsion.segments.reduce((n,x)=>n+x.savedKg,0));
+    energy=gwh(propulsion.segments.reduce((n,x)=>n+x.power,0)-(previous?.debited?.power??0));
+    if(energy<0)throw Error("航段用量无效 / Invalid leg usage");
   }
   if (mode === "fold") {
     if (!s.fold || !f.fold || lengths.some((d) => d < 0.01))
@@ -521,6 +572,7 @@ export function quote(
     ...(course ? {course} : {}),
     ...(tasks ? {tasks} : {}),
     ...(legs ? {legs} : {}),
+    ...(propulsion ? {propulsion} : {}),
     version: 1,
     stops: [...stops],
     ...field,
@@ -538,18 +590,20 @@ export function quote(
     pickup,
     ...(craft ? {dispatch:craft} : {}),
     start: now,
-    ms: Math.round(9000 + Math.min(51, years) * 1000),
+    ms: propulsion ? propulsion.segments.reduce((total,x)=>total+x.ms,0) : Math.round(9000 + Math.min(51, years) * 1000),
     offline,
     paused: false,
     elapsed: 0,
     boarded: !pickup,
     nextStop: 0,
     playedMs: 0,
-    speed: 1,
+    speed: s.globalSpeed ?? 1,
+    ...(s.globalSpeed!==undefined ? {independentSpeed:1} : {}),
   };
 }
 export interface Command {
   op: string;
+  drive?:DriveRequest;
   tasks?: StopPlan[];
   service?: Service;
   helper?: number;
@@ -687,6 +741,7 @@ function reprice(s:State,job:Trip,route:string[],flown:number,now:number,
   next.version = (job.version ?? 1) + 1;
   next.playedMs = current.playedMs;
   next.speed = job.speed ?? 1;
+  if(job.independentSpeed!==undefined)next.independentSpeed=job.independentSpeed;
   next.nextStop = flown;
   if(change && !bend && flown && next.tasks?.[flown-1].actions.length && !reported(next,flown-1))next.nextStop=flown-1;
   const ends=legEnds(next);
@@ -927,7 +982,12 @@ function applyCommand(prev: State, c: Command, now: number): State {
         const due=kilos(w.fuelToDate-(j.debited?.kg??0));
         const gift=kilos((j.debited?.gift??0)+Math.min(v.gift,due));
         consume(v,due);
-        j.debited={kg:w.fuelToDate,gift};
+        const power=w.powerToDate??0;
+        const draw=gwh(power-(j.debited?.power??0));
+        need(draw>=0 && draw<=j.energy && gwh(v.power-draw)>=emergency);
+        v.power=gwh(v.power-draw);
+        j.energy=gwh(j.energy-draw);
+        j.debited={kg:w.fuelToDate,gift,...(power ? {power} : {})};
         if(w.port) {
           port=w.port;
           pay(port.price);
@@ -1003,6 +1063,39 @@ function applyCommand(prev: State, c: Command, now: number): State {
           j.paused = true;
         }
       break;
+    case "speedAll":
+    case "speedIndependent": {
+      const rate=op==="speedAll"?c.speed:undefined;
+      if(op==="speedAll")need(validPlaybackRate(rate),"无效倍速 / Invalid rate");
+      for (const job of s.jobs) {
+        if(job.waiting)continue;
+        if(rate===undefined) {
+          retime(job,job.independentSpeed??job.speed??1,now);
+          delete job.independentSpeed;
+        } else {
+          job.independentSpeed??=job.speed??1;
+          retime(job,rate,now);
+        }
+      }
+      if(rate===undefined)delete s.globalSpeed;
+      else s.globalSpeed=rate;
+      note=rate===undefined?"Independent":rate+"×";
+      break;
+    }
+    case "speed": {
+      const j=s.jobs.find(job=>job.id===n);
+      if(!j || j.waiting)throw Error("订单已处理 / Already processed");
+      if(!validPlaybackRate(c.speed))throw Error("无效倍速 / Invalid rate");
+      need(s.globalSpeed===undefined,"请先切换到独立调速 / Switch to independent playback");
+      need(["running","paused","pickup"].includes(phase(j,now)));
+      // Pauses remain individual. Linked travelers take the same playback
+      // rate without skipping a boarding confirmation or an early arrival.
+      const group=j.meeting?s.jobs.filter(job=>job.meeting===j.meeting):[j];
+      if(j.meeting)need(group.length===2 && group.every(job=>job.to===j.to));
+      for(const job of group)retime(job,c.speed,now);
+      note=group.filter(job=>!job.waiting).map(job=>"#"+job.id).join(" + ")+" · "+c.speed+"×";
+      break;
+    }
     case "redeemBase": {
       const cents=baseQuote(n,to,true), code=to as BaseCurrency;
       need(c.confirm && c.planCost===cents,"请确认兑回金额 / Review redemption");
@@ -1707,7 +1800,8 @@ function applyCommand(prev: State, c: Command, now: number): State {
             "gate",
           ].includes(c.mode),
       );
-      const j = quote(s, c.mode!, i, to, c.offline??s.offlineDefault??false, now, c.stops,undefined,c.tasks);
+      const j = quote(s, c.mode!, i, to, c.offline??s.offlineDefault??false, now, c.stops,undefined,c.tasks,undefined,c.drive);
+      if(c.drive)need(c.confirm && !!c.ticketToken,"请确认推进方案 / Review the drive plan");
       need(c.ticketFee === undefined || c.ticketFee === j.fee, "报价已变，请重新确认 / Fare changed; review again");
       if (j.ship >= 0)
         need(
@@ -1742,7 +1836,6 @@ function applyCommand(prev: State, c: Command, now: number): State {
     case "skipLeg":
     case "skip":
     case "continueLeg":
-    case "speed":
     case "pause":
     case "resume":
     case "finish":
@@ -1786,11 +1879,7 @@ function applyCommand(prev: State, c: Command, now: number): State {
       if (op === "finish") need(state === "arrival", "尚未抵达 / Not yet arrived");
       if (op !== "finish" && op !== "cancel") {
         need(state === "running" || state === "paused");
-        if (op === "speed") {
-          need([1, 2, 4, 8, 16].includes(c.speed ?? 0));
-          j.speed = c.speed;
-          note += " · " + c.speed + "×";
-        } else if (op === "skip" || op === "skipLeg") {
+        if (op === "skip" || op === "skipLeg") {
           const next = legEnds(j).find((ms,k) => ms > j.elapsed && !j.legs?.[k].exit) ?? j.ms;
           j.elapsed = op === "skipLeg" ? Math.min(next,limitMs(j)) : limitMs(j);
           j.paused = j.elapsed < limitMs(j);
@@ -1835,7 +1924,8 @@ function applyCommand(prev: State, c: Command, now: number): State {
         playedMs: j.playedMs, years: j.years * ratio,
         paidCR: due - useIUC, paidIUC: useIUC,
         fuelKg: j.ship >= 0 ? kilos(j.kg * ratio) : 0,
-        energy: j.ship >= 0 && done ? j.energy : 0,
+        ...(done && j.propulsion ? {propulsion:j.propulsion} : {}),
+        energy: j.ship >= 0 && done ? gwh(j.energy+(j.debited?.power??0)) : 0,
       };
       let paid=useIUC;
       for(const lot of j.rewardsHeld??[]){

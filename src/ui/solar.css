@@ -1,0 +1,31 @@
+#solar-view, dialog.course-window {
+  margin: 0; padding: 0; border: 0; width: 100vw; max-width: none; height: 100vh; max-height: none;
+  background: #040b18; overflow: hidden;
+}
+#solar-view iframe, dialog.course-window iframe { width:100%; height:100%; display:block; border:none; }
+#home #solar-tools {
+  position:absolute; left:clamp(14px,2.3vw,40px); top:clamp(14px,2.1vh,26px);
+  display:flex; gap:6px; flex-direction:column; align-items:flex-start;
+  pointer-events:auto; z-index:8; transition: opacity .22s;
+}
+#home #solar-tools button {
+  display:flex; align-items:center; gap:8px; color:#f2faff; background:#102441ab;
+  border:1px solid #b8dfff4d; backdrop-filter:blur(14px); border-radius:26px;
+  font: 600 14px system-ui; height:43px; padding:0 18px 0 14px;
+  box-shadow: inset 0 1px 1px #ffffff45, 0 5px 20px #02070e40;
+}
+#home #solar-tools img { width:22px;height:22px;filter:brightness(0) invert(1) }
+#home #solar-tools #chart-bearing {
+  font: 12px/1 system-ui; color:#c5d6e9; height:27px; padding:0 10px; font-variant-numeric:tabular-nums;
+  border-color:transparent; background:#0a142970; box-shadow:none;
+}
+#home #solar-tools button:hover { background:#244a6d; }
+body.quiet #home #solar-tools { opacity:0; pointer-events:none; }
+html[data-theme=light] #home #solar-tools button {
+  color:#183448; background:#f7fcffe6; border-color:#667e9940; box-shadow:0 6px 23px #223a561c;
+}
+html[data-theme=light] #home #solar-tools #chart-bearing { color:#354f66; background:#ffffff7d; }
+html[data-theme=light] #home #solar-tools img {filter:brightness(.34)}
+html[data-theme=light] #home #solar-tools button:hover {background:#fff}
+@media(max-width:830px) { #home #solar-tools { top:110px } }
+body:has(.home-top.expanded) #solar-tools { visibility:hidden }

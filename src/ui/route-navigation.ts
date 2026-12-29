@@ -1,0 +1,192 @@
+import { priorities, rates, standardGuidance, type Guidance, type PlaySettings, type Priority } from "../core/route-guidance.ts";
+import { readStored, writeStored } from "../core/store.ts";
+import { isEnglish } from "./lang.ts";
+
+type Preferences = Guidance & PlaySettings & {
+  priority:Priority;
+  notice:"ask"|"auto"|"notify"|"off";
+};
+const defaults:Preferences = {...standardGuidance,pace:"standard",effects:"smart",rate:1,priority:"balanced",notice:"ask"};
+const key="route:flight-settings";
+const styles=["oblique","heading","fixed"] as const;
+const paces=["quick","standard","immersive"] as const;
+const effects=["smart","full","skip"] as const;
+const notices=["ask","auto","notify","off"] as const;
+function loadSettings():Preferences {
+  const next={...defaults};
+  try {
+    const p=JSON.parse(readStored(key)??"{}");
+    for (const field of ["auto","locked"] as const) if(typeof p[field]==="boolean")next[field]=p[field];
+    if(priorities.includes(p.priority))next.priority=p.priority;
+    if(styles.includes(p.style))next.style=p.style;
+    if(paces.includes(p.pace))next.pace=p.pace;
+    if(notices.includes(p.notice))next.notice=p.notice;
+    if(effects.includes(p.effects))next.effects=p.effects;
+    if(rates.includes(p.rate))next.rate=p.rate;
+    const numeric=(n:number,a:number,b:number,d:number)=>Number.isFinite(n)?Math.min(b,Math.max(a,n)):d;
+    next.bias=numeric(p.bias,.05,20,1);
+    next.zoom=numeric(p.zoom,.05,160,3);
+    next.tilt=numeric(p.tilt,0,60,35);
+    next.anchor=numeric(p.anchor,40,78,65);
+  } catch { /* Ignore an unreadable setting without touching the order book. */ }
+  return next;
+}
+export const guidance = loadSettings();
+export const saveGuidance = ()=>writeStored(key,JSON.stringify(guidance));
+const tr=(zh:string,en:string)=>isEnglish()?en:zh;
+const labels = [
+  ["综合推荐","Balanced"],["耗时优先","Fastest"],["节能优先","Energy"],["费用优先","Cost"],
+  ["距离最短","Distance"],["安全优先","Safety"],["折跃优先","Fold"],["虫洞优先","Gates"],
+  ["避免特殊航段","Fewer transfers"],["途经补给","Supplies"],["观光优先","Scenic"]
+] as const;
+type Actions={
+  changed:(rerank:boolean)=>void;
+  setRate:(rate:number)=>void;
+  setView:(view:string)=>void;
+  currentZoom:()=>number;
+  busy:()=>boolean;
+};
+export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Actions) {
+  void import("./route-navigation.css");
+  const create=(s:string)=>{
+    const b=document.createElement("button");
+    b.type="button";b.className="pick small";b.textContent=s;
+    return b;
+  };
+  const label=(first:string,control:HTMLElement)=>{
+    const item=document.createElement("label");
+    item.append(first,control);
+    return item;
+  };
+  const row=document.createElement("div");
+  row.id="route-pref";
+  const sort=document.createElement("select");
+  sort.id="route-priority";
+  const settings=create("");
+  settings.id="route-settings";
+  const openHud=create("");
+  openHud.id="hud-camera";
+  row.append(sort,settings);
+  panel.querySelector(".ctl.sub")!.after(row);
+  hud.querySelector(".hud-head")!.insertBefore(openHud,hud.querySelector("#hud-toggle"));
+  const rate=document.createElement("select");
+  rate.id="hud-rate";
+  for(const v of rates)rate.add(new Option(v+"×",String(v)));
+  const views=document.createElement("select");
+  views.id="hud-view";
+  const switches=hud.querySelector(".hud-scales")!;
+  switches.after(rate,views);
+  const next=document.createElement("div");
+  next.id="hud-direction";
+  const eta=document.createElement("span");
+  eta.id="hud-eta";
+  const cue=document.createElement("span");
+  cue.id="hud-cue";
+  next.append(cue,eta);
+  hud.querySelector(".hud-body")!.prepend(next);
+  const alert=document.createElement("div");
+  alert.id="hud-event";
+  alert.hidden=true;
+  alert.setAttribute("role","status");
+  hud.append(alert);
+  let lastView="free";
+  function mode(newMode:string) {
+    lastView=newMode;
+    views.value=newMode;
+  }
+  function refresh() {
+    sort.disabled=actions.busy();
+    sort.value=guidance.priority;
+    rate.value=String(guidance.rate);
+    views.value=lastView;
+  }
+  function localize() {
+    sort.ariaLabel=tr("航线排序偏好","Route preference");
+    sort.replaceChildren(...priorities.map((v,i)=>new Option(tr(labels[i][0],labels[i][1]),v)));
+    settings.textContent=tr("导航设置","Settings");
+    openHud.textContent=tr("设置","Settings");
+    rate.ariaLabel=tr("播放倍速","Playback speed");
+    views.ariaLabel=tr("跟随视角","Camera");
+    views.replaceChildren(
+      new Option(tr("2.5D 跟随","2.5D"),"oblique"),new Option(tr("正向跟随","Heading"),"heading"),
+      new Option(tr("固定方向","North up"),"fixed"),new Option(tr("全程概览","Overview"),"overview"),
+      new Option(tr("自由浏览","Free"),"free"));
+    refresh();
+  }
+  sort.onchange=()=>{
+    if(actions.busy())return refresh();
+    guidance.priority=sort.value as Priority;
+    saveGuidance();actions.changed(true);
+  };
+  rate.onchange=()=>actions.setRate(Number(rate.value));
+  views.onchange=()=>actions.setView(views.value);
+  const dialog=document.createElement("dialog");
+  dialog.id="guidance-settings";
+  document.body.append(dialog);
+  function open(){
+    const title=document.createElement("strong");
+    title.textContent=tr("导航设置","Navigation");
+    const shut=create("×");
+    shut.ariaLabel=tr("关闭","Close");
+    shut.onclick=()=>dialog.close();
+    const head=document.createElement("div");
+    head.append(title,shut);
+    dialog.replaceChildren(head);
+    function update(){
+      saveGuidance(); refresh(); actions.changed(false);
+    }
+    function select(field:"pace"|"effects"|"style"|"notice",title:string,values:readonly string[],text:string[]){
+      const box=document.createElement("select");
+      box.id="guidance-"+field;
+      values.forEach((v,i)=>box.add(new Option(text[i],v)));
+      box.value=guidance[field];
+      box.onchange=()=>{
+        if(field==="style")actions.setView(box.value);
+        else Object.assign(guidance,{[field]:box.value});
+        update();
+      };
+      dialog.append(label(title,box));
+    }
+    const en=isEnglish();
+    select("style",tr("默认跟随","Follow mode"),styles,en?["2.5D","Heading","North up"]:["2.5D","正向","固定方向"]);
+    select("pace",tr("航行节奏","Flight pace"),paces,en?["Quick","Standard","Immersive"]:["快速","标准","沉浸"]);
+    select("effects",tr("特殊动画","Transfers"),effects,en?["Smart","Full","Skip"]:["智能播放","完整播放","跳过"]);
+    select("notice",tr("自由浏览时","While exploring"),notices,en?["Ask","Auto-watch","Notify","Off"]:["提前询问","自动观看","仅提醒","忽略"]);
+    for (const field of ["auto","locked"] as const) {
+      const check=document.createElement("input");
+      check.id="guidance-"+field;check.type="checkbox";check.checked=guidance[field];
+      check.onchange=()=>{
+        if(field==="auto"&&!check.checked)guidance.zoom=actions.currentZoom();
+        guidance[field]=check.checked;
+        update();
+      };
+      dialog.append(label(field==="auto"?tr("智能缩放","Smart zoom"):tr("锁定倾角","Lock tilt"),check));
+    }
+    for(const field of ["tilt","anchor"] as const) {
+      const box=document.createElement("span");
+      const slider=document.createElement("input"),readout=document.createElement("output");
+      slider.id="guidance-"+field;slider.type="range";
+      slider.min=field==="tilt"?"0":"40";slider.max=field==="tilt"?"60":"78";
+      slider.value=String(guidance[field]);
+      const display=()=>readout.textContent=slider.value+(field==="tilt"?"°":"%");
+      slider.oninput=()=>{guidance[field]=Number(slider.value);display();update()};
+      display();box.append(slider,readout);
+      dialog.append(label(field==="tilt"?tr("巡航倾角","Tilt"):tr("舰位高度","Vessel position"),box));
+    }
+    const message=document.createElement("p");
+    message.textContent=tr("跟随时滚轮调整远近，拖动退出跟随。右键拖动可旋转和俯仰。能耗、费用与风险指数仅供航线比较。","Scroll to adjust follow distance. Drag to explore, right-drag to rotate or tilt. Energy, cost and risk are comparative indices.");
+    const reset=create(tr("恢复默认","Reset defaults"));
+    reset.id="guidance-reset";
+    reset.onclick=()=>{
+      const priority=actions.busy()?guidance.priority:defaults.priority;
+      Object.assign(guidance,defaults,{priority});
+      saveGuidance();actions.setRate(1); actions.setView(guidance.style);
+      actions.changed(!actions.busy());open();
+    };
+    dialog.append(message,reset);
+    if(!dialog.open)dialog.showModal();
+  }
+  settings.onclick=openHud.onclick=open;
+  localize();
+  return {localize,refresh,mode,alert,cue,eta,rate};
+}

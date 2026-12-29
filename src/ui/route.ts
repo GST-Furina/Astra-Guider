@@ -1,6 +1,9 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
+import { setupNavigation, guidance, saveGuidance } from "./route-navigation.ts";
+import { addCorridors, comparison, playFor, playbackDurations, playbackLeft, rankCorridors, rates } from "../core/route-guidance.ts";
+import { moonById } from "../data/solar.ts";
 import { stopEditor } from "./stops.ts";
 import { belongsHere } from "../core/orders.ts";
 import { distanceLy, projectTopDown } from "../core/coords.ts";
@@ -18,7 +21,6 @@ import {
 import type { Segment, SegmentType, Wormhole, WormholeKind } from "../core/router.ts";
 import { formatDistance, formatSystemDistance } from "../core/units.ts";
 import {
-  advance,
   buildFlight,
   buildSystemFlight,
   frameOf,
@@ -284,7 +286,10 @@ let flight: Flight | null = null;
 let fstate: FlightState | null = null;
 let raf: number | null = null;
 let lastTs = 0;
-let timeScale = 1;
+let navigation:ReturnType<typeof setupNavigation>|undefined;
+let timeScale = guidance.rate;
+let noticeLeg = -1;
+let watching = -1;
 let follow = true;
 let message: Bilingual | null = null;
 /** 本次飞行的峰值速度，用来把尾焰强度归一化到 0–1。 */
@@ -351,6 +356,11 @@ function sameStarSystem(): boolean {
 function systemDistanceAu(): number {
   const target = systemTarget();
   if (!target) return 0;
+  const satellite=moonById.get(target.id);
+  if(satellite){
+    const host=findTarget(satellite.planet);
+    if(host?.orbitAu)return host.orbitAu+satellite.axisKm/149597870.7;
+  }
   const au = target.orbitAu;
   if (typeof au === "number" && Number.isFinite(au) && au > 0) return au;
   const layout = layoutSystem(toId, targetsFor(toId), NOMINAL_VIEW, { selectedId: target.id });
@@ -396,7 +406,7 @@ function prepareSystemView(fade: boolean): number {
   });
   sysView.show(fade);
   // 视图隐藏时量不到尺寸，setup 只存参数；show 里才真正排版
-  sysAu = computed > 0 ? computed : sysView.distanceAu();
+  sysAu = systemDistanceAu() || computed || sysView.distanceAu();
   if (!(sysAu > 0)) sysAu = systemDistanceAu();
   ui?.hud.classList.add("system");
 
@@ -420,8 +430,7 @@ function beginSystemFlight(): void {
   fstate = initialState(flight);
   progress = 0;
   peakSpeed = 0;
-  timeScale = 1;
-  setTimeScale(1);
+  setTimeScale(guidance.rate);
 
   const frame = frameOf(fstate);
   sysView.frame(frame, 0);
@@ -558,6 +567,8 @@ function updateShipFx(frame: FlightFrame): void {
 
 function hideHud(): void {
   if (ui) ui.hud.hidden = true;
+  if(navigation)navigation.alert.hidden=true;
+  watching=noticeLeg=-1;
 }
 
 let hudLastAt = 0;
@@ -573,6 +584,20 @@ function renderHud(frame: FlightFrame, force = false): void {
   if (!force && key === hudLastKey && now - hudLastAt < 100) return;
   hudLastAt = now;
   hudLastKey = key;
+  if(navigation&&fstate) {
+    const secs=playbackDurations(flight,guidance,mode==="system");
+    const active=flight.legs[frame.legIndex];
+    const eta=playbackLeft(fstate,secs)+(mode==="star"&&!hiddenForHud?systemSeconds():0);
+    navigation.eta.textContent=(isEnglish()?"Wait ":"剩余 ")+waitText(eta);
+    const target=systemTarget();
+    const dest=mode==="system"&&target?(isEnglish()?target.nameEn:target.nameZh)
+      :active?nameOf(active.to):nameOf(toId);
+    const upcoming=flight.legs[frame.legIndex+1];
+    const next=upcoming&&!hiddenForHud?" → "+nameOf(upcoming.to):"";
+    navigation.cue.textContent=(hiddenForHud?(isEnglish()?"Rift · ":"游隙 · "):"")+dest+next;
+    navigation.cue.title=navigation.cue.textContent;
+    updateTransferNotice(frame,secs);
+  }
 
   if (mode === "system") {
     // 系内速度是 AU/秒，只能标“演示”：它不是光速的物理换算
@@ -716,14 +741,17 @@ function solve(reset: boolean): CustomPlanReason | null {
   const excluded = WORMHOLES.filter(
     (hole) => hole.kind !== "natural" && !canUseWormhole(hole.kind, account).ok,
   );
-  const defaults = planRoutes(STARS, fromId, toId, {
+  const options = {
     waypoints: stops,
     radiusLy,
     wormholes: usable,
     excludedWormholes: excluded,
     planetStars: PLANET_STARS,
     supplyStars: SUPPLY_STARS,
-  });
+  };
+  const baseline=planRoutes(STARS,fromId,toId,options);
+  const defaults=rankCorridors(addCorridors(STARS,fromId,toId,options,baseline),
+    guidance.priority,planSeconds,SUPPLY_STARS,PLANET_STARS);
   defaultCount = defaults.length;
 
   let extras: RoutePlan[] = [];
@@ -784,6 +812,10 @@ function renderPlans(): void {
       : `${who} · 系内 ${au}`;
 
     card.append(head, stats);
+    const budget=document.createElement("span");
+    budget.className="plan-estimate";
+    budget.textContent=(isEnglish()?"Wait ":"预计等待 ")+waitText(systemSeconds());
+    card.append(budget);
     ui.plans.replaceChildren(card);
     return;
   }
@@ -871,12 +903,25 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
   stats.textContent = planStatsText(plan, shownSegments);
 
   card.append(head, stats);
+  if (!plan.adventure) {
+    const budget=document.createElement("span");
+    const score=comparison(plan);
+    const delta=plans[selected]&&!plans[selected].adventure?planSeconds(plan)-planSeconds(plans[selected]):0;
+    budget.className="plan-estimate";
+    const change=Math.abs(delta)<.5?"":" ("+(delta>0?"+":"−")+waitText(Math.abs(delta))+")";
+    const compare=guidance.priority==="cost"?(isEnglish()?"Cost ":"费用 ")+score.cost.toFixed(1)
+      :guidance.priority==="safe"?(isEnglish()?"Risk ":"风险 ")+score.risk.toFixed(1)
+      :(isEnglish()?"Energy ":"能耗 ")+score.energy.toFixed(1);
+    budget.textContent=(isEnglish()?"Wait ":"预计等待 ")+waitText(planSeconds(plan)+systemSeconds())+change+" · "+compare;
+    budget.title=isEnglish()?"Relative estimates, no charge":"比较指数，仅供选线参考";
+    card.append(budget);
+  }
 
   if (plan.kind === "adventure" && plan.adventure) {
     const reveal = isAdventureRevealed(plan) && adventureReveal
       ? { exitId: adventureReveal.exitId, segments: adventureReveal.segments }
       : null;
-    for (const line of adventureDetailText(plan, reveal)) {
+    for (const line of adventureDetailText(plan, reveal, flightEstimate)) {
       const detail = document.createElement("span");
       detail.className = "plan-stats";
       detail.textContent = line;
@@ -943,18 +988,18 @@ export function planStatsText(plan: RoutePlan, segments: readonly Segment[] = pl
 }
 
 /** 游隙方案卡的附加两行：未揭晓只给出口未知与耗时范围；揭晓后给出口与整条路线耗时。 */
-export function adventureDetailText(plan: RoutePlan, reveal: AdventureRevealView | null): string[] {
+export function adventureDetailText(plan: RoutePlan, reveal: AdventureRevealView | null, estimate=(f:Flight)=>f.duration): string[] {
   if (plan.kind !== "adventure" || !plan.adventure) return [];
   if (reveal) {
     return [
       isEnglish() ? `Exit ${nameOf(reveal.exitId)}` : `出口 ${nameOf(reveal.exitId)}`,
       isEnglish()
-        ? `Estimated time ${formatDuration(buildFlight([...reveal.segments], 1).duration)}`
-        : `预计耗时 ${formatDuration(buildFlight([...reveal.segments], 1).duration)}`,
+        ? `Estimated time ${formatDuration(estimate(buildFlight([...reveal.segments], 1)))}`
+        : `预计耗时 ${formatDuration(estimate(buildFlight([...reveal.segments], 1)))}`,
     ];
   }
   const adv = plan.adventure;
-  const durations = adv.candidates.map((candidate) => buildFlight(candidate.segments, 1).duration);
+  const durations = adv.candidates.map((candidate) => estimate(buildFlight(candidate.segments, 1)));
   const min = Math.min(...durations);
   const max = Math.max(...durations);
   return [
@@ -1224,6 +1269,7 @@ function setGoLabel(): void {
       ? (isEnglish() ? "Resume" : "继续")
       : (isEnglish() ? "Start" : "开始");
   refreshStops();
+  navigation?.refresh();
   ui.go.disabled = state.disabled || (!!stops.length && !plans.length);
   // 系内过渡的 900ms 里整个方案已经飞完，跳过没有意义，跟着主按钮一起置灰
   if (ui.hudSkip) ui.hudSkip.disabled = sysTimer !== null;
@@ -1563,6 +1609,7 @@ function renderAll(): void {
   ui.hudToggle.textContent = ui.hud.classList.contains("collapsed")
     ? (isEnglish() ? "Expand" : "展开")
     : (isEnglish() ? "Collapse" : "收起");
+  navigation?.localize();
   setTimeScale(timeScale);
   if (flight && fstate) renderHud(frameOf(fstate));
 
@@ -1661,6 +1708,62 @@ function revealAdventure(skip = false): void {
   if (frame) renderHud(frame, true);
 }
 
+function waitText(seconds:number) {
+  return formatDuration(Math.ceil(Math.max(0,seconds)-1e-7));
+}
+function flightEstimate(f:Flight) {
+  return playbackDurations(f,guidance).reduce((sum,v)=>sum+v,0);
+}
+function planSeconds(plan:RoutePlan){
+  return flightEstimate(departureFlight(plan,1));
+}
+function systemSeconds(){
+  if (!systemTarget())return 0;
+  const f=buildSystemFlight(systemDistanceAu(),1);
+  return playbackDurations(f,guidance,true)[0]+(!sameStarSystem()&&!prefersReducedMotion()?SYSTEM_SWITCH_MS/1000:0);
+}
+function changeView(value:string){
+  if(!map)return;
+  if(value==="free"||value==="overview"){
+    map.setFollow(false);
+    if(value==="overview")map.fitRoute();
+    navigation?.mode(value);
+  }else if(value==="oblique"||value==="fixed"||value==="heading"){
+    guidance.style=value;
+    saveGuidance();
+    if(flightActive()&&mode==="star")map.setFollow(true);
+  }
+}
+function updateTransferNotice(frame:FlightFrame,seconds:number[]){
+  if(!navigation||!flight||!fstate)return;
+  const alert=navigation.alert;
+  if(watching!==-1&&(frame.legIndex>watching||frame.arrived)){
+    map?.finishWatching();watching=-1;
+  }
+  const upcoming=flight.legs.find(l=>l.index>=frame.legIndex&&l.type!=="cruise");
+  if(mode!=="star"||follow||!upcoming||guidance.effects==="skip"||guidance.notice==="off"||frame.arrived){
+    alert.hidden=true;return;
+  }
+  const until=playbackLeft(fstate,seconds,upcoming.index);
+  if(until>5){alert.hidden=true;return}
+  if(noticeLeg===upcoming.index)return;
+  noticeLeg=upcoming.index;
+  const watch=()=>{
+    watching=upcoming.index;
+    map?.watchTransfer();
+    alert.hidden=true;
+  };
+  if(guidance.notice==="auto"){watch();return}
+  alert.replaceChildren((upcoming.type==="fold"?t(LEG_TYPE_LABELS.fold):t(WORMHOLE_KIND_LABELS[upcoming.wormholeKind??"stable"]))+(isEnglish()?" ahead":"即将开始"));
+  alert.hidden=false;
+  const button=(text:string,fn:()=>void)=>{
+    const b=document.createElement("button");b.type="button";b.className="pick small";
+    b.textContent=text;b.onclick=fn;alert.append(b);
+  };
+  if(guidance.notice==="ask")button(isEnglish()?"Watch":"临时观看",watch);
+  button("×",()=>{alert.hidden=true});
+}
+
 function startLoop(): void {
   if (raf !== null || !flight || !fstate) return;
   running = true;
@@ -1681,7 +1784,8 @@ function tick(ts: number): void {
     return;
   }
 
-  fstate = advance(fstate, dt, timeScale);
+  const durations=playbackDurations(flight,guidance,mode==="system");
+  fstate = playFor(fstate, durations, dt);
   let frame = frameOf(fstate);
   if (mode === "star" && adventureReveal && !adventureReveal.revealed
       && adventureReveal.plan === current() && crossedRift(adventureReveal.plan, frame)) {
@@ -1693,7 +1797,8 @@ function tick(ts: number): void {
   if (mode === "system") {
     sysView?.frame(frame, tailOf(frame));
   } else {
-    map?.placeFlight(frame, dt);
+    const look=frameOf(playFor(fstate!,playbackDurations(flight!,guidance),2));
+    map?.placeFlight(frame, dt,look);
     updateShipFx(frame);
   }
   renderHud(frame);
@@ -1787,7 +1892,8 @@ function beginFlight(): void {
   fstate = initialState(flight);
   progress = 0;
   peakSpeed = 0;
-  timeScale = 1;
+  setTimeScale(guidance.rate);
+  noticeLeg = watching = -1;
   follow = true;
   if (ui) {
     ui.hudFollow.checked = true;
@@ -1845,8 +1951,15 @@ function skipFlight(): void {
 }
 
 function setTimeScale(next: number): void {
-  timeScale = next === 2 || next === 4 ? next : 1;
+  timeScale = rates.includes(next)?next:1;
+  if(guidance.rate!==timeScale){
+    guidance.rate=timeScale;
+    saveGuidance();
+    renderPlans();
+    if(fstate)renderHud(frameOf(fstate),true);
+  }
   if (!ui) return;
+  navigation?.refresh();
   for (const button of ui.hudScales) {
     const scale = Number(button.dataset.scale ?? "1");
     const on = scale === timeScale;
@@ -2090,9 +2203,15 @@ export function initRoute(read:typeof readClearance): void {
       setTo: id => { if (!locked() && sysTimer === null && !loadBook().current) chooseTo(id); },
       onWormholeClick: (id, side) => toggleWormhole(id, side),
       selectPlan: choosePlan,
+      planTitle:i=>{
+        const plan=plans[i];
+        const name=t(PLAN_LABELS[plan.kind]);
+        return name+" · "+(plan.adventure?"?":waitText(planSeconds(plan)));
+      },
       onFollowChange: (on) => {
         follow = on;
         if (ui) ui.hudFollow.checked = on;
+        navigation?.mode(on?guidance.style:"free");
       },
       onCameraMove: (cx, cy) => moveSky(cx, cy),
     },
@@ -2100,6 +2219,20 @@ export function initRoute(read:typeof readClearance): void {
   );
 
   sysView = initSystemMap(systemMapEl);
+  navigation=setupNavigation(hud,panel,{
+    setRate:setTimeScale, setView:changeView,
+    currentZoom:()=>map?.currentZoom()??3,
+    busy:()=>locked()||sysTimer!==null,
+    changed:rerank=>{
+      if(rerank&&!locked()&&sysTimer===null) {
+        selected=0;
+        restartRoute({keepOrder:true});
+      } else {
+        if(fstate)renderHud(frameOf(fstate),true);
+        renderPlans();
+      }
+    }
+  });
 
   // 系内视图里的“返回星图”：飞行中等同停止
   systemBack.addEventListener("click", () => {

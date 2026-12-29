@@ -176,7 +176,9 @@
     "nameZh": "比邻星 b",
     "nameEn": "Proxima Centauri b",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Proxima_Centauri_b"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/proxima%20centauri%20b",
+    "orbitAu": 0.04848,
+    "periodDays": 11.18465
   },
   {
     "id": "proxima-d",
@@ -185,7 +187,9 @@
     "nameZh": "比邻星 d",
     "nameEn": "Proxima Centauri d",
     "fictional": false,
-    "source": "https://science.nasa.gov/exoplanet-catalog/proxima-centauri-d/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/proxima%20centauri%20b",
+    "orbitAu": 0.02881,
+    "periodDays": 5.12338
   },
   {
     "id": "barnard-b",
@@ -194,7 +198,42 @@
     "nameZh": "巴纳德星 b",
     "nameEn": "Barnard's Star b",
     "fictional": false,
-    "source": "https://science.nasa.gov/exoplanet-catalog/barnard-b/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ-699",
+    "orbitAu": 0.0229,
+    "periodDays": 3.1542
+  },
+  {
+    "id": "barnard-c",
+    "starId": "barnard",
+    "kind": "planet",
+    "nameZh": "巴纳德星 c",
+    "nameEn": "Barnard's Star c",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ-699",
+    "orbitAu": 0.0274,
+    "periodDays": 4.1244
+  },
+  {
+    "id": "barnard-d",
+    "starId": "barnard",
+    "kind": "planet",
+    "nameZh": "巴纳德星 d",
+    "nameEn": "Barnard's Star d",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ-699",
+    "orbitAu": 0.0188,
+    "periodDays": 2.3402
+  },
+  {
+    "id": "barnard-e",
+    "starId": "barnard",
+    "kind": "planet",
+    "nameZh": "巴纳德星 e",
+    "nameEn": "Barnard's Star e",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ-699",
+    "orbitAu": 0.0381,
+    "periodDays": 6.7392
   },
   {
     "id": "epseri-b",
@@ -203,7 +242,9 @@
     "nameZh": "天苑四 b",
     "nameEn": "Epsilon Eridani b",
     "fictional": false,
-    "source": "https://exoplanet.eu/catalog/eps_eridani_b--73/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/eps%20Eri",
+    "orbitAu": 3.53,
+    "periodDays": 2680
   },
   {
     "id": "lalande-b",
@@ -212,7 +253,9 @@
     "nameZh": "拉朗德 21185 b",
     "nameEn": "Lalande 21185 b",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Lalande_21185"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20411",
+    "orbitAu": 0.07879,
+    "periodDays": 12.9394
   },
   {
     "id": "lalande-c",
@@ -221,7 +264,9 @@
     "nameZh": "拉朗德 21185 c",
     "nameEn": "Lalande 21185 c",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Lalande_21185"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20411",
+    "orbitAu": 2.94,
+    "periodDays": 2946
   },
   {
     "id": "ross128-b",
@@ -230,7 +275,9 @@
     "nameZh": "罗斯 128 b",
     "nameEn": "Ross 128 b",
     "fictional": false,
-    "source": "https://science.nasa.gov/exoplanet-catalog/ross-128-b/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/Ross%20128",
+    "orbitAu": 0.0496,
+    "periodDays": 9.8658
   },
   {
     "id": "gj1061-b",
@@ -239,7 +286,9 @@
     "nameZh": "格利泽 1061 b",
     "nameEn": "Gliese 1061 b",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%201061",
+    "orbitAu": 0.021,
+    "periodDays": 3.2073
   },
   {
     "id": "gj1061-c",
@@ -248,7 +297,9 @@
     "nameZh": "格利泽 1061 c",
     "nameEn": "Gliese 1061 c",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%201061",
+    "orbitAu": 0.0342,
+    "periodDays": 6.6821
   },
   {
     "id": "gj1061-d",
@@ -257,7 +308,9 @@
     "nameZh": "格利泽 1061 d",
     "nameEn": "Gliese 1061 d",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Gliese_1061"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%201061",
+    "orbitAu": 0.054,
+    "periodDays": 13.066
   },
   {
     "id": "teegarden-b",
@@ -266,7 +319,9 @@
     "nameZh": "蒂加登星 b",
     "nameEn": "Teegarden's Star b",
     "fictional": false,
-    "source": "https://en.wikipedia.org/wiki/Teegarden%27s_Star"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/Teegarden%27s%20Star",
+    "orbitAu": 0.0259,
+    "periodDays": 4.90634
   },
   {
     "id": "teegarden-c",
@@ -275,7 +330,20 @@
     "nameZh": "蒂加登星 c",
     "nameEn": "Teegarden's Star c",
     "fictional": false,
-    "source": "https://science.nasa.gov/exoplanet-catalog/teegardens-star-c/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/Teegarden%27s%20Star",
+    "orbitAu": 0.0455,
+    "periodDays": 11.416
+  },
+  {
+    "id": "teegarden-d",
+    "starId": "teegarden",
+    "kind": "planet",
+    "nameZh": "蒂加登星 d",
+    "nameEn": "Teegarden's Star d",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/Teegarden%27s%20Star",
+    "orbitAu": 0.0791,
+    "periodDays": 26.13
   },
   {
     "id": "yzcet-b",
@@ -284,7 +352,9 @@
     "nameZh": "鲸鱼座 YZ b",
     "nameEn": "YZ Ceti b",
     "fictional": false,
-    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/YZ%20Cet",
+    "orbitAu": 0.01634,
+    "periodDays": 2.02087
   },
   {
     "id": "yzcet-c",
@@ -293,7 +363,9 @@
     "nameZh": "鲸鱼座 YZ c",
     "nameEn": "YZ Ceti c",
     "fictional": false,
-    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/YZ%20Cet",
+    "orbitAu": 0.02156,
+    "periodDays": 3.05989
   },
   {
     "id": "yzcet-d",
@@ -302,7 +374,9 @@
     "nameZh": "鲸鱼座 YZ d",
     "nameEn": "YZ Ceti d",
     "fictional": false,
-    "source": "https://www.aanda.org/articles/aa/full_html/2017/09/aa31581-17/T2.html"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/YZ%20Cet",
+    "orbitAu": 0.02851,
+    "periodDays": 4.65626
   },
   {
     "id": "luytens-b",
@@ -311,7 +385,20 @@
     "nameZh": "吕坦星 b",
     "nameEn": "Luyten's Star b",
     "fictional": false,
-    "source": "https://science.nasa.gov/exoplanet-catalog/gj-273-b/"
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20273%20b",
+    "orbitAu": 0.091101,
+    "periodDays": 18.6498
+  },
+  {
+    "id": "luytens-c",
+    "starId": "luytens",
+    "kind": "planet",
+    "nameZh": "吕坦星 c",
+    "nameEn": "Luyten's Star c",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20273%20b",
+    "orbitAu": 0.036467,
+    "periodDays": 4.7234
   },
   {
     "id": "supply-barnard",

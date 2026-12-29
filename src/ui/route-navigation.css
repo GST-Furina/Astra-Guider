@@ -1,0 +1,46 @@
+#route-pref, #hud-direction, #guidance-settings label, #guidance-settings>div, #hud-event:not([hidden]) {
+ display:flex;gap:8px;align-items:center;justify-content:space-between;
+}
+#route-pref select { flex:1;min-width:0; }
+#route-pref select,#flight-hud select,#guidance-settings select{
+ color:var(--ink);font:inherit;background:var(--panel);padding:5px 7px;border:1px solid var(--line);border-radius:10px;
+}
+#route-pref,#flight-hud select,#guidance-settings select { font-size:12px; }
+#flight-hud .hud-scales {display:none}
+#flight-hud .hud-head #hud-camera { margin-left:auto; }
+#flight-hud #hud-direction { color:var(--go);font-size:12px;line-height:1.5; }
+#flight-hud #hud-cue { overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+#hud-eta {white-space:nowrap;font-variant-numeric:tabular-nums}
+#flight-hud.system #hud-view {display:none}
+#flight-hud #hud-event:not([hidden]) {padding-top:6px;flex-wrap:wrap;color:var(--go)}
+#flight-hud .hud-actions { gap:4px; }
+#flight-hud #hud-skip, #flight-hud .hud-head button {padding:4px 7px;font-size:12px}
+#flight-hud .hud-follow {gap:3px;font-size:11px}
+#flight-hud select { padding:4px 2px; }
+#guidance-settings {width:min(355px,92vw);max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:21px;background:var(--panel);color:var(--ink);padding:20px;margin:auto;box-shadow:0 24px 80px #0005;font:14px/1.4 system-ui}
+#guidance-settings::backdrop { background:#020b1f73; }
+#guidance-settings label { padding:7px 0; }
+#guidance-settings label span {display:flex;align-items:center}
+#guidance-settings output { width:42px;text-align:right;color:var(--go);font-variant-numeric:tabular-nums }
+#guidance-settings input { accent-color:var(--go); }
+#guidance-settings input[type=range] { width:clamp(90px,24vw,145px) }
+#guidance-settings p { margin:12px 0;color:var(--mute);font-size:12px;line-height:1.75 }
+#guidance-settings strong { font-size:18px; }
+#guidance-settings button { cursor:pointer;color:var(--ink);background:var(--tint);border-radius:13px;padding:7px 12px; }
+#guidance-reset { width:100% }
+#plans .plan-estimate { font-size:12px;line-height:1.5;color:var(--go);font-variant-numeric:tabular-nums }
+#map .plan.sel .r.traveled {stroke:var(--mute);opacity:.34}
+#map .plan.sel .r-progress {stroke:#142542;stroke-width:4;stroke-opacity:.78;pointer-events:none}
+#map .r-flow {stroke:#e8f8ff;stroke-linecap:round;stroke-opacity:.8;stroke-width:2;stroke-dasharray:3 26;pointer-events:none}
+#map .fx-tunnel {pointer-events:none}
+@media(max-width:780px) {
+  main[data-page="route"] #stage #flight-hud {top:auto;bottom:12px;left:auto;right:10px;width:calc(55vw - 92px);padding:8px}
+  #flight-hud .hud-head {gap:4px}
+  #flight-hud .hud-head #hud-title {font-size:12px}
+  #flight-hud .hud-row {gap:3px;flex-wrap:wrap}
+  #flight-hud .hud-head button { padding:3px 6px }
+}
+@media(max-width:620px) {
+  #flight-hud #hud-direction {flex-wrap:wrap}
+  #flight-hud .hud-follow {margin-left:0}
+}

@@ -1,3 +1,7 @@
+import { openCourse } from "./course-view";
+import { journey, sampleCourse, speedTable, type Profile } from "../core/solar-course";
+import { orbitalView } from "./orbital-view";
+import { satellites, moonById, radiusKm } from "../data/solar";
 import { enterHarbor } from "./transitions";
 import { solarLeg } from "../core/voyage-link";
 import { departOfficial } from "../core/operations-db";
@@ -30,6 +34,15 @@ export function solarChart() {
   const layout = layoutSystem("sun", targetsFor("sun"), { width: 2400, height: 2400 }, {});
   const points = new Map<string, Point>(layout.bodies.map(b => [b.id, b]));
   points.set("sun", layout.center);
+  // Give additional satellites space outside their parent. Preserve the familiar
+  // anchors of the four Galileans and HOME used by the port and fleet locator.
+  for (const moon of satellites) {
+    const host = points.get(moon.planet)!;
+    const spread = moon.planet === "jupiter" ? 102 : moon.planet === "saturn" ? 80 : 34;
+    const r = spread + 23 * Math.log1p(moon.axisKm / 140000);
+    const angle = moon.no * 2.39996323;
+    points.set(moon.id, {x:host.x + r*Math.cos(angle), y:host.y + r*Math.sin(angle)});
+  }
   const j = points.get("jupiter")!;
   for (const [id, x, y] of [
     [HOME, 114, -36], ["io", -136, -68], ["europa", 94, 103],
@@ -52,7 +65,7 @@ export function initHarbor(): () => void {
       <g id="bodies"></g><path id="course" stroke="#81dfff" stroke-dasharray="6 6" fill="none"/>
       <path id="vessel" d="M0 -16 L10 11 L0 6 L-10 11Z" stroke="#fff" fill="#33bce8"/>
     </svg><footer><output></output><div id="official-stops"></div><div><button id="track"></button><button id="port"></button>
-      <select id="destination"></select><button id="depart"></button></div>
+      <select id="destination"></select><button id="nav-open">2.5D 导航</button><button id="depart"></button></div>
       <div id="divert"><select id="redirect"></select><button id="change-course"></button></div></footer>`;
   document.body.append(dialog);
   const get = (s: string) => dialog.querySelector<HTMLElement>(s)!;
@@ -98,8 +111,7 @@ export function initHarbor(): () => void {
   const ship = dialog.querySelector("#vessel")!;
   const course = dialog.querySelector("#course")!;
   const points = solarChart();
-  let bearing = 0;
-  let center: Point, position: Point, origin: string, destination: string;
+  let position: Point, origin: string, destination: string;
   const divert = get("#divert");
   const change = get("#change-course");
   const redirect = dialog.querySelector<HTMLSelectElement>("#redirect")!;
@@ -110,45 +122,98 @@ export function initHarbor(): () => void {
   const path = () => [origin, ...stops, destination];
   let tracking = false, simulation = false, planned = false;
   let flight: FlightState | null = null;
+  let profile: Profile | undefined, progress: number[] | undefined;
+  let navigator: ReturnType<typeof openCourse> | undefined;
+  const navButton = dialog.querySelector<HTMLButtonElement>("#nav-open")!;
+  const notify = (done=false) => {
+    if (flight && profile) navigator?.update(leg, flight.t, !!raf, profile.rate, done);
+  };
   let id = "", account = "", raf = 0, previous = 0;
-  let drag: Point | null = null;
+  let courseIds: string[] = [];
+  let lastFollow = 0;
+  let labels: { text: SVGTextElement; id: string; p: Point; half: number; r: number }[] = [];
+  const camera = orbitalView(svg, () => { tracking = false; draw(); }, () => {
+    camera.reset(position);
+    tracking = true;
+    draw();
+  });
 
-  let labels: { text: SVGTextElement; p: Point; half: number; r: number }[] = [];
+  function preview() {
+    const route = path().map(id => points.get(id)!);
+    const xs = route.map(p => p.x), ys = route.map(p => p.y);
+    const x = Math.min(...xs), y = Math.min(...ys);
+    const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+    const scale = Math.max(.05, Math.min(1.6, (svg.clientWidth-128)/(w||1), (svg.clientHeight-114)/(h||1)));
+    tracking = false;
+    camera.reset({x:x+w/2, y:y+h/2}, scale);
+  }
   function draw() {
-    if (!dialog.open || !center || !scene.hidden) return;
-    if (tracking) center = position;
+    if (!dialog.open || !position || !scene.hidden) return;
     const w = svg.clientWidth, h = svg.clientHeight;
-    svg.setAttribute("viewBox", [center.x - w/2, center.y - h/2, w, h].join(" "));
-    // Flip labels above the body near the bottom and keep text inside the viewport.
-    for (const { text, p, half, r } of labels) {
-      const x = p.x - center.x + w/2, y = p.y - center.y + h/2;
-      const visible = x >= 0 && x <= w && y >= 0 && y <= h;
-      text.style.display = visible ? "" : "none";
-      if (!visible) continue;
-      text.setAttribute("x", String(Math.max(half - x, Math.min(0, w - half - x))));
-      text.setAttribute("y", String(y + r + 30 > h ? -r - 10 : r + 22));
+    const route = path();
+    const a = points.get(route[leg]), b = points.get(route[leg+1]);
+    if (tracking) {
+      let scale = camera.scale, aim = position;
+      if (flight && a && b) {
+        const now = performance.now(), dt = Math.min(100, now-lastFollow);
+        lastFollow = now;
+        const remaining = Math.hypot(position.x-b.x, position.y-b.y);
+        const desired = Math.min(2.4, Math.max(.34, Math.min(w,h)*.69/(remaining+48)));
+        scale += (desired-scale)*(1-Math.exp(-dt/360));
+        // Lead the vessel by at most 18% of the shorter viewport dimension.
+        // Taper the offset on arrival, including on short moon-to-moon legs.
+        const lead = Math.min(.25, .18*Math.min(w,h)/(scale*(remaining+1)));
+        aim = {x:position.x+(b.x-position.x)*lead,y:position.y+(b.y-position.y)*lead};
+      }
+      camera.center(aim, 0, scale);
     }
-    ship.setAttribute("transform", `translate(${position.x} ${position.y}) rotate(${bearing})`);
+    const project = camera.projection();
+    const important = new Set([...route, pending, ...courseIds]);
+    const used: {x:number; y:number; half:number}[] = [];
+    // Destinations and waypoints win collisions. Small satellites stay available
+    // in the planner at any scale, and reappear on the chart as it zooms in.
+    const magnification = Math.pow(camera.scale, camera.scale < 1 ? .84 : .53);
+    const planets = labels.filter(l=>l.r>9).map(l=>({...project(l.p), radius:l.r*magnification}));
+    for (const {text, id:key, p, half, r} of labels) {
+      const group = text.parentElement!;
+      const {x,y} = project(p);
+      const moon = moonById.get(key);
+      const priority = important.has(key);
+      const size = Math.max(priority ? 4 : 1.8, r*magnification);
+      const hidden = x < -size || x > w+size || y < -size || y > h+size ||
+        (moon && !priority && (camera.scale < .44 || moon.radiusKm < 1000 && camera.scale < 1.75));
+      group.style.display = hidden ? "none" : "";
+      if (hidden) continue;
+      group.setAttribute("transform", "translate("+x+" "+y+")");
+      const disc = text.previousElementSibling!;
+      disc.setAttribute("r", String(size));
+      disc.setAttribute("stroke", priority ? "#71f4ec" : "none");
+      const u = Math.max(half, Math.min(x,w-half));
+      const candidates = [y+size+22,y-size-12,y+size+41,y-size-31];
+      const free = candidates.find(v => v>10 && v<h-6 &&
+        !used.some(l => Math.abs(u-l.x)<half+l.half+5 && Math.abs(v-l.y)<18) &&
+        !planets.some(p => Math.hypot(Math.max(0,Math.abs(p.x-u)-half),p.y-v)<p.radius+7));
+      const v = free ?? (y + size + 30 > h ? candidates[1] : candidates[0]);
+      const show = priority || (free!==undefined && (!moon || moon.radiusKm>=1000 || camera.scale>=4));
+      text.style.display = show ? "" : "none";
+      if (!show) continue;
+      text.setAttribute("x", String(u-x));
+      text.setAttribute("y", String(v-y));
+      used.push({ x:u, y:v, half });
+    }
+    const line = courseIds.map(key => project(points.get(key)!));
+    course.setAttribute("d", line.length ? "M"+line.map(p=>p.x+","+p.y).join(" L") : "");
+    const vessel = project(position);
+    const bearing = flight && a && b ? headingDeg(project(a),project(b)) : 0;
+    ship.setAttribute("transform", "translate("+vessel.x+" "+vessel.y+") rotate("+bearing+")");
     get("#track").setAttribute("aria-pressed", String(tracking));
   }
   new ResizeObserver(draw).observe(svg);
-  svg.onpointerdown = e => {
-    svg.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, y: e.clientY };
-  };
-  svg.onlostpointercapture = () => { drag = null; };
-  svg.onpointermove = e => {
-    if (!drag) return;
-    tracking = false;
-    center = { x: center.x + drag.x - e.clientX, y: center.y + drag.y - e.clientY };
-    drag = { x: e.clientX, y: e.clientY };
-    draw();
-  };
   get("#track").onclick = () => { showPort(false); tracking = true; draw(); };
   get("#port").onclick = () => {
     showPort(true);
     tracking = false;
-    center = points.get("jupiter")!;
+    camera.reset(points.get("jupiter")!);
     if (!flight && !simulation && origin !== HOME) {
       select.value = HOME;
       select.onchange?.(new Event("change"));
@@ -158,6 +223,8 @@ export function initHarbor(): () => void {
 
   function controls() {
     const active = !!flight;
+    navButton.hidden = simulation || (active && !profile);
+    navButton.disabled = !active && !validTrip(path());
     select.hidden = simulation || active;
     action.hidden = simulation;
     editor.hidden = simulation || active;
@@ -187,14 +254,12 @@ export function initHarbor(): () => void {
       : planned ? l("确认启航", "Confirm departure")
       : destination === HOME ? l("规划返回母港", "Plan return to HOME") : l("规划航线", "Plan route");
     plot(path().slice(leg), planned || active);
-    draw();
   }
   function plot(route: string[], visible: boolean) {
-    const line = route.map(key => {
-      const point = points.get(key)!;
-      return point.x + "," + point.y;
-    });
-    course.setAttribute("d", visible ? "M" + line.join(" L") : "");
+    courseIds = visible ? route : [];
+    const key = new Set([...path(), pending, ...courseIds]);
+    labels.sort((a,b) => Number(key.has(b.id)) - Number(key.has(a.id)));
+    draw();
   }
   redirect.onchange = () => {
     const value = redirect.value;
@@ -238,15 +303,17 @@ export function initHarbor(): () => void {
     controls();
   };
   function restoreFlight(seed: number, elapsed = 0) {
-    flight = solarLeg(path()[leg], path()[leg+1], seed + leg, elapsed);
+    const route = profile ? journey(path(),profile)[leg] : undefined;
+    progress = route ? speedTable(route) : undefined;
+    flight = solarLeg(path()[leg], path()[leg+1], seed + leg, elapsed,route);
     place();
   }
   function place() {
     const frame = frameOf(flight!);
+    if(progress) frame.pathT=sampleCourse(progress,frame.overall);
     const a = points.get(path()[leg])!, b = points.get(path()[leg+1])!;
-    bearing = headingDeg(a, b);
     position = { x: a.x + (b.x-a.x)*frame.pathT, y: a.y + (b.y-a.y)*frame.pathT };
-    draw();
+    if (!navigator?.visible) draw();
   }
   function stop() {
     cancelAnimationFrame(raf);
@@ -255,23 +322,31 @@ export function initHarbor(): () => void {
     const book = loadBook();
     if (book.current?.id === id && book.current.owner === account && (book.current.legIndex ?? 0) === leg) {
       book.current.elapsed = flight.t;
+      if (profile) book.current.course=profile;
       saveBook(book);
     }
     controls();
+    notify();
   }
   let checkpoint = 0;
   function tick(now: number) {
     if (!flight || !dialog.open) return;
-    flight = advance(flight, (now - previous)/1000);
+    const dt=Math.max(0,(now-previous)/1000);
+    if(profile){
+      flight.t=Math.min(flight.flight.duration,flight.t+dt*profile.rate);
+      flight.arrived=flight.t>=flight.flight.duration;
+    } else flight = advance(flight,dt);
     previous = now;
     place();
     if (!flight.arrived) {
+      notify();
       if (now - checkpoint >= 2000) {
         checkpoint = now;
         const book = loadBook();
         if (account !== owner() || book.current?.owner !== account || book.current.id !== id ||
             (book.current.legIndex ?? 0) !== leg) return dialog.close();
         book.current.elapsed = flight.t;
+        if (profile) book.current.course=profile;
         saveBook(book);
       }
       raf = requestAnimationFrame(tick);
@@ -284,6 +359,7 @@ export function initHarbor(): () => void {
       return;
     }
     if ((book.current.legIndex ?? 0) !== leg) return dialog.close();
+    if(profile)book.current.course=profile;
     const next = nextLeg(book.current);
     if (next) {
       if (!validTrip([next.fromId, ...(next.waypoints ?? []), next.toId])) {
@@ -306,6 +382,7 @@ export function initHarbor(): () => void {
       document.dispatchEvent(new Event("astra:orders"));
       previous = now;
       raf = requestAnimationFrame(tick);
+      notify();
       controls();
       return;
     }
@@ -317,7 +394,9 @@ export function initHarbor(): () => void {
       return;
     }
     document.dispatchEvent(new Event("astra:orders"));
+    notify(true);
     flight = null;
+    profile = undefined;
     planned = false;
     stops = [];
     leg = 0;
@@ -326,7 +405,8 @@ export function initHarbor(): () => void {
     controls();
   }
   let starting = false;
-  action.onclick = async () => {
+  action.onclick = () => depart();
+  async function depart() {
     if (starting) return;
     if (raf) return stop();
     const book = loadBook();
@@ -348,6 +428,7 @@ export function initHarbor(): () => void {
       if (!planned) {
         showPort(false);
         planned = true;
+        preview();
         controls();
         return;
       }
@@ -359,7 +440,7 @@ export function initHarbor(): () => void {
           if (!dialog.open || simulation || !planned || JSON.stringify(path()) !== route)
             throw Error(l("航线已变化，请重新规划", "Route changed. Plan again."));
           const next = startVoyage(loadBook(), { fromId: origin, toId: destination, waypoints: stops,
-            owner: account, mode: "official", planKind: "solar" }, Date.now());
+            owner: account, mode: "official", planKind: "solar", course:profile }, Date.now());
           saveBook(next);
           id = next.current!.id;
           if (loadBook().current?.id !== id)
@@ -384,7 +465,46 @@ export function initHarbor(): () => void {
     previous = performance.now();
     raf = requestAnimationFrame(tick);
     controls();
-  };
+    notify();
+  }
+  function showNavigation() {
+    if (!dialog.open || starting || simulation || (flight && !profile) || !validTrip(path()) || navigator?.visible) return;
+    navigator = openCourse(path(), {
+      live:()=>flight&&profile ? {leg,elapsed:flight.t,playing:!!raf,
+        path:pending ? [...path().slice(0,leg===stops.length?undefined:-1),pending] : path(),profile} : null,
+      async launch(next, settings){
+        if (!dialog.open || starting || flight || owner()!==account || next[0]!==origin ||
+            !validTrip(next) || loadBook().current) return "请先处理已有航程或重新核对出发点";
+        stops=next.slice(1,-1);
+        select.value=destination=next[next.length-1];
+        profile=settings;
+        planned=true;
+        showPort(false);
+        controls();
+        await depart();
+        if(!flight) {
+          profile=undefined;
+          return status.textContent || "无法启航，请检查停靠点";
+        }
+        return undefined;
+      },
+      pause:stop,
+      resume:()=>{if(flight&&!raf) void depart()},
+      rate:rate=>{
+        if(!profile||!flight)return;
+        profile={...profile,rate};
+        const book=loadBook();
+        if(book.current?.id===id && book.current.owner===account) {
+          book.current.course=profile;
+          book.current.elapsed=flight.t;
+          saveBook(book);
+        }
+        notify();
+      }
+    });
+  }
+  navButton.onclick=showNavigation;
+  dialog.onclose=()=>navigator?.close();
   function closePreview() {
     if (!simulation && !flight) draft = { account, origin, destination, stops: [...stops] };
     stop();
@@ -415,11 +535,11 @@ export function initHarbor(): () => void {
     leg = 0;
     pending = "";
     origin = dock ?? HOME;
-    bearing = 0;
     position = points.get(origin)!;
     tracking = view !== "port" && !!dock;
-    center = points.get("jupiter")!;
+    camera.reset(points.get("jupiter")!);
     flight = null;
+    profile = undefined;
     planned = false;
     showPort(false);
     get("#leave-port").ariaLabel = l("关闭并暂停航行", "Close and pause");
@@ -439,22 +559,27 @@ export function initHarbor(): () => void {
       pending = live.redirect ?? "";
       id = live.id;
       destination = live.toId;
+      profile=live.course;
       restoreFlight(live.createdAt, live.elapsed);
     }
     select.value = destination;
     ship.setAttribute("visibility", dock ? "visible" : "hidden");
+    labels = [];
     get("#bodies").innerHTML = Array.from(points, ([key, p]) => {
       const jupiter = key === "jupiter";
-      const r = jupiter ? joveRadius : key === "sun" ? 32 : 6;
+      const km = radiusKm(key);
+      const r = jupiter ? joveRadius : key === "sun" ? 61 : !km ? 6
+        : moonById.has(key) ? Math.max(2.5, 6*Math.sqrt(km/2600)) : 15*Math.sqrt(km/6371);
       return `<g transform="translate(${p.x} ${p.y})"><circle r="${r}" fill="${jupiter ? "url(#jove)" : key === HOME ? "#57eeeb" : "#d2dbef"}"/><text y="${r+22}" text-anchor="middle" fill="white">${starName(key)}</text></g>`;
     }).join("");
     dialog.showModal();
-    controls();
-    const bodies = [...points.values()];
+    const bodies = [...points.entries()];
     labels = Array.from(svg.querySelectorAll<SVGTextElement>("#bodies text"), (text, i) => ({
-      text, p: bodies[i], half: text.getComputedTextLength()/2 + 6,
+      text, id:bodies[i][0], p: bodies[i][1], half: text.getComputedTextLength()/2 + 6,
       r: Number(text.previousElementSibling!.getAttribute("r")),
     }));
+    controls();
+    if (target && !flight && !simulation) preview();
     draw();
     if (view === "port") {
       showPort(true);
@@ -466,6 +591,14 @@ export function initHarbor(): () => void {
 
   document.getElementById("sim-ship")!.onclick = () => open("sim");
   document.getElementById("home-port")!.onclick = () => open("port");
+  document.addEventListener("astra:solar-map", e => {
+    const {id:target,stops:via}=(e as CustomEvent<{id:string;stops:string[]}>).detail;
+    open("ship",target);
+    if(!dialog.open || simulation || loadBook().current)return;
+    stops=via.filter((v,i)=>i>0 || v!==origin);
+    controls();
+    if(validTrip(path()))showNavigation();
+  });
   document.addEventListener("astra:solar", e => open("ship", (e as CustomEvent<string>).detail));
   return () => open("ship");
 }

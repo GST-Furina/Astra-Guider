@@ -25,7 +25,7 @@ export const PHASE_EPS = 1e-9;
 
 /** 巡航阶段的固定形状参数。 */
 const CRUISE_RAMP = 0.22;
-const CRUISE_RIPPLE = 0.16;
+const CRUISE_RIPPLE = 0.03;
 const CRUISE_MIN_SECONDS = 1.2;
 
 /** 折跃：减速待命 → 蓄能 → 消失 → 出现 → 稳定。 */
@@ -164,14 +164,24 @@ function cruiseShape(u: number, phase: number, cycles: number): number {
   return Math.max(0, rampIn * rampOut * ripple);
 }
 
-function integrateShape(phase: number, cycles: number): number {
+// Use the same trapezoid rule for the current and total distance. Partial cells
+// interpolate the velocity, so touching a sample boundary never reverses travel.
+function integrateShape(phase: number, cycles: number, until = 1): number {
   const steps = 256;
-  let sum = 0;
-  for (let i = 0; i <= steps; i += 1) {
-    const weight = i === 0 || i === steps ? 0.5 : 1;
-    sum += weight * cruiseShape(i / steps, phase, cycles);
+  const stop = until * steps;
+  const whole = Math.floor(stop);
+  let sum = 0, previous = 0;
+  for (let i = 1; i <= whole; i += 1) {
+    const next = cruiseShape(i / steps, phase, cycles);
+    sum += (previous + next) / 2;
+    previous = next;
   }
-  return Math.max(1e-9, (sum / steps));
+  const fraction = stop - whole;
+  if (fraction > 0) {
+    const next = cruiseShape((whole + 1) / steps, phase, cycles);
+    sum += fraction * (previous + (next - previous) * fraction / 2);
+  }
+  return sum / steps;
 }
 
 /** 一个时刻在时间线上的位置：哪个航段、哪个阶段，以及这个阶段的绝对起止。
@@ -483,6 +493,7 @@ export function frameOf(state: FlightState): FlightFrame {
       const shape = cruiseShape(pathT, leg.shapePhase, leg.shapeCycles);
       // 位置是 shape 的积分 / 总积分；速度 = 距离 * shape / (总积分 * 时长)
       speed = (leg.distanceLy * shape) / (leg.shapeIntegral * leg.duration);
+      pathT = clamp(integrateShape(leg.shapePhase, leg.shapeCycles, pathT) / leg.shapeIntegral, 0, 1);
     }
     if (arrived) pathT = 1;
   } else if (leg.type === "fold") {

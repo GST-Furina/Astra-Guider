@@ -3,6 +3,7 @@
  * 等待中的订单被新的叫船请求替换时直接丢弃，不进历史。
  * 状态全部落在 core/store 的 "orders" 键下；坏数据按空处理，存不了也不报错。 */
 
+import { profileOf, type Profile } from "./solar-course.ts";
 import { loadAccount } from "./account.ts";
 import { recordArrival } from "./navigation.ts";
 import { readStored, writeStored } from "./store.ts";
@@ -15,6 +16,7 @@ export type OrderPlanKind = string;
 export type VoyageMode = "official" | "simulation";
 
 export interface VoyageOrder {
+  course?: Profile;
   /** 无标记的旧订单保留原样。 */
   mode?: VoyageMode;
   waypoints?: string[];
@@ -36,6 +38,7 @@ export interface VoyageOrder {
 
 /** 下单需要的起终点；subId 只在系内目标时有值。 */
 export interface VoyageRoute {
+  course?: Profile;
   owner?: string;
   waypoints?: string[];
   mode?: VoyageMode;
@@ -105,6 +108,9 @@ function sanitizeOrder(raw: unknown): VoyageOrder | null {
   }
   if (order.mode !== "official" && trimText(input.owner)) order.owner = trimText(input.owner);
   if (order.mode === "official" && trimText(input.owner)) {
+    if (order.planKind === "solar" && input.course && typeof input.course === "object") {
+      order.course = profileOf(input.course, createdAt);
+    }
     const leg = input.legIndex;
     if (typeof leg === "number" && Number.isInteger(leg) && leg >= 0 && leg <= (order.waypoints?.length ?? 0)) order.legIndex = leg;
     if (trimText(input.redirect)) order.redirect = trimText(input.redirect);
@@ -212,6 +218,7 @@ function routeOf(
     toId: route.toId,
     planKind: route.planKind.trim() === "" ? "recommended" : route.planKind,
   };
+  if (route.mode === "official" && route.planKind === "solar" && route.course) out.course = profileOf(route.course);
   if (route.waypoints?.length) out.waypoints = [...route.waypoints];
   if (route.mode) out.mode = route.mode;
   if (route.owner) out.owner = route.owner;

@@ -37,5 +37,7 @@ export function dispatch(s:State,mode:"ride"|"charter"):Pickup {
 export function pickupLeft(j:Trip,now:number) {
   const plan=j.dispatch;
   if(!plan || j.boarded)return 0;
-  return Math.max(0,plan.ms-(plan.savedMs??0)-(j.paused?0:Math.max(0,now-j.start)));
+  // Keep work in the same nominal milliseconds as plan.ms. Refunds use
+  // delivered distance, whereas the displayed ETA divides by the current rate.
+  return Math.max(0,plan.ms-(plan.savedMs??0)-(j.paused?0:Math.max(0,now-j.start)*(j.speed??1)));
 }

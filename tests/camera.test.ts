@@ -9,6 +9,7 @@ import {
   followEase,
   followStep,
   panBy,
+  turnCamera,
   screenToWorld,
   slideCamera,
   slideEase,
@@ -78,11 +79,25 @@ test("zoomAt：缩放上下限", () => {
   near(bad.cy, CAM.cy, 1e-9);
 });
 
-test("zoomLimits：适配全图的 0.5 倍到 40 倍", () => {
+test("zoomLimits：适配全图的 0.05 倍到 160 倍", () => {
   const limits = zoomLimits({ cx: 0, cy: 0, scale: 10 });
 
-  near(limits.min, 5);
-  near(limits.max, 400);
+  near(limits.min, 0.5);
+  near(limits.max, 1600);
+});
+
+test("旋转、倾斜后仍锚定光标，可拖动和跟随", () => {
+  const camera = turnCamera(CAM, 256, -999);
+  near(camera.tilt!, Math.PI / 3);
+  const cursor = { x: 35, y: 400 };
+  const world = screenToWorld(camera, VIEW, cursor);
+  const zoomed = zoomAt(camera, VIEW, cursor, 15, zoomLimits(CAM));
+  const point = worldToScreen(panBy(zoomed, 80, -20), VIEW, world);
+  near(point.x, cursor.x + 80);
+  near(point.y, cursor.y - 20);
+  const tracked = followEase(zoomed, VIEW, {x: 500, y: 200}, 1);
+  near(tracked.angle!, camera.angle!);
+  near(tracked.tilt!, camera.tilt!);
 });
 
 test("panBy：屏幕内容跟着指针移动同样的像素", () => {

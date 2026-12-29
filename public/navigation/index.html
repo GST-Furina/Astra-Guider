@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Astra Guider · 星际导航</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="course.css">
+</head>
+<body>
+<canvas id="sky" aria-label="可拖动、滚轮缩放的星图，点击航线切换方案"></canvas>
+<header>
+ <button class="brand" id="toChart" title="返回太阳系近景"><svg width="43" height="43" viewBox="0 0 44 44"><defs><linearGradient id="astro" x2="1" y2="1"><stop stop-color="#eaffff"/><stop offset="1" stop-color="#4adfd5"/></linearGradient></defs><path d="M23 1 28 17 41 22 28 25 22 41 18 26 4 22 18 17Z" fill="url(#astro)"/><ellipse cx="22" cy="22" rx="23" ry="8" transform="rotate(-38 22 22)" fill="none" stroke="#91f8ee" stroke-width="1.2"/><circle cx="36" cy="5" r="2.2" fill="white"/></svg><b>‹ 太阳系</b><em>模拟试航</em></button>
+ <button id="island" class="glass"><i class="live"></i><span id="status">航线规划</span><span id="sector">太阳系</span><i data-i="down"></i></button>
+ <div class="bar glass"><button id="layers" title="图层"><i data-i="layers"></i><span>图层</span></button><button id="settings" title="导航设置"><i data-i="tune"></i></button><button id="wide" title="沉浸模式 (I)"><i data-i="expand"></i></button></div>
+</header>
+<section class="panel glass" id="planner">
+ <div class="title"><h1>航线规划</h1><button id="switch">切换航程 <i data-i="swap"></i></button></div>
+ <button id="endpoints"><span class="trail"></span><span><small>起点</small><b id="startName"></b><small>终点</small><b id="endName"></b></span><i data-i="right"></i></button>
+ <div class="sub"><span id="count"></span><button id="prefs"><i data-i="clock"></i><span id="paceName">标准</span> <i data-i="down"></i></button></div>
+ <div id="routes"></div>
+ <div id="legTools" hidden><button id="drive"></button><button id="journey"></button></div>
+ <button id="launch" class="primary"><i data-i="nav"></i>开始导航</button>
+ <button id="preview"><i data-i="play"></i>航线预览</button>
+</section>
+<button id="collapse" class="glass" title="收起 / 展开航线面板"><i data-i="left"></i></button>
+<section class="glass" id="instruction" hidden>
+ <div id="maneuver"></div><div><small id="next"></small><h2 id="now"></h2><div id="cue"></div></div>
+</section>
+<aside>
+ <button class="glass" id="compass" title="自由浏览时回正 · 右键拖动旋转和俯仰"><svg id="needle" viewBox="0 0 40 40"><path d="M20 3 28 24 20 20 12 24Z" fill="#62efe0"/><path d="M20 23 27 26 20 37 13 26Z" fill="#8ca1bd"/></svg></button>
+ <div class="glass zoom"><button id="plus" title="放大 (+)"><i data-i="plus"></i></button><button id="minus" title="缩小 (-)"><i data-i="minus"></i></button></div>
+ <div class="glass zoom"><button id="fit" title="全程概览"><i data-i="fit"></i></button><button id="locate" title="定位星舰 (F)"><i data-i="locate"></i></button></div>
+</aside>
+<div id="viewbar"><button id="resume" class="glass" hidden><i data-i="nav"></i>恢复跟随</button><button id="mode" class="glass"><i data-i="orbit"></i><span id="viewName">全程概览</span><i data-i="down"></i></button></div>
+<button class="note" id="about"><i data-i="info"></i><span>模拟试航 · 示意星图</span></button>
+<div id="scale"><span id="scaleNum">1.0×</span><div></div></div>
+<section class="glass" id="flight" hidden>
+ <div class="readings">
+ <div><small>预计剩余</small><strong id="eta"></strong></div>
+ <div><small>剩余距离</small><b id="left"></b></div>
+ <div><small id="speedTitle">模拟航速</small><b id="speed"></b></div>
+ <button id="steps"><i data-i="list"></i>航段</button>
+ </div>
+ <div class="scrub"><div id="ticks"></div><input id="seek" type="range" min="0" max="10000" step="1" value="0" aria-label="航程进度"></div>
+ <div class="controls"><button id="pause" title="暂停 / 继续 (空格)"></button><span id="elapsed"></span><button id="rate">1×</button><button id="skip"><i data-i="skip"></i><span>下一段</span></button><button id="exit">返回选线</button></div>
+</section>
+<button id="restore" class="glass" hidden>退出沉浸</button>
+<div id="event" class="glass" hidden></div>
+<div id="bodyInfo" class="glass" hidden></div>
+<section id="menu" class="glass" hidden><div class="title"><h2 id="menuTitle"></h2><button id="close" title="关闭"><i data-i="x"></i></button></div><div id="options"></div></section>
+<div id="toast" role="status" hidden></div>
+<script src="engine.js"></script><script src="assets.js"></script><script src="map.js"></script><script src="course.js"></script><script src="app.js"></script>
+</body></html>

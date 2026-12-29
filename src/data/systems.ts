@@ -8,6 +8,7 @@
    用 parentId 挂在所属行星旁边。两个字段都是可选的，缺了按排列顺序摆在系统外侧。 */
 
 import systemsJson from "./systems.json" with { type: "json" };
+import { satellites, moonSource } from "./solar.ts";
 
 export type SystemKind = "planet" | "moon" | "station" | "supply" | "mothership";
 
@@ -24,6 +25,8 @@ export interface SystemTarget {
   source: string;
   /** 轨道半长轴（天文单位，正数）。只有查到来源的条目才填，卫星不填 */
   orbitAu?: number;
+  /** Approximate sidereal orbital period in Earth days, when published. */
+  periodDays?: number;
   /** 卫星必填：所属行星的 id，必须是恒星系里的行星 */
   parentId?: string;
 }
@@ -53,6 +56,8 @@ type Row = Record<string, unknown>;
 function parseTarget(row: Row): SystemTarget | null {
   const orbitAu = optionalOrbit(row.orbitAu);
   if (orbitAu === null) return null;
+  const periodDays = optionalOrbit(row.periodDays);
+  if (periodDays === null) return null;
   const parentId = optionalParent(row.parentId);
   if (parentId === null) return null;
 
@@ -66,6 +71,7 @@ function parseTarget(row: Row): SystemTarget | null {
     source: row.source as string,
   };
   if (orbitAu !== undefined) target.orbitAu = orbitAu;
+  if (periodDays !== undefined) target.periodDays = periodDays;
   if (parentId !== undefined) target.parentId = parentId;
 
   return target;
@@ -137,7 +143,11 @@ export function sanitizeSystems(input: unknown): SystemTarget[] {
   return kept.sort((a, b) => a.index - b.index).map((item) => item.target);
 }
 
-export const SYSTEMS: SystemTarget[] = sanitizeSystems(systemsJson);
+// Original rows win, including their IDs, ordering and individual source URLs.
+export const SYSTEMS: SystemTarget[] = sanitizeSystems([...systemsJson, ...satellites.map(m=>({
+  id:m.id, starId:"sun", kind:"moon", parentId:m.planet, nameZh:m.nameZh, nameEn:m.name,
+  fictional:false, source:moonSource,
+}))]);
 
 export const KIND_LABELS: Record<SystemKind, { zh: string; en: string }> = {
   planet: { zh: "行星", en: "Planet" },

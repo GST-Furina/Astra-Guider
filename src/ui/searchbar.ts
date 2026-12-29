@@ -143,6 +143,12 @@ export function initSearchBar(): void {
       }, "save-object");
       save.setAttribute("aria-pressed", String(favorite));
       actions.append(save, button(l("分享预览", "Share preview"), () => { sharing = true; detail(o, false); }));
+      if (o.starId === "sun" && (o.role === "star" || o.role === "body") && !o.fictional) {
+        actions.append(button(l("太阳系近景", "Solar System"), () => {
+          close();
+          document.dispatchEvent(new CustomEvent("astra:chart", { detail: o.id }));
+        }));
+      }
       if (o.role === "star") actions.append(button(l("设为模拟起点", "Simulation origin"), () => plan(o, true)));
       if (o.role === "port" || (o.role === "body" && o.starId === "sun")) {
         actions.append(button(l("正式规划", "Official route"), () => {

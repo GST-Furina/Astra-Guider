@@ -1,3 +1,4 @@
+import { moonById } from "../data/solar";
 import { rescueFor, rescuePosition } from "../core/rescue";
 import type { officialTrip } from "../core/voyage-link";
 import { frame, hostStar, subject } from "../core/locator";
@@ -290,6 +291,7 @@ export function mountLocator(
       const { x, y } = project(chart.get(id)!);
       if (x < 0 || x > w || y < 0 || y > h) continue;
       const key = id === from || id === to;
+      if (!key && (moonById.get(id)?.radiusKm ?? Infinity) < 1000) continue;
       ctx.fillStyle = key
         ? light?"#00608e":"#87edff"
         : id === "jupiter"

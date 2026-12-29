@@ -122,6 +122,7 @@ export function homeActions() {
           detail: { tab, extra, asset },
         }),
       );
+  add("solar", "太阳系近景", "Solar System", "Orbit", click("open-solar"), "行星 卫星 试航 solar moons planets");
   add("map", "星图", "Map", "Orbit", click("overview"), "全图 overview");
   add(
     "route",
