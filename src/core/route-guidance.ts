@@ -125,11 +125,11 @@ export function aimCamera(camera:Camera,view:ViewSize,rect:Bounds,limits:ZoomLim
   const targetAngle=fixed?0:heading;
   const delta=wrap(targetAngle-(camera.angle??0));
   const turnLimit=clamp(dt,0,.15)*Math.PI/3;
-  const angle=reduced?0:wrap((camera.angle??0)+clamp(delta*alpha,-turnLimit,turnLimit));
+  const angle=reduced?0:settings.style==="heading"?heading:wrap((camera.angle??0)+clamp(delta*alpha,-turnLimit,turnLimit));
   const pitch=settings.style==="oblique"&&!reduced?settings.tilt:0;
   const ease=settings.locked?0:Math.max(arriving,Math.min(1,Math.abs(delta)/1.3));
   const targetTilt=(pitch-Math.max(0,pitch-15)*ease)*Math.PI/180;
-  const tilt=(camera.tilt??0)+(targetTilt-(camera.tilt??0))*alpha;
+  const tilt=settings.style==="heading"?0:(camera.tilt??0)+(targetTilt-(camera.tilt??0))*alpha;
   const anchorX=rect.left+width*.5,anchorY=rect.top+height*(fixed?.5:settings.anchor/100);
   const projectedY=(future.x*Math.sin(angle)-future.y*Math.cos(angle))*Math.cos(tilt);
   const projectedX=future.x*Math.cos(angle)+future.y*Math.sin(angle);
@@ -139,7 +139,7 @@ export function aimCamera(camera:Camera,view:ViewSize,rect:Bounds,limits:ZoomLim
     ?Math.min(settings.bias*Math.max(base*1.22,Math.min(width,height)*.72/Math.max(.06,distance)),safe)
     :base*settings.zoom,limits.min,limits.max);
   const scale=!settings.auto?goal:Math.abs(Math.log(goal/camera.scale))<.09&&camera.scale<=safe?camera.scale
-    :Math.exp(Math.log(camera.scale)+Math.log(goal/camera.scale)*alpha);
+    :Math.exp(Math.log(camera.scale)+Math.log(goal/camera.scale)*(goal<camera.scale?1-(1-alpha)**1.7:alpha));
   // Position is derived from the vessel itself. Easing only camera parameters
   // keeps the ship and course tangent coincident even at very high rates.
   return panBy({cx:vessel.x,cy:vessel.y,scale,angle,tilt},anchorX-view.w/2,anchorY-view.h/2);

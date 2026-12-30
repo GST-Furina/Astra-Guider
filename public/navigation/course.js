@@ -3,7 +3,7 @@
 // stay in the main window. A preview runs entirely on the local animation clock.
 const mission=(()=>{
  let info, plan, leg=0, demo=true, finished=false, pending=false, committing=false;
- let places=new Map();
+ let places=new Map(),fleetState='',fleetWait=0;
  const send=(type,data={})=>parent.postMessage({type,...data},location.origin);
  const locked=()=>!!plan?.locked;
  const name=id=>places.get(id)?.name||id;
@@ -19,12 +19,12 @@ const mission=(()=>{
  }
  function bodyFor(id,x,y){
   const p=places.get(id);
-  const kind=['sun','planet'].includes(p.kind)?id:p.kind==='moon'?
+  const kind=p.kind==='sun'&&id!=='sun'?'red':['sun','planet'].includes(p.kind)?id:p.kind==='moon'?
     (['moon','io','europa'].includes(id)?id:'moon'):'port';
-  const radius=kind==='sun'?74:p.kind==='planet'?clamp(36*(p.radius/6371)**.38,25,82):
+  const radius=kind==='sun'||kind==='red'?74:p.kind==='planet'?clamp(36*(p.radius/6371)**.38,25,82):
     kind==='port'?18:clamp(19*Math.sqrt(p.radius/1700),7,25);
   return body(id,p.name,x,y,radius,kind,
-   (p.radius?'半径约 '+p.radius.toLocaleString()+' km':'虚构设施')+
+   (kind==='red'?'恒星位置与外观示意':p.radius?'半径约 '+p.radius.toLocaleString()+' km':'虚构设施')+
    (p.host!==id?' · '+name(p.host)+'轨道':'')+
    (p.kind==='moon'&&!['moon','europa'].includes(id)?' · 替代纹理':''));
  }
@@ -56,18 +56,19 @@ const mission=(()=>{
   return {bodies,curves:curves.map(line=>line.map(([x,y])=>[x+699*index,y-323*index]))};
  }
  function makeRoute(row,points){
-  const line=track(points),total=row.seconds;
+  const base=track(points),total=row.seconds;
+  const line=row.bypassed?bypassLine(base,row.variant===1?-1:1):base;
   const at=t=>{
    const q=clamp(t)*512,i=Math.min(511,Math.floor(q));
    return mix(row.table[i],row.table[i+1],q-i);
   };
-  const names=['驶离'+row.fromName,row.local?'近轨转移':'进入行星际航道',
+  const names=['驶离'+row.fromName,plan.fleet?'沿订单航线巡航':row.local?'近轨转移':'进入行星际航道',
     row.variant===1?'沿外弧减推滑行':row.variant===2?'通过快速航道':'调整进近航向','接入'+row.toName+'轨道'];
   const bounds=[0,Math.min(5/total,.22),.55,1-Math.min(6/total,.26),1];
   const parts=names.map((label,i)=>{
    const a=bounds[i],b=bounds[i+1],from=at(a),end=at(b);
    return {label,t:a*total,until:b*total,duration:(b-a)*total,from,end,type:'move',
-    motion:q=>clamp((at(mix(a,b,q))-from)/(end-from))};
+    motion:q=>end>from?clamp((at(mix(a,b,q))-from)/(end-from)):0};
   });
   const {period,host}=places.get(row.to);
   return {...row,scene:4,period,host,name:row.lane,lane:row.laneId+' · '+row.congestion,
@@ -76,11 +77,12 @@ const mission=(()=>{
  function showLeg(index){
   leg=index;
   const row=get(),geo=geometry(row,index);
-  scenes[4]={name:row.fromName+' → '+row.toName,area:row.local?'近轨转移':'太阳系',
+  scenes[4]={name:row.fromName+' → '+row.toName,area:plan.fleet?'私舰航程':row.local?'近轨转移':'太阳系',
     from:row.from,to:row.to,bodies:geo.bodies,index,
     legs:plan.selected.map((item,i)=>{
      const data=geometry(item,i);
-     return {line:track(data.curves[item.variant]),from:data.bodies[0],to:data.bodies[1]};
+     const base=track(data.curves[item.variant]);
+     return {line:item.bypassed?bypassLine(base,item.variant===1?-1:1):base,from:data.bodies[0],to:data.bodies[1]};
     })};
   s.scene=4;
   s.routes=plan.variants.map((list,i)=>makeRoute(i===row.variant?row:list[leg],geo.curves[i]));
@@ -134,8 +136,8 @@ const mission=(()=>{
   $('launch').disabled=false;
   $('launch').textContent=info.official?'核对并启航':'开始模拟导航';
   $('seek').disabled=locked();$('skip').hidden=locked();$('pause').hidden=false;
-  $('exit').textContent=locked()?'暂停并返回':'返回选线';
-  $('about').querySelector('span').textContent=(info.official?'正式航行':'自由试航')+' · 模拟星历 '+serial(first.start).slice(0,10);
+  $('exit').textContent=plan.fleet?'返回航务':locked()?'暂停并返回':'返回选线';
+  $('about').querySelector('span').textContent=plan.fleet?'私舰导航 · 航务订单计时':(info.official?'正式航行':'自由试航')+' · 模拟星历 '+serial(first.start).slice(0,10);
   s.returnTo=null;s.seen=false;
   changeLayout();
   if(!continuing)changeMode(locked()?1:0);
@@ -160,6 +162,7 @@ const mission=(()=>{
   return '地球参考时间 '+(earth/3600).toFixed(3)+' h　·　舰上 '+(ship/3600).toFixed(3)+' h\n预计时差 '+Math.max(0,earth-ship).toFixed(3)+' 秒 · 仅估算航速影响';
  }
  function summary(rows=plan.selected){
+  if(plan.fleet)return rows.map(row=>row.fromName).concat(rows.at(-1).toName).join(' → ')+'\n私舰订单 · 途经站与结算以航务中心为准';
   const duration=sum(rows,'seconds')/s.rate;
   return rows.map(row=>row.fromName).concat(rows.at(-1).toName).join(' → ')+
    '\n'+rangeText(sum(rows,'km'))+'　·　预计等待 '+clockText(duration)+'　·　'+s.rate+'×'+
@@ -260,10 +263,34 @@ const mission=(()=>{
   }
   menu('drives','推进与节奏',items);
  }
+ const forecast=r=>r.warning===2?'受阻预警':r.warning?'缓行预警':r.congestion;
+ function compareNext(){
+  const index=leg,next=get(index+1),options=plan.upcoming;
+  const details=r=>forecast(r)+' · '+r.driveName+' · '+clockText(r.seconds/s.rate)+' · '+r.fuel+' kg · '+r.power+' GWh · 风险 '+r.risk.toFixed(2)+'%';
+  const items=options.map((r,i)=>{
+   const selected=r.laneId===next.laneId;
+   const button=choice(r.laneId+' '+r.lane+(selected?' · 已选':'')+(!i?' · 避险优先':''),details(r),selected,()=>{
+    menu('verifyLane','确认调整下一段',[
+     note(next.fromName+' → '+next.toName+'\n'+next.laneId+' → '+r.laneId+'\n'+details(r)),
+     note('保留本段航行进度和全部停靠点。后续交会时间与用量将重新估算。'),
+     choice('确认改用 '+r.laneId,null,true,()=>send('course-lane',{leg:index,laneId:r.laneId})),
+     choice('返回比较',null,false,compareNext)]);
+   });
+   button.disabled=selected;
+   return button;
+  });
+  menu('nextLane','下一段 · '+next.fromName+' → '+next.toName,[
+   note('按预警等级、路况和风险排序，均为本地模拟。'),...items]);
+ }
  function timeline(){
   const rows=plan.selected;
   const items=[note(summary())];
-  if(s.active){
+  if(locked()&&!finished&&plan.upcoming?.length&&get(leg+1)){
+   const next=get(leg+1),best=plan.upcoming[0];
+   const suggestion=next.warning>best.warning?' · 建议改用 '+best.laneId:'';
+   items.push(choice('调整下一段航道',next.laneId+' · '+forecast(next)+suggestion,false,compareNext));
+  }
+  if(s.active&&!plan.fleet){
    const row=get(),fraction=s.t/row.seconds;
    const km=row.km*s.frame.travelled+sum(rows.slice(0,leg),'km');
    const spent=rows.slice(0,leg);
@@ -272,7 +299,7 @@ const mission=(()=>{
   }
   for(const [i,r] of rows.entries()){
    const title=(i+1)+'　'+r.fromName+' → '+r.toName;
-   const detail=r.laneId+' · '+r.lane+' · '+r.driveName+' · '+r.congestion+'\n'+clockText(r.seconds/s.rate)+' · '+rangeText(r.km)+' · '+r.fuel+' kg · 风险 '+r.risk.toFixed(2)+'%';
+   const detail=plan.fleet?r.driveName+' · '+rangeText(r.km)+' · '+clockText(r.seconds/s.rate):r.laneId+' · '+r.lane+' · '+r.driveName+' · '+(r.bypassed?'旁路通行':forecast(r))+'\n'+clockText(r.seconds/s.rate)+' · '+rangeText(r.km)+' · '+r.fuel+' kg · 风险 '+r.risk.toFixed(2)+'%';
    const b=choice(title,detail,i===leg,()=>{
     if(locked())return;
     if(!s.active)start(true);
@@ -282,13 +309,24 @@ const mission=(()=>{
    items.push(b);
   }
   if(s.active&&!locked())for(const p of s.r.parts)items.push(choice(p.label,clockText(p.t),p===s.frame.p,()=>jump(p.t)));
-  if(locked())items.push(note(finished?'已停靠并更新账户位置。':'正式航行由订单计时。需要改航时，暂停返回后选择新终点。'));
+  if(plan.fleet)items.push(note('返回航务中心办理经停、改航与结算。关闭此画面不改变订单状态。'));
+  else if(locked())items.push(note(finished?'已停靠并更新账户位置。':'正式航行由订单计时。需要改航时，暂停返回后选择新终点。'));
   items.push(note('轨道位置与交会为估算，风险与路况为本地模拟。'));
   menu('trip','航程时间轴',items);
  }
  function hudInfo(){
   const row=get(),future=plan.selected.slice(leg+1);
   const total=sum(plan.selected,'seconds');
+  if(plan.fleet){
+   const status={paused:'已暂停',arrival:'待抵达结算',stop:'经停待确认',reroute:'改航待确认'};
+   const wait=!['running','paused',''].includes(fleetState);
+   setText('next',(leg+1)+'/'+plan.selected.length+' · '+row.laneId+' · '+row.driveName);
+   if(status[fleetState])setText('status',status[fleetState]);
+   setText('eta',clockText(fleetWait));
+   if(wait){setText('now',status[fleetState]);setText('cue','返回航务中心继续办理')}
+   $('pause').hidden=wait;$('rate').disabled=wait;
+   return;
+  }
   const currentDate=row.start+row.days*86400000*s.t/row.seconds;
   const stamp=serial(currentDate).slice(0,10);
   const infoLine=(locked()?'正式航行':s.preview?'航线预览':'自由试航')+' · 模拟星历 '+stamp;
@@ -319,12 +357,18 @@ const mission=(()=>{
    const m=e.data;
    if(m?.type==='course-init'){
     info=m;places=new Map(m.list.map(p=>[p.id,p]));demo=m.demo;
-    if(m.official){
+    if(m.fleet){
+     $('toChart').querySelector('b').textContent='‹ 航务';
+     $('toChart').querySelector('em').textContent='私舰导航';
+     $('toChart').title='返回航务中心';
+    }else if(m.official){
      $('toChart').querySelector('b').textContent='‹ 星舰';
      $('toChart').querySelector('em').textContent='正式航行';
      $('toChart').title='暂停并返回星舰';
     }
    }
+   if(m?.type==='bypass-confirmed')toast('已切入避险旁路 · 站点不变');
+   if(m?.type==='lane-changed')toast('下一段已改用 '+m.lane+' · 航程已更新');
    if(m?.type==='course-error'){
     committing=false;$('launch').disabled=false;toast(m.error);
    }
@@ -333,6 +377,7 @@ const mission=(()=>{
     if(!demo){closeMenu();render()}
    }
    if(m?.type==='course-frame'&&locked()){
+    if(plan.fleet){fleetState=m.fleetState;fleetWait=m.wait}
     if(leg!==m.leg)showLeg(m.leg);
     s.rate=m.rate;finished=m.arrived;s.paused=!m.playing;s.t=m.elapsed;
     sync();refresh();
@@ -342,6 +387,8 @@ const mission=(()=>{
  }
  return {connect,render,editor,choose,classic,confirmStart,timeline,nextLeg,hud:hudInfo,close:classicExit,
   get official(){return !!info?.official},get locked(){return locked()},
+  get fleet(){return !!plan?.fleet},
+  bypass:()=>send('course-bypass',{leg,laneId:get().laneId}),
   rate:rate=>send('course-rate',{rate}),toggle:()=>send('course-toggle'),
   setPace:pace=>update({pace}),reset:()=>update({pace:1,drive:0,variant:0,rate:1,overrides:[]})};
 })();

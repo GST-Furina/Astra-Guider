@@ -1,5 +1,7 @@
+import { durationText } from "./flight-strip";
+import { navigateFromIsland, flightSource } from "./island-actions.ts";
 import { openCourse } from "./course-view";
-import { journey, sampleCourse, speedTable, type Profile } from "../core/solar-course";
+import { approveBypass, changeNextLane, journey, sampleCourse, speedTable, type Profile } from "../core/solar-course";
 import { orbitalView } from "./orbital-view";
 import { satellites, moonById, radiusKm } from "../data/solar";
 import { enterHarbor } from "./transitions";
@@ -120,6 +122,7 @@ export function initHarbor(): () => void {
   // Keep the unlaunched draft when closing the chart in this window.
   let draft: { account: string; origin: string; destination: string; stops: string[] } | null = null;
   const path = () => [origin, ...stops, destination];
+  let approach: {x:number;y:number}|undefined;
   let tracking = false, simulation = false, planned = false;
   let flight: FlightState | null = null;
   let profile: Profile | undefined, progress: number[] | undefined;
@@ -204,7 +207,9 @@ export function initHarbor(): () => void {
     const line = courseIds.map(key => project(points.get(key)!));
     course.setAttribute("d", line.length ? "M"+line.map(p=>p.x+","+p.y).join(" L") : "");
     const vessel = project(position);
-    const bearing = flight && a && b ? headingDeg(project(a),project(b)) : 0;
+    const bearing = flight && a && b ? headingDeg(project(a),project(b))
+      : line.length>1 ? headingDeg(line[0],line[1])
+      : approach ? headingDeg(project(approach),vessel) : 0;
     ship.setAttribute("transform", "translate("+vessel.x+" "+vessel.y+") rotate("+bearing+")");
     get("#track").setAttribute("aria-pressed", String(tracking));
   }
@@ -395,6 +400,7 @@ export function initHarbor(): () => void {
     }
     document.dispatchEvent(new Event("astra:orders"));
     notify(true);
+    approach = points.get(path()[leg]);
     flight = null;
     profile = undefined;
     planned = false;
@@ -469,9 +475,10 @@ export function initHarbor(): () => void {
   }
   function showNavigation() {
     if (!dialog.open || starting || simulation || (flight && !profile) || !validTrip(path()) || navigator?.visible) return;
+    const activePath=()=>pending ? [...path().slice(0,leg===stops.length?undefined:-1),pending] : path();
     navigator = openCourse(path(), {
       live:()=>flight&&profile ? {leg,elapsed:flight.t,playing:!!raf,
-        path:pending ? [...path().slice(0,leg===stops.length?undefined:-1),pending] : path(),profile} : null,
+        path:activePath(),profile} : null,
       async launch(next, settings){
         if (!dialog.open || starting || flight || owner()!==account || next[0]!==origin ||
             !validTrip(next) || loadBook().current) return "请先处理已有航程或重新核对出发点";
@@ -487,6 +494,20 @@ export function initHarbor(): () => void {
           return status.textContent || "无法启航，请检查停靠点";
         }
         return undefined;
+      },
+      divertLane:(index,lane,upcoming)=>{
+        if(!profile||!flight||index!==leg||account!==owner())return false;
+        const route=activePath();
+        const next=upcoming?changeNextLane(route,profile,leg,lane):approveBypass(route,profile,leg,flight.t,lane);
+        const book=loadBook();
+        if(!next||book.current?.id!==id||book.current.owner!==account||(book.current.legIndex??0)!==leg)return false;
+        const saved=saveBook({...book,current:{...book.current,course:next,elapsed:flight.t}});
+        const course=saved.current?.course;
+        if(saved.current?.id!==id||!course)return false;
+        if(upcoming?journey(route,course)[leg+1]?.laneId!==lane:!course.bypasses?.includes(leg))return false;
+        profile=course;
+        document.dispatchEvent(new Event("astra:orders"));
+        return true;
       },
       pause:stop,
       resume:()=>{if(flight&&!raf) void depart()},
@@ -535,6 +556,7 @@ export function initHarbor(): () => void {
     leg = 0;
     pending = "";
     origin = dock ?? HOME;
+    approach = undefined;
     position = points.get(origin)!;
     tracking = view !== "port" && !!dock;
     camera.reset(points.get("jupiter")!);
@@ -588,6 +610,51 @@ export function initHarbor(): () => void {
     if (!dock) status.textContent = l("暂无模拟停靠记录", "No simulation dock yet");
     if (!simulation && order && !live) status.textContent += l(" · 另有进行中订单", " · Existing voyage");
   }
+
+  // Read the persisted order after closing the map. A visible bridge can
+  // supply a more precise position than the two-second checkpoint.
+  let lastOrder:ReturnType<typeof loadBook>["current"];
+  let lastRead=0,who="";
+  document.addEventListener("astra:orders",()=>{lastRead=0});
+  flightSource("public",()=>{
+    const user=owner();
+    if(user!==who||!lastRead||performance.now()-lastRead>1000){
+      who=user;lastRead=performance.now();lastOrder=loadBook().current;
+    }
+    const order=lastOrder;
+    if(!order||order.owner!==user||order.mode!=="official"||order.status!=="flying"||!order.course)return;
+    const here=dialog.open&&!simulation&&order.id===id&&!!flight;
+    const i=here?leg:order.legIndex??0;
+    const route=[order.fromId,...(order.waypoints??[]),order.toId];
+    if(order.redirect)route.splice(i===route.length-2?route.length:route.length-1,1,order.redirect);
+    if(!validTrip(route)||i>=route.length-1)return;
+    const settings=here&&profile?profile:order.course;
+    const legs=journey(route,settings);
+    const current=legs[i];
+    const t=here?flight!.t:order.elapsed??0;
+    const fraction=Math.min(1,t/current.seconds);
+    const table=here&&progress?progress:speedTable(current);
+    const sample=Math.min(511,Math.floor(fraction*512));
+    const km=(table[sample+1]-table[sample])*512*current.km/(current.days*86400);
+    const paused=!here||!raf;
+    const remaining=legs.slice(i).reduce((n,v)=>n+v.seconds,0)-t;
+    const act=(play:boolean,locate:boolean)=>{
+      const run=()=>{
+        if(owner()!==user||loadBook().current?.id!==order.id)return;
+        if(!dialog.open)open("ship");
+        if(!dialog.open||!flight||id!==order.id||leg!==i)return;
+        if(locate){showPort(false);tracking=true;showNavigation()}
+        if(play&&paused&&!raf)void depart();
+        else if(play&&!paused&&raf)stop();
+      };
+      if(here&&!document.querySelector("dialog[open]:not(#harbor)"))run();
+      else navigateFromIsland(run);
+    };
+    return {key:"public:"+order.id+":"+i,
+      title:(paused?l("已暂停","Paused"):l("航行中","Sailing"))+" · "+(i+1)+"/"+legs.length+" "+starName(current.to),
+      speed:(paused?"0":km.toFixed(1))+" km/s",eta:durationText(remaining/settings.rate),
+      progress:fraction,paused,locate:()=>act(false,true),toggle:()=>act(true,!here)};
+  });
 
   document.getElementById("sim-ship")!.onclick = () => open("sim");
   document.getElementById("home-port")!.onclick = () => open("port");

@@ -72,3 +72,15 @@ test("星际候选保留权限、出发点、终点和去重约束，按时间�
   assert.deepEqual(ranked,[...plans].reverse());
   assert.deepEqual(plans.slice(0,init.length),init);
 });
+
+test("星际舰首朝上模式在切换、急转、暂停时仍与当前航段同向",()=>{
+  const view={w:960,h:540},rect={left:280,right:920,top:80,bottom:500},vessel={x:3,y:4};
+  for(const [x,y] of [[0,8],[0,-5],[20,0],[-5,7],[1,-100]])for(const dt of [0,1/60]){
+    const camera=aimCamera({cx:0,cy:0,scale:1,angle:2.1,tilt:.68},view,rect,{min:.05,max:160},8,vessel,
+      {x,y},{x:-80,y:50},20,dt,{...standardGuidance,style:"heading"},0);
+    const p=worldToScreen(camera,view,vessel),next=worldToScreen(camera,view,{x:3+x,y:4+y});
+    close(p.x,next.x);
+    assert.ok(next.y<p.y);
+    close(camera.tilt!,0);
+  }
+});

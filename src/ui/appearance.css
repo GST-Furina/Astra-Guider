@@ -41,20 +41,20 @@ html[data-theme=light] #stage #system-map .sys-label {fill:#102d44;stroke:#f4fbf
 html[data-theme=light] #stage #system-view {background:#eaf3fa8c}
 html[data-theme=light] #stage #system-map .sys-orbit {stroke:#54789688}
 html[data-theme] body :is(#nav,#rail,#route-panel,#liquid-dock,#dock-menu,#orders-pop,#atlas-results,#map-tools,#fit,#system-back,#flight-hud),
-html[data-theme] body #home .home-top:is(.expanded,:not(.expanded)) #searchbar,
+html[data-theme] body #global-island .home-top:is(.expanded,:not(.expanded)) #searchbar,
 html[data-theme] main section:is(.on,.ag-retiring) .box:not(.timeline-summary),
 html[data-theme] :is(#ops14,#harbor)[open] {
   background:var(--glass);border-color:var(--line);color:var(--ink);
   box-shadow:inset 0 1px 1px #ffffff35,0 6px 22px #03132715;
 }
 html[data-theme] body :is(#nav,#rail,#route-panel,#liquid-dock,#orders-pop,#dock-menu,#atlas-results),
-html[data-theme] #home #searchbar {backdrop-filter:blur(15px) saturate(1.25)}
-html[data-theme] body main #home :is(#island-brand,#island-brand span,#route-search,#orders-open,#map-tools button),
-html[data-theme] #home #searchbar :is(button,input),
+html[data-theme] #global-island #searchbar {backdrop-filter:blur(15px) saturate(1.25)}
+html[data-theme] body main #home #map-tools button,
+html[data-theme] #global-island #searchbar :is(button,input),
 html[data-theme] body :is(#dock-menu,#orders-pop,#atlas-results,#liquid-dock,#flight-hud) button,
 html[data-theme] body #route-panel :is(select,option),
 html[data-theme] #nav .b {color:var(--ink)}
-html[data-theme] #home #route-search::placeholder,
+html[data-theme] #global-island #route-search::placeholder,
 html[data-theme] body :is(#atlas-results,#orders-pop,#dock-menu) :is(small,summary,span) {color:var(--mute)}
 html[data-theme] body #route-panel select {background:var(--panel);border-color:var(--line)}
 html[data-theme] body #nav .b.on {background:var(--tint);color:var(--go)}
@@ -124,10 +124,10 @@ html[data-theme=light] #ops14[open] .opsh strong::before {filter:drop-shadow(0 0
 .look-controls output {min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 #appearance small {color:var(--mute)}
 #look-status:not(:empty) {display:block;margin-top:8px}
-html[data-theme=light] #home #searchbar .searchbar-icon {stroke:var(--ink)}
-html[data-theme=light] #home #searchbar :is(#island-brand,#orders-open) img {filter:brightness(.44) saturate(2)}
-html[data-theme=light] #home #searchbar #orders-open {background:var(--tint)}
-html[data-theme=light] #home .home-command strong {color:var(--go)}
+html[data-theme=light] #global-island #searchbar .searchbar-icon {stroke:var(--ink)}
+html[data-theme=light] #global-island #searchbar :is(#island-brand,#orders-open) img {filter:brightness(.44) saturate(2)}
+html[data-theme=light] #global-island #searchbar #orders-open {background:var(--tint)}
+html[data-theme=light] #global-island .home-command strong {color:var(--go)}
 html[data-theme] #ops14[open] :is(.bridge-chart,.locator,.bridge-ticket) {color:#eff8ff;--aqua:#91f0e8}
 html[data-theme] #ops14[open] .chart-plane button {background:transparent}
 html[data-theme] #ops14[open] .bridge-segments {background:var(--tint)}

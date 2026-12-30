@@ -43,16 +43,6 @@ body:has(main:is([data-page="home"], [data-page="route"])) {
   #map-legend { max-width: min(220px, calc(100% - 430px)); }
   #flight-hud { width: min(300px, calc(100% - 430px)); }
   #map .map-label { paint-order: stroke; stroke: #050b16; stroke-width: 3px; }
-  #home .home-top {
-    position: absolute;
-    top: 16px;
-    left: 50%;
-    transform: translateX(-50%);
-    margin: 0;
-    width: min(32vw, 380px);
-    transition: width .2s;
-  }
-  #home .home-top:focus-within { width: min(42vw, 560px); }
   #searchbar:focus-within { border-color: var(--go); }
   #profile-link, #map-tools {
     position: absolute;
@@ -106,7 +96,6 @@ html:lang(en) body.locked::after { content: "Esc  ·  Exit immersive mode"; }
 @keyframes lock-hint { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 @media (max-width: 660px) {
-  body:has(main[data-page="home"]) #home .home-top { left: 14px; transform: none; width: calc(100vw - 154px); }
   body:has(main[data-page="home"]) #home #map-tools { left: 10px; transform: none; gap: 1px; }
   body:has(main[data-page="home"]) #map-tools button { padding-inline: 7px; }
   body:has(main:is([data-page="route"],.ag-route-return)) #map-legend { display: none; }

@@ -182,7 +182,7 @@ export function mountLocator(
     const flying = stage==="running" || (!!rescue && a.from!==a.to && a.ratio<1);
     const changing = stage==="reroute";
     const waiting = changing || stage==="stop" || stage==="arrival" || (!!rescue && a.ratio===1);
-    const heading = Math.atan2(vy,vx);
+    const heading = vx || vy ? Math.atan2(vy,vx) : lastHeading;
     const key = a.leg + ":" + stage + ":" + waiting;
     if (key!==stateKey) {
       const prior = anchors[anchors.length-2];
@@ -194,7 +194,9 @@ export function mountLocator(
     }
     const age = animated ? (t-entered)*motion.speed : Infinity;
     const turn = heading-turnFrom;
-    lastHeading = turnFrom + Math.atan2(Math.sin(turn),Math.cos(turn))*easeOut(age/320);
+    // Once moving, only the current course determines the bow; a slow easing
+    // would make a fast ship move sideways after a waypoint or diversion.
+    lastHeading = flying || legacy ? heading : turnFrom + Math.atan2(Math.sin(turn),Math.cos(turn))*easeOut(age/320);
     const wave = waiting && motion.space && motion.shine ? Math.min(1,age/1050) : 1;
     const pulse = animated ? Math.sin(t*.004*motion.orbitSpeed) : 0;
     // Keep the subject centred while fitting the Jovian moons at either end.

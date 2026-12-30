@@ -55,11 +55,12 @@ function option(key,title,values,min,max){
 }
 function preferences(){
  const items=[option('auto','智能缩放'),option('tiltLock','锁定倾角'),option('angle','巡航倾角',null,0,65),option('anchor','舰位高低',null,45,78)];
+ if(!mission.fleet)items.push(...traffic.settings());
  if(!s.active)items.push(option('pace','航行节奏',paceNames),option('cinema','动画时长',['简短','标准','沉浸']));
  items.push(option('quality','画面质量',{auto:'自适应',low:'低',medium:'中',high:'高',ultra:'极高'}),option('cap','帧率上限',{30:'30',60:'60',90:'90',120:'120'}),option('units','距离单位',{auto:'自动',km:'公里',au:'天文单位',ly:'光年'}));
  items.push(option('policy','特殊动画',{smart:'智能播放',full:'完整播放',skip:'跳过动画'}),option('show','穿越视角',{flow:'连续过渡',map:'星图内',theater:'全屏穿越'}),option('notice','自由浏览时',{ask:'提前询问',auto:'自动观看',notify:'仅提醒',off:'忽略'}),option('effects','穿越与引擎特效'),
   choice('恢复默认设置','重置镜头、图层、节奏和动效',false,()=>{
-   Object.assign(cfg,defaults);s.bias=1;s.lock=fit().z*2.4;persist();
+   traffic.reset();Object.assign(cfg,defaults);s.bias=1;s.lock=fit().z*2.4;persist();
    if(!s.active){if(s.scene===4)mission.reset();else build(s.scene,s.r.index)}changeMode(s.active?1:0);toast('已恢复默认设置');
   }),choice('导航说明与数据来源','太阳系与近邻星图',false,about));
  menu('prefs','导航设置',items);
@@ -116,6 +117,7 @@ function changeLayout(){
  $('instruction').hidden=$('flight').hidden=!s.active;
 }
 function start(preview=false){
+ traffic.resetDemo();
  if(s.scene===4 && !preview && mission.official)return mission.confirmStart();
  s.active=true;s.preview=preview;s.t=0;s.paused=preview;s.seen=false;s.returnTo=null;if(s.scene!==4)s.rate=1;s.lastMode=1;
  $('ticks').innerHTML=s.r.parts.slice(1).map(p=>'<i style="left:'+p.t/s.r.total*100+'%"></i>').join('');
@@ -123,6 +125,7 @@ function start(preview=false){
 }
 function exit(){
  if(mission.locked)return mission.close();
+ traffic.resetDemo();
  s.active=false;s.paused=true;s.immersive=false;s.collapsed=false;s.t=0;s.returnTo=null;s.seen=false;
  $('event').hidden=true;$('toast').hidden=true;changeLayout();closeMenu();build(s.scene,s.r.index);
 }
@@ -168,6 +171,7 @@ function hud(){
  setText('cue',finished?'试航结束 · 可重放任意航段':clockText(duration(f.p,s.rate,cfg.policy)*(1-f.q))+' 后　'+f.next);
  $('skip').disabled=finished;
  if(s.scene===4)mission.hud();
+ traffic.update(f);
 }
 function steps(){
  if(s.scene===4)return mission.timeline();

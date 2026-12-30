@@ -1,3 +1,4 @@
+import { navigateFromIsland } from "./island-actions.ts";
 import { OrbitMotion } from "./orbit-motion";
 import { enter } from "./transitions";
 import {actionArt} from "./astral";
@@ -89,7 +90,7 @@ export function initHome() {
   const energy = button("", () => {
     const status = energyStatus();
     if (!status) return;
-    document.dispatchEvent(new CustomEvent("astra:operations-view", {detail:{tab:2,asset:status.asset}}));
+    navigateFromIsland(() => document.dispatchEvent(new CustomEvent("astra:operations-view", {detail:{tab:2,asset:status.asset}})));
   });
   energy.id = "island-energy";
   energy.hidden = true;
@@ -97,7 +98,7 @@ export function initHome() {
   bar.after(energy);
   brand.id = "island-brand";
   brand.innerHTML =
-    '<img src="/atlas/ui-Orbit.svg" alt="">Astra Guider <span></span>';
+    'Astra Guider <span></span>';
   bar.prepend(brand);
   bar.append(orders);
   let tick = 0;
@@ -122,7 +123,7 @@ export function initHome() {
       icon.classList.toggle("ag-trip", !!trip);
       icon.style.setProperty("--ag-done", (trip?.percent ?? 0) + "%");
     }
-    if (trip && home.classList.contains("on") && !document.hidden)
+    if (trip && !document.hidden)
       tick = window.setTimeout(update, 1000);
     brand.title = label("全局搜索 · Ctrl K", "Search · Ctrl K");
     dock.setAttribute("aria-label", label("首页导航", "Home dock"));
@@ -213,7 +214,9 @@ export function initHome() {
       cancelAnimationFrame(frame);
       // Release the modal immediately. A selection must never wait for an outro.
       folder.close();
-      folder.replaceChildren();
+      // The island moves back to its previous host on the dialog's open mutation.
+      // Keep it connected for commands that run synchronously on selection.
+      queueMicrotask(() => { if (!folder.open) folder.replaceChildren(); });
       folder.onwheel=folder.onpointerdown=folder.onpointermove=null;
       folder.onpointerup=folder.onpointercancel=folder.onlostpointercapture=null;
       folder.onpointerleave=folder.oncancel=folder.onclose=null;
@@ -398,7 +401,7 @@ export function initHome() {
     minimized = (e as CustomEvent<string>).detail;
     render();
   });
-  const resume=button("",()=>{if(minimized) launch(minimized)});
+  const resume=button("",()=>{if(minimized) navigateFromIsland(() => launch(minimized))});
   resume.id="island-resume";
   resume.innerHTML='<img src="/atlas/astral-ops.svg" alt="">';
   bar.insertBefore(resume,orders);
@@ -690,8 +693,9 @@ export function initHome() {
   document.addEventListener("astra:page", () => {
     closeOrbit?.();
     closeMenu();
+    if (home.classList.contains("on") || account !== owner()) render();
+    else update();
     if (home.classList.contains("on")) {
-      render();
       if (returnEntry) {
         const button = Array.from(dock.querySelectorAll("button")).find(b => b.dataset.entry === returnEntry);
         button?.focus({ preventScroll: true });

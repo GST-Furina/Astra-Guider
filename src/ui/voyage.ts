@@ -1,6 +1,7 @@
+import { navigateFromIsland } from "./island-actions.ts";
 import { enter } from "./transitions.ts";
-/* 首页右下角的「航程订单」小按钮与浮层（第八步D）。
- * 只在首页出现：当前 / 历史订单 / 历史模拟订单；只读汇总旧订单与航务中心，"清空历史"用页内二次确认。
+/* 灵动岛内的「航程订单」按钮与浮层。
+ * 当前 / 历史订单 / 历史模拟订单；只读汇总旧订单与航务中心，"清空历史"用页内二次确认。
  * 文案用 createElement + textContent，不拼 innerHTML。 */
 
 import { phase } from "../core/operations";
@@ -69,6 +70,13 @@ function resetConfirm(): void {
   }
 }
 
+function openOperations() {
+  navigateFromIsland(() => {
+    closePop();
+    document.getElementById("ops-open")?.click();
+  });
+}
+
 function renderCurrent(container: HTMLElement): void {
   const book = loadBook();
   const current = book.current;
@@ -90,7 +98,7 @@ function renderCurrent(container: HTMLElement): void {
     element("span", "order-route", [current.fromId, ...(current.waypoints ?? []), current.subId ?? current.toId].map(starName).join(" → ")),
     element("span", "order-meta", `${planName(current.planKind)} · ${statusName(current.status)}`),
   );
-  card.addEventListener("click", () => {
+  card.addEventListener("click", () => navigateFromIsland(() => {
     closePop();
     if (current.mode === "official") {
       document.getElementById("my-ship")?.click();
@@ -98,7 +106,7 @@ function renderCurrent(container: HTMLElement): void {
     }
     restoreVoyageRoute(current.fromId, current.toId, current.subId, current.planKind, current.waypoints);
     document.querySelector<HTMLButtonElement>('[data-p="route"]')?.click();
-  });
+  }));
   container.append(card);
 }
 
@@ -142,7 +150,7 @@ async function appendOperations(container: HTMLElement, version: number, live: b
       card.type="button";
       card.append(element("span","order-route",y.name+" · "+starName(y.dock)),
         element("span","order-meta",t({zh:"维修单",en:"Service"})+" #"+y.id));
-      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      card.onclick = openOperations;
       container.append(card);
     }
     for (const o of state.portOrders ?? []) {
@@ -150,7 +158,7 @@ async function appendOperations(container: HTMLElement, version: number, live: b
       card.type="button";
       card.append(element("span","order-route",o.name+" · "+starName(o.port)),
         element("span","order-meta",t({zh:"补给单",en:"Port supply"})+" #"+o.id));
-      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      card.onclick = openOperations;
       container.append(card);
     }
     for (const r of state.rescues ?? []) {
@@ -158,7 +166,7 @@ async function appendOperations(container: HTMLElement, version: number, live: b
       card.type="button";
       card.append(element("span","order-route",r.name+" · "+starName(r.from)),
         element("span","order-meta",t({zh:"救援单",en:"Rescue"})+" #"+r.id));
-      card.onclick=()=>{closePop();document.getElementById("ops-open")?.click();};
+      card.onclick = openOperations;
       container.append(card);
     }
     for (const j of state.jobs) {
@@ -177,7 +185,7 @@ async function appendOperations(container: HTMLElement, version: number, live: b
         element("span", "order-route", [j.from, ...j.stops, j.to].map(starName).join(" → ")),
         element("span", "order-meta", "#" + j.id + " · " + name + " · " + status),
       );
-      card.onclick = () => { closePop(); document.getElementById("ops-open")?.click(); };
+      card.onclick = openOperations;
       container.append(card);
     }
   }
@@ -241,6 +249,7 @@ function setTab(next: Tab): void {
 }
 
 export function openVoyage(): void {
+  document.dispatchEvent(new Event("astra:island-open"));
   if (!pop || !button) return;
   open = true;
   pop.hidden = false;
@@ -257,10 +266,9 @@ export function closePop(): void {
   resetConfirm();
 }
 
-function onPage(page: string): void {
-  if (page !== "home") closePop();
-  if (button) button.hidden = page !== "home";
-  if (page === "home") renderVoyage();
+function onPage(): void {
+  closePop();
+  renderVoyage();
 }
 
 export function initVoyageOrders(): void {
@@ -320,7 +328,7 @@ export function initVoyageOrders(): void {
 
   document.addEventListener("astra:page", (event) => {
     const page = (event as CustomEvent<string>).detail;
-    if (typeof page === "string") onPage(page);
+    if (typeof page === "string") onPage();
   });
 
   document.addEventListener("astra:orders", () => renderVoyage());
@@ -331,6 +339,5 @@ export function initVoyageOrders(): void {
     renderVoyage();
   });
 
-  const page = document.querySelector<HTMLElement>("main")?.dataset.page ?? "home";
-  onPage(page);
+  onPage();
 }

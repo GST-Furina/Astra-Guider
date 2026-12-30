@@ -563,9 +563,27 @@ async function smokeOrders(page) {
   await page.key("Escape", "Escape", 27);
   eq("Esc 关闭", await page.eval("document.querySelector('#orders-pop').hidden"), true);
 
-  // 叫船 → 等待中
+  // 在其他页面和原生模态框内仍使用同一个灵动岛。
   await page.click('[data-p="route"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'route'");
+  eq("路线页默认收起", await page.eval("document.querySelector('#island-toggle').ariaExpanded"), "false");
+  await page.click("#island-toggle");
+  await page.click("#orders-open");
+  eq("路线页展开查单", await page.eval("document.querySelector('#orders-pop').hidden"), false);
+  await page.click("#island-toggle");
+  eq("收起同时关闭订单", await page.eval("document.querySelector('#orders-pop').hidden"), true);
+  await page.click("#ops-open");
+  await page.waitFor("document.querySelector('#ops14[open] #global-island:popover-open')");
+  await page.click("#island-toggle");
+  await page.click("#island-brand");
+  eq("航务中心搜索可用", await page.eval("document.activeElement?.id"), "route-search");
+  await page.key("Escape", "Escape", 27);
+  eq("关闭搜索保留航务中心", await page.eval("document.querySelector('#ops14').open"), true);
+  await page.click('#ops14 [data-op="close"]');
+  await page.waitFor("document.querySelector('body > #global-island:popover-open')");
+  eq("退出弹窗只有一个灵动岛", await page.eval("document.querySelectorAll('#global-island').length"), 1);
+
+  // 叫船 → 等待中
   await page.click("#call");
   const waiting = await page.eval(`JSON.parse(localStorage.getItem(${JSON.stringify(ORDERS_KEY)}) ?? "{}").current?.status ?? null`);
   eq("叫船后状态 waiting", waiting, "waiting");

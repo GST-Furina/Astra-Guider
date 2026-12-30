@@ -1,4 +1,5 @@
 import { peekOperations } from "./core/operations-db";
+import { initIsland } from "./ui/island";
 import { initOperations } from "./ui/operations";
 import { recoverArrival } from "./core/orders";
 import { initHarbor } from "./ui/harbor";
@@ -114,6 +115,7 @@ function startApplication() {
   initSolar();
   const openLegacyShip = initHarbor();
   initOperations(openLegacyShip);
+  initIsland();
   timed("init:lang", () => initLang());
 
   // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）

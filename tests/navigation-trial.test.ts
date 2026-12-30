@@ -54,3 +54,38 @@ for(const [i,s] of scenes.entries())for(const [j,line] of s.routes.entries()){
   }
  });
 }
+
+test("正向跟随使用当前航线的投影切线，急弯、暂停和倒拖不受预瞄或上一帧影响",()=>{
+  const renderer=readFileSync(new URL("../public/navigation/map.js",import.meta.url),"utf8");
+  const sample=runInNewContext(source+"\n"+renderer+`
+    W=1280; H=800;
+    const state={active:true,mode:2,bias:1,cfg:{auto:true,anchor:65,policy:"smart"}};
+    (scene,index,rate)=>{
+      const r=route(scene,index);
+      Object.assign(state,{r,scene,rate});
+      let worst=0;
+      for(let i=0;i<=200;i++){
+        state.t=r.total*(i%2?1-i/200:i/200);
+        const f=frame(r,state.t);
+        moveCamera(f,i%3===0?0:1/60,false);
+        ax=axes();
+        worst=Math.max(worst,Math.abs(wrap(screenBearing(f.ship,project)+PI/2)));
+      }
+      return worst;
+    }
+  `,{document:{getElementById:()=>({getContext:()=>({}),offsetHeight:120})},matchMedia:()=>({matches:false})});
+  for(const [i,s] of scenes.entries())for(const j of s.routes.keys())
+    for(const rate of [1,100])approx(sample(i,j,rate),0);
+});
+
+test("切线跨越 ±180° 不翻转，2.5D 前瞻最多偏 9°，固定方向保持不转",()=>{
+  const {track,followYaw}=runInNewContext(source+"\nmodule.exports",{module:{exports:{}}});
+  const curve=track([[8,-.01],[4,0],[0,-.01]]);
+  for(let i=0;i<=100;i++){
+    const p=curve.at(i/100);
+    assert.ok(Math.cos(p.heading)<-.999);
+    const yaw=followYaw(1,p.heading,0);
+    assert.ok(Math.abs(Math.sin(yaw+p.heading+Math.PI/2))<=Math.sin(Math.PI/20)+1e-6);
+    approx(followYaw(3,p.heading,0),0);
+  }
+});

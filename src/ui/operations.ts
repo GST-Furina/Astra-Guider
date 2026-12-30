@@ -1,3 +1,8 @@
+import { openCourse } from "./course-view";
+import { durationText as durationLabel } from "./flight-strip";
+import { operationSnapshot } from "./home-actions";
+import { navigateFromIsland, flightSource } from "./island-actions.ts";
+import { fleetCourse, fleetPosition } from "../core/fleet-guidance";
 import { enter, minimizeWorkspace, openWorkspace } from "./transitions";
 import { motion } from "./home-motion";
 import { berths, berthToken, expired, maxBays, expansionCR, rentalLimit, occupant, parkingIssue, rentCR, terms, realDay, type Berth } from "../core/hangar";
@@ -473,7 +478,7 @@ export function initOperations(legacy: () => void) {
         line(t("任务年", "Mission years"), j.years.toFixed(6)) +
         btn("finish", t("确认抵达并结算", "Confirm arrival & settle"), true, id);
     const canSkipLeg = !j.request && !j.offline && j.stops.some((_,k)=>k>=frame(j,now).leg && !j.legs?.[k].exit);
-    return reroute+'<div class="playback">' +
+    return reroute+(j.ship>=0?btn("fleetGuide",t("2.5D 导航","2.5D guidance"),false,id):"")+'<div class="playback">' +
       btn(j.paused ? "resume" : "pause", standby ? t("出发", "Depart") : j.paused ? t("继续", "Resume") : j.ship>=0 && !j.split && !j.request ? t("暂停 / 改航","Pause / reroute") : t("暂停", "Pause"), false, id) +
       '</div>' +
       (canSkipLeg ? btn("skipLeg", t("跳过本段", "Skip leg"), false, id) : "") +
@@ -1336,6 +1341,7 @@ export function initOperations(legacy: () => void) {
         t("动态舰位示意图", "Position schematic") +
         '"></canvas><output></output></div>' +
         '<div class="loclist">' +
+        (trip&&trip.ship>=0?btn("fleetGuide",t("2.5D 导航","2.5D guidance"),true,String(trip.id)):"")+
         btn("locate", t("我的位置", "My position"), selected === -1, "-1") +
         s.fleet
           .map((v, k) => btn("locate", esc(v.name), selected === k, String(k)))
@@ -1593,6 +1599,7 @@ export function initOperations(legacy: () => void) {
       n = Number(button.dataset.val),
       name = "",
       to = target;
+    if(op==="fleetGuide"){guideVessel(n);return}
     if(op==="powerMode"){
       void save({op,i,to:s.fleet[i].powerMode==="sleep"?"normal":"sleep"});
       return;
@@ -2091,6 +2098,47 @@ export function initOperations(legacy: () => void) {
     } catch(e) {hint=String(e);}
     finally {busy=false;render();top();}
   }
+  function guideVessel(id:number){
+    const find=()=>panel.open?s.jobs.find(j=>j.id===id&&j.boarded&&j.ship>=0):undefined;
+    const trip=find();
+    if(!trip||busy||document.querySelector(".course-window[open]"))return;
+    openCourse([trip.from,...trip.stops,trip.to],undefined,false,{
+      trip:find,clock,control:(op,speed)=>{if(find()&&!busy)void save({op,n:id,speed})}
+    });
+  }
+  const displayedCourses=new WeakMap<Trip,ReturnType<typeof fleetCourse>>();
+  flightSource("private",()=>{
+    const state=panel.open?s:operationSnapshot();
+    if(!state||(!lab||!panel.open)&&state.owner!==owner())return;
+    const trip=subject(state,-1).trip??state.jobs.find(j=>j.ship>=0&&j.boarded&&!j.waiting);
+    if(!trip||trip.ship<0)return;
+    const now=panel.open?clock():Date.now();
+    const f=fleetPosition(trip,now), vessel=state.fleet[trip.ship];
+    const key=state.owner+":"+trip.id+":"+trip.start;
+    const canPlay=f.state==="running"||f.state==="paused";
+    let course=displayedCourses.get(trip);
+    if(!course){course=fleetCourse(trip);displayedCourses.set(trip,course)}
+    const {table,km,days}=course[f.leg];
+    const i=Math.min(table.length-2,Math.floor(f.progress*(table.length-1)));
+    const speed=f.playing?(table[i+1]-table[i])*(table.length-1)*km/(days*86400):0;
+    const speedLabel=speed>29979?(speed/299792.458).toFixed(3)+" c":speed.toFixed(1)+" km/s";
+    const act=(toggle:boolean)=>{
+      const run=async ()=>{
+        if(!panel.open)await show(true);
+        const j=s?.jobs.find(v=>v.id===trip.id);
+        if(!panel.open||busy||!j||key!==s.owner+":"+j.id+":"+j.start)return;
+        if(!toggle)guideVessel(j.id);
+        else if(phase(j,clock())===f.state)await save({op:f.playing?"pause":"resume",n:j.id});
+      };
+      if(panel.open||!document.querySelector("dialog[open]"))void run();
+      else navigateFromIsland(run);
+    };
+    return {key,title:(vessel?.name??"")+" · "+(f.leg+1)+"/"+(trip.stops.length+1)+" "+loc(trip.to),
+      speed:canPlay?speedLabel+" · "+(trip.speed??1)+"×":
+        f.state==="arrival"?t("待结算","Pending"):t("待确认","Review"),
+      eta:durationLabel(f.left),paused:!f.playing,progress:f.progress,locate:()=>act(false),
+      toggle:canPlay?()=>act(true):undefined};
+  });
   const shipButton = document.getElementById("my-ship")!;
 
   shipButton.onclick = async () => {

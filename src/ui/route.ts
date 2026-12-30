@@ -1,6 +1,7 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
+import { navigateFromIsland, flightSource } from "./island-actions.ts";
 import { setupNavigation, guidance, saveGuidance } from "./route-navigation.ts";
 import { addCorridors, comparison, playFor, playbackDurations, playbackLeft, rankCorridors, rates } from "../core/route-guidance.ts";
 import { moonById } from "../data/solar.ts";
@@ -2135,6 +2136,19 @@ export function refreshText(): void {
 
 /** 绑定路线页。语言变化后整体重刷。 */
 export function initRoute(read:typeof readClearance): void {
+  flightSource("simulation",()=>{
+    if(!ui || !flight || !fstate || !flightActive() || sysTimer!==null || simulationBlocked())return;
+    const f=frameOf(fstate);
+    const key="simulation:"+fromId+":"+toId+":"+f.legIndex;
+    const follow=()=>{if(flightActive())locateSimulation()};
+    const action=(run:()=>void)=>navigateFromIsland(()=>{
+      if(flightActive()&&key==="simulation:"+fromId+":"+toId+":"+frameOf(fstate!).legIndex)run();
+    });
+    return {key,title:(running?t({zh:"模拟",en:"Sim"}):t({zh:"模拟暂停",en:"Paused"}))+" · "+ui.hudLeg.textContent,
+      speed:ui.hudSpeed.textContent??"",eta:navigation?.eta.textContent?.replace(/^(剩余|Wait) /,"")??"—",
+      progress:f.overall,paused:!running,locate:()=>action(follow),
+      toggle:paused=>action(()=>{if(paused){follow();if(!running)resumeFlight()}else pauseFlight()})};
+  });
   readClearance=read;
   const mapEl = document.querySelector<SVGSVGElement>("#map");
   const systemMapEl = document.querySelector<SVGSVGElement>("#system-map");

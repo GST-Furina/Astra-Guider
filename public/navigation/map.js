@@ -97,19 +97,33 @@ function goal(f){
  if(!s.mode)return box;
  if(s.mode===4)return cam;
  const r=s.r,q=f.f,ship=f.ship;
- const look=frame(r,advance(r,s.t,2,s.rate,s.cfg.policy)).f;
- const span=clamp(look-q,.025,.4);
+ // Estimate visible motion in real playback seconds, using the same clock
+ // that skips/caps transfer effects. Sample the bend, not just its endpoint.
+ const look=frame(r,advance(r,s.t,1.65,s.rate,s.cfg.policy)).f;
+ const span=clamp(look-q,.048,.36);
  const forward=r.at(q+span*.65),back=r.at(q-.013),lineA=Math.atan2(forward.y-back.y,forward.x-back.x);
- const turn=Math.abs(wrap(lineA-ship.heading));
- const zoomIn=blend(.66,1,q),depart=1-blend(.01,.23,q);
- let scale=2.1+depart*1.65+zoomIn*(s.scene===2?11:s.scene===1?1.3:3.35);
- scale*=1-.55*blend(.08,.33,span);
+ const points=[.22,.5,.8,1].map(k=>r.at(q+span*k));
+ const turn=Math.max(...points.map(p=>Math.abs(wrap(p.heading-ship.heading))));
+ const bend=blend(.14,1.15,turn),speed=blend(.06,.31,span);
+ const approach=clamp((1-q)*r.line.length/Math.max(1,dist(ship,r.at(1))),1,2);
+ const zoomIn=blend(.62,1,q)/approach,depart=1-blend(.01,.21,q);
+ let scale=2.45+depart*1.5+zoomIn*(s.scene===2?11:s.scene===1?2:4.1);
+ scale*=(1-.49*speed)*(1-.23*bend*(1-zoomIn));
  if(f.fx&&s.cfg.show==='map')scale=1.45;
- const a=s.mode===3?0:-PI/2-lineA;
+ const a=followYaw(s.mode,ship.heading,lineA);
  const tilt=s.mode===1?(s.cfg.tiltLock?s.cfg.angle:mix(s.cfg.angle,Math.min(15,s.cfg.angle),Math.max(zoomIn,blend(.08,.8,turn))))*rad:0;
  const y0=s.immersive?0:64,y1=H-(s.immersive?0:$('flight').offsetHeight+35);
  const y=s.mode===3?(y0+y1)/2:mix(y0,y1,s.cfg.anchor/100);
  let base=box.z*scale;
+ // Bound the projected look-ahead to the unobscured viewport. The actual
+ // camera zoom still obeys manual lock, zoom bias and free browsing.
+ for(const p of points){
+  const x=p.x-ship.x,y2=p.y-ship.y;
+  const u=x*Math.cos(a)-y2*Math.sin(a),v=x*Math.sin(a)+y2*Math.cos(a);
+  const room=v>0?y1-y:y-y0;
+  const bound=Math.min(W*.39/Math.max(1,Math.abs(u)),Math.max(32,room*.83)/Math.max(1,Math.abs(v)*Math.cos(tilt)));
+  base=Math.min(base,Math.max(box.z*.74,bound));
+ }
  if(s.scene===4&&q>.57){
   const target=scenes[4].bodies.find(b=>b.id===scenes[4].to);
   const reach=dist(ship,target)+target.r;
@@ -137,10 +151,12 @@ function moveCamera(f,dt,snap){
  if(snap||reduce&&state.mode===0)Object.assign(cam,g);
  else{
   const m=1-Math.exp(-dt*5.6),delta=wrap(g.a-cam.a);
-  cam.a+=clamp(delta*m,-dt*PI/3,dt*PI/3);
-  cam.tilt=mix(cam.tilt,g.tilt,m);
+  cam.a=state.mode===2?g.a:wrap(cam.a+clamp(delta*m,-dt*PI/3,dt*PI/3));
+  cam.tilt=state.mode===2?0:mix(cam.tilt,g.tilt,m);
   if(!state.mode||!state.cfg.auto||Math.abs(Math.log(g.z/cam.z))>.085||state.t>=state.r.total||state.scene===2&&f.f>.7)state.zoomTarget=g.z;
-  cam.z=Math.exp(mix(Math.log(cam.z),Math.log(state.zoomTarget||g.z),m));
+  const target=state.zoomTarget||g.z;
+  const response=state.mode&&state.cfg.auto?1-Math.exp(-dt*(target<cam.z?8.2:4.6)):m;
+  cam.z=Math.exp(mix(Math.log(cam.z),Math.log(target),response));
   for(const k of ['x','y','cx','cy'])cam[k]=mix(cam[k],g[k],m);
   // Cap ship lag even when a single frame spans multiple bends.
   if(state.mode){
@@ -322,8 +338,8 @@ function drawLine(r,selected,f){
  }
 }
 function drawShip(f){
- const p=project(f.ship),u=project({x:f.ship.x+Math.cos(f.ship.heading),y:f.ship.y+Math.sin(f.ship.heading)});
- const a=Math.atan2(u.y-p.y,u.x-p.x)+PI/2,occ=hitBodies.some(b=>b.kind!=='portal'&&b.kind!=='port'&&dist(b,p)<b.r);
+ const p=project(f.ship);
+ const a=screenBearing(f.ship,project)+PI/2,occ=hitBodies.some(b=>b.kind!=='portal'&&b.kind!=='port'&&dist(b,p)<b.r);
  const zoom=narrowPlan()?.64:state.active&&state.mode!==0?1.35:1;
  const fade=f.fx?1-blend(.1,.23,f.q)+blend(.77,.9,f.q):1;
  if(fade===0)return;
@@ -331,10 +347,35 @@ function drawShip(f){
  if(!state.active||state.mode===0){circle(0,0,21,'#0f4667ce');circle(0,0,21,'#6df2f6b0',true)}
  if(occ){circle(0,0,21,'#051a30a0');circle(0,0,23,'#aafaff',true);ctx.globalAlpha=.82}
  if(state.active&&state.t<state.r.total&&state.cfg.effects){
-  const trail=ctx.createLinearGradient(0,14,0,65);trail.addColorStop(0,'#c9faff');trail.addColorStop(.3,'#48eeffd9');trail.addColorStop(1,'#5a62ff00');
-  ctx.fillStyle=trail;ctx.beginPath();ctx.moveTo(-4,13);ctx.lineTo(0,62+5*Math.cos(time*18));ctx.lineTo(4,13);ctx.fill()
+  const throttle=reduce?.5:blend(0,.12,f.f)*(1-blend(.78,1,f.f));
+  const plume=17+throttle*(49+3*Math.cos(time*19));
+  const trail=ctx.createLinearGradient(0,14,0,plume);trail.addColorStop(0,'#c9faff');trail.addColorStop(.3,'#48eeffd9');trail.addColorStop(1,'#5a62ff00');
+  ctx.fillStyle=trail;ctx.beginPath();ctx.moveTo(-4,13);ctx.lineTo(0,plume);ctx.lineTo(4,13);ctx.fill();
+  if(!reduce&&f.f>.78){
+   const brake=Math.sin(PI*blend(.78,1,f.f));
+   for(const side of [-1,1]){
+    const x=side*8;halo(x,1,7*brake+.1,'#72f5ff');
+    path([{x,y:1},{x:x+side*5*brake,y:-15*brake}],'#9effff99',1.5);
+   }
+  }
  }
  ctx.shadowColor='#70edff';ctx.shadowBlur=7*quality();ctx.drawImage(images.ship,-14,-20,28,40);ctx.restore();
+}
+// The capture gate closes around the actual orbit-entry point, rather
+// than the moving planet sprite. A paused frame has no independent timer.
+function docking(f){
+ if(!state.active||!state.cfg.effects||f.fx||f.f<.79||state.mode===4)return;
+ const u=blend(.79,.995,f.f),p=project(state.r.at(1));
+ const r=reduce?27:mix(52,27,u);
+ ctx.save();ctx.translate(p.x,p.y);ctx.globalAlpha=blend(.79,.9,f.f)*.9;
+ if(!reduce)ctx.rotate((1-u)*.85);
+ for(let i=0;i<4;i++){
+  ctx.rotate(PI/2);
+  ctx.beginPath();ctx.arc(0,0,r,-.43,.43);
+  ctx.strokeStyle=u>.98?'#8bffda':'#cafaff';ctx.lineWidth=1.6;ctx.stroke();
+  path([{x:r+3,y:0},{x:r+9,y:0}],'#78efee',1.5);
+ }
+ ctx.restore();
 }
 function special(f){
  if(!state.active||!f.fx||state.mode===4||!state.cfg.effects)return;
@@ -359,8 +400,30 @@ function special(f){
    const pt=off=>({x:x+Math.cos(a+off*.026)*d*(1+.19*off),y:y+Math.sin(a+off*.025)*d*(1+.19*off)});
    path([pt(0),pt(1)],j%4?'#8fcaff96':'#ffd2a1ba',.28+1.55*l)
   }
-  if(f.worm)portal(x,y,z*(1+.28*Math.sin(v*PI)),v*11);
-  else for(let i=0;i<10;i++)circle(x,y,z*(.12+1.1*((v*3+i*.1)%1)),i%2?'#bea3ff':'#816aff',true);
+  if(f.worm){
+   // A curved field of light bends toward the photon ring at entry.
+   const size=z*(.84+.48*Math.sin(v*PI));
+   ctx.save();ctx.translate(x,y);ctx.rotate(v*.8);
+   for(let j=0;j<36*quality();j++){
+    const a=j*2.39996+v*PI,base=size*(.87+rnd()*.34);
+    ctx.beginPath();ctx.arc(0,0,base,a,a+.12+rnd()*.85);
+    ctx.strokeStyle=j%3?'#ffdc9877':'#b1efffb0';ctx.lineWidth=.6+rnd()*1.5;ctx.stroke();
+   }
+   ctx.restore();portal(x,y,size,v*11);
+  }else{
+   // Perspective rings converge toward a single exit point.
+   ctx.save();ctx.translate(x,y);ctx.rotate(v*.7);
+   for(let i=0;i<12;i++){
+    const d=(v*2.2+i/12)%1, radius=z*(.08+d*d*2.4);
+    ctx.globalAlpha=opacity*Math.sin(PI*d);
+    circle(0,0,radius,i%2?'#bba6ff':'#89f4ff',true);
+    for(let j=0;j<8;j++){
+     const a=j*TAU/8;
+     path([{x:Math.cos(a)*radius,y:Math.sin(a)*radius},{x:Math.cos(a)*radius*1.25,y:Math.sin(a)*radius*1.25}],'#ccdeff8c',1.4);
+    }
+   }
+   ctx.restore();
+  }
  }
  ctx.globalAlpha=.58*Math.max(0,1-Math.min(Math.abs(v-.23),Math.abs(v-.77))/.064);
  if(!reduce)halo(x,y,W*.65,'#f4fcff');
@@ -369,7 +432,7 @@ function special(f){
 function motionField(f){
  if(!state.active||!state.cfg.effects||reduce||f.fx||state.mode!==1)return;
  const rng=random(739),amount=blend(0,.16,f.f)*(1-blend(.78,.985,f.f));
- const angle=f.ship.heading+cam.a;
+ const angle=screenBearing(f.ship,project);
  for(let i=0;i<96*quality();i++){
   const seed=rng(),t=time*(18+seed*48),x=((rng()*W-t*Math.cos(angle))%W+W)%W,y=((rng()*H-t*Math.sin(angle))%H+H)%H;
   const l=amount*(1+seed**3*12);
@@ -415,7 +478,7 @@ function draw(f,dt,snap=false){
    hitRoutes.push({x:pos.x,y,w,index:r.index})
   }
  }
- labels();drawShip(f);special(f);
+ labels();traffic.paint(f);docking(f);drawShip(f);special(f);
  $('needle').style.transform='rotate('+cam.a+'rad)';
  $('scaleNum').textContent=(cam.z/fit().z).toFixed(2)+'×' + (state.mode===4?' · '+Math.round(wrap(cam.a)/rad)+'° / '+Math.round(cam.tilt/rad)+'°':'');
 }

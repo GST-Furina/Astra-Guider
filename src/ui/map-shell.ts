@@ -112,7 +112,7 @@ export function initMapShell(): void {
     document.addEventListener(type, wake, { passive: true });
   }
   document.addEventListener("keydown", e => {
-    if (document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open], #solar-view[open]")) return;
+    if ((e.target as Element)?.closest?.("#global-island") || document.querySelector("dialog[open]")) return;
     if (e.isComposing || e.keyCode === 229) {
       if (e.key === "Escape" || e.key === "Enter") e.stopPropagation();
       return;
@@ -125,12 +125,6 @@ export function initMapShell(): void {
     }
     wake();
     if (!home() && el("main").dataset.page !== "route") return;
-    if (e.ctrlKey && key === "k" && home()) {
-      e.preventDefault();
-      if (!el("#orders-pop").hidden) el("#orders-open").click();
-      el("#route-search").focus();
-      return;
-    }
     if (!el("#atlas-results").hidden) return;
     if (key === "escape" && !el("#orders-pop").hidden) {
       el("#orders-open").click();
@@ -149,6 +143,7 @@ export function initMapShell(): void {
       el("#immerse").click();
     }
   }, true);
+  document.addEventListener("astra:unlock", () => lock(false));
   initHome();
   wake();
 }

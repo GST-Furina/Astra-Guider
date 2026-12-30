@@ -72,13 +72,46 @@ function track(points,portal=false){
   }
  }
  knots.push(length);
+ // Blend unit tangents across sample boundaries, including the ±π seam.
+ // A paused frame and a reverse seek must give exactly the same pose.
+ for(let i=0;i<samples.length;i++){
+  const a=samples[Math.max(0,i-1)],b=samples[Math.min(i+1,samples.length-1)];
+  samples[i].heading=Math.atan2(b.y-a.y,b.x-a.x);
+ }
  function at(f){
   let lo=0,hi=samples.length-1,d=clamp(f)*length;
   while(hi-lo>1){let k=(hi+lo)>>1;if(samples[k].length<d)lo=k;else hi=k}
-  const a=samples[lo],b=samples[hi],v=(d-a.length)/(b.length-a.length);
-  return {x:mix(a.x,b.x,v),y:mix(a.y,b.y,v),heading:Math.atan2(b.y-a.y,b.x-a.x)};
+  const a=samples[lo],b=samples[hi],v=clamp((d-a.length)/(b.length-a.length||1));
+  return {x:mix(a.x,b.x,v),y:mix(a.y,b.y,v),heading:wrap(a.heading+wrap(b.heading-a.heading)*v)};
  }
  return {samples,knots:knots.map(x=>x/length),length,at};
+}
+// Rejoin the original approach without moving the ship at the decision
+// point. Progress remains the signed order's distance parameter.
+function bypassLine(line,side){
+ const point=f=>{
+  const p=line.at(f),q=clamp((f-.38)/.43);
+  const offset=side*line.length*.082*Math.sin(q*PI)**4;
+  return {...p,y:p.y+offset};
+ };
+ const at=f=>{
+  if(f<=.38||f>=.81)return line.at(f);
+  const a=point(f-.0001),b=point(f+.0001);
+  return {...point(f),heading:Math.atan2(b.y-a.y,b.x-a.x)};
+ };
+ return {...line,at,samples:line.samples.map(p=>({...at(p.length/line.length),length:p.length}))};
+}
+// Only the oblique camera can anticipate a turn. Never rotate the hull
+// toward a distant waypoint or derive its bearing from screen displacement.
+function followYaw(mode,heading,look){
+ if(mode===3)return 0;
+ const lead=mode===1?clamp(wrap(look-heading)*.35,-PI/20,PI/20):0;
+ return wrap(-PI/2-heading-lead);
+}
+function screenBearing(ship,projectPoint){
+ const p=projectPoint(ship);
+ const q=projectPoint({x:ship.x+Math.cos(ship.heading),y:ship.y+Math.sin(ship.heading)});
+ return Math.atan2(q.y-p.y,q.x-p.x);
 }
 const paceNames=['快速','标准','沉浸'];
 const rates=[.25,.5,1,2,5,10,50,100];
@@ -197,4 +230,4 @@ function rangeText(km){
  return Math.max(0,km).toFixed(0)+' 公里';
 }
 function clockText(s){let a=Math.ceil(Math.max(0,s)-1e-6);return Math.floor(a/60)+':'+String(a%60).padStart(2,'0')}
-if(typeof module!=='undefined')module.exports={route,frame,phase,duration,advance,remaining,scenes,rates,jupiterDistance,clockText,rangeText,satellite};
+if(typeof module!=='undefined')module.exports={track,bypassLine,followYaw,screenBearing,route,frame,phase,duration,advance,remaining,scenes,rates,jupiterDistance,clockText,rangeText,satellite};

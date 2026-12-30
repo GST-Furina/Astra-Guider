@@ -2,6 +2,12 @@
   margin: 0; padding: 0; border: 0; width: 100vw; max-width: none; height: 100vh; max-height: none;
   background: #040b18; overflow: hidden;
 }
+#solar-view[open] {background:transparent}
+#solar-view::backdrop {background:transparent}
+#solar-view.chart-loading iframe {opacity:0;scale:.62}
+@media(prefers-reduced-motion:no-preference) {
+  #solar-view iframe {transition:opacity .32s ease, scale .48s cubic-bezier(.2,.7,.18,1)}
+}
 #solar-view iframe, dialog.course-window iframe { width:100%; height:100%; display:block; border:none; }
 #home #solar-tools {
   position:absolute; left:clamp(14px,2.3vw,40px); top:clamp(14px,2.1vh,26px);

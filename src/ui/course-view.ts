@@ -1,5 +1,7 @@
-import { courseRates, drives, hostId, journey, profileOf, speedTable, type Profile } from "../core/solar-course.ts";
+import { courseRates, drives, hostId, journey, profileOf, speedTable, upcomingLanes, type Profile } from "../core/solar-course.ts";
 import { commander, validTrip } from "../core/itinerary.ts";
+import { fleetCourse, fleetPosition } from "../core/fleet-guidance";
+import { locationName, type Trip } from "../core/operations";
 import { loadAccount } from "../core/account.ts";
 import { owner } from "../core/captain.ts";
 import { loadNavigation } from "../core/navigation.ts";
@@ -11,6 +13,7 @@ export type LiveCourse = {
   pause:()=>void;
   resume:()=>void;
   rate:(rate:number)=>void;
+  divertLane:(leg:number,laneId:string,upcoming:boolean)=>boolean;
   live:()=>{leg:number;elapsed:number;playing:boolean;path:string[];profile:Profile} | null;
 };
 
@@ -26,11 +29,16 @@ export const localCatalogue = () => [
 
 // The iframe owns only the display and previews. It cannot set progress,
 // arrival, fuel or timestamps on a running order.
-export function openCourse(initial:string[], controller?:LiveCourse, demo=false) {
+export interface FleetGuide {
+  trip:()=>Trip|undefined;
+  clock:()=>number;
+  control:(op:"pause"|"resume"|"speed",rate?:number)=>void;
+}
+export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide) {
   const account=owner(), origin=initial[0];
   const dialog=document.createElement("dialog");
   dialog.className="course-window";
-  dialog.setAttribute("aria-label",controller?"正式航行导航":"模拟导航");
+  dialog.setAttribute("aria-label",fleet?"私舰导航":controller?"正式航行导航":"模拟导航");
   const frame=document.createElement("iframe");
   frame.title=dialog.ariaLabel!;
   frame.src="/navigation/index.html?course=1";
@@ -41,10 +49,28 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false)
   let finalFrame:object|undefined;
   const date=active?.profile.date??loadNavigation().simTimeMs??Date.now();
   let path=active?.path??initial, profile=active?.profile??profileOf({},date);
-  let locked=!!active, pending=false, finished=false, ready=false;
+  let locked=!!active||!!fleet, pending=false, finished=false, ready=false;
+  let fleetTimer=0;
+  const fleetTrip=fleet?.trip();
+  const fleetLegs=fleetTrip?fleetCourse(fleetTrip):[];
+  function syncFleet(){
+    const j=fleet?.trip();
+    if(!fleet || !j || owner()!==account || !dialog.open || j.id!==fleetTrip?.id){close();return}
+    const f=fleetPosition(j,fleet.clock());
+    send({type:"course-frame",leg:f.leg,elapsed:f.seconds,playing:f.playing,rate:f.rate,fleetState:f.state,wait:f.left});
+  }
   const acceptable=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=14&&v.every(x=>typeof x==="string")&&validTrip(v)
     && (!controller || v[0]===origin);
   const publish=()=>{
+    if(fleet && fleetTrip){
+      const p=fleetPosition(fleetTrip,fleet.clock());
+      send({type:"course-plan",fleet:true,profile:{...profile,rate:p.rate},path,variants:[fleetLegs],selected:fleetLegs,
+        locked:true,live:{leg:p.leg,elapsed:p.seconds,playing:p.playing}});
+      syncFleet();
+      clearInterval(fleetTimer);
+      fleetTimer=window.setInterval(syncFleet,50);
+      return;
+    }
     const live=controller?.live();
     if (live) {
       path=live.path;
@@ -56,15 +82,18 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false)
       const settings={...profile,variant,overrides:profile.overrides.map(o=>({...o,variant}))};
       return journey(path,settings).map(leg=>({...leg,table:speedTable(leg)}));
     });
-    send({type:"course-plan",profile,path,variants,selected,live,locked,finished});
+    const upcoming=live?upcomingLanes(path,profile,live.leg):[];
+    send({type:"course-plan",profile,path,variants,selected,live,locked,finished,upcoming});
   };
   function dispose(){
+    clearInterval(fleetTimer);
     window.removeEventListener("message",handle);
     dialog.remove();
     if(locked&&!finished)controller?.pause();
   }
   function close(){
     if(!pending && dialog.open)dialog.close();
+    if(!dialog.open)clearInterval(fleetTimer);
   }
   function handle(e:MessageEvent){
     if(e.source!==frame.contentWindow || e.origin!==location.origin || !dialog.open)return;
@@ -73,7 +102,11 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false)
     if(!msg||typeof msg!=="object")return;
     if(msg.type==="course-ready"){
       ready=true;
-      send({type:"course-init",list:localCatalogue(),drives,official:!!controller,demo,
+      const list=localCatalogue();
+      if(fleet)for(const id of new Set(initial))if(!list.some(b=>b.id===id)){
+        list.push({id,name:locationName(id),host:id,kind:"sun",radius:0,period:undefined});
+      }
+      send({type:"course-init",list,drives,official:!!controller,fleet:!!fleet,demo,
         captain:commander(loadAccount()),key:profileKey()});
       publish();
       if(finalFrame)send(finalFrame);
@@ -81,6 +114,7 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false)
     else if(!pending && !locked && msg.type==="course-plan" && acceptable(msg.path)){
       path=msg.path;
       profile={...profileOf(msg.profile),date};
+      delete profile.bypasses;
       publish();
     } else if(!pending && !locked && controller && msg.type==="course-start" && acceptable(path)){
       pending=true;
@@ -88,7 +122,22 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false)
         if(error)send({type:"course-error",error});
         else publish();
       }).catch(()=>send({type:"course-error",error:"启航失败，请检查订单和停靠点"})).finally(()=>pending=false);
+    } else if(fleet){
+      const j=fleet.trip();
+      if(!j)return;
+      const f=fleetPosition(j,fleet.clock());
+      if(f.state!=="paused"&&f.state!=="running")return;
+      if(msg.type==="course-toggle")fleet.control(f.playing?"pause":"resume");
+      if(msg.type==="course-rate"&&courseRates.includes(msg.rate))fleet.control("speed",msg.rate);
     } else if(controller && locked && !finished && !pending){
+      if(msg.type==="course-bypass"||msg.type==="course-lane"){
+        if(controller.divertLane(msg.leg,msg.laneId,msg.type==="course-lane")){
+          publish();
+          if(msg.type==="course-lane")send({type:"lane-changed",lane:msg.laneId});
+          else send({type:"bypass-confirmed"});
+        }
+        else send({type:"course-error",error:"已过分流点或订单状态变化，保持原航线"});
+      }
       if(msg.type==="course-toggle"){
         if(controller.live()?.playing)controller.pause();
         else controller.resume();

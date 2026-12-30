@@ -7,7 +7,78 @@ const directions = [-37,155,43,-112,-26,151,22,-149];
 const radii = [113,151,188,222,285,357,436,514];
 const chart = { x:0, y:0, angle:0, tilt:46*rad, zoom:1, inset:0 };
 let chosen = sun, compare = false, touch = null, request = 0, flight = null, hits = [];
-let timer, ready = false;
+let timer, ready = false, nearSystem='', bridge=false, atFloor=0, hoverBody=null;
+// A deterministic, schematic surface for bodies without published imagery.
+// Shade a hemisphere once per body. Never imply that a Moon photograph is
+// an observation of an extrasolar planet.
+function schematicGlobe(id){
+ let seed=37;
+ for(const ch of id)seed=(Math.imul(seed,31)+ch.charCodeAt(0))>>>0;
+ const tint=[[178,131,100],[167,170,185],[117,157,180],[182,163,133],[160,120,108]][seed%5];
+ const n=320,globe=surface(n),g=globe.getContext('2d'),img=g.createImageData(n,n);
+ const phase=(seed%997)*TAU/997;
+ const field=new Float32Array(128*128);
+ for(let i=0;i<field.length;i++){
+  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+  field[i]=seed/4294967296-.5;
+ }
+ const noise=(x,y)=>{
+  const a=Math.floor(x),b=Math.floor(y),i=(b&127)*128,j=((b+1)&127)*128;
+  const k=a&127,l=(a+1)&127,f=smooth(x-a);
+  return mix(mix(field[i+k],field[i+l],f),mix(field[j+k],field[j+l],f),smooth(y-b));
+ };
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const u=(x+.5)*2/n-1,v=(y+.5)*2/n-1,z=Math.sqrt(1-u*u-v*v);
+  if(!z)continue;
+  const a=Math.atan2(u,z)+phase,b=Math.asin(v);
+  let terrain=0;
+  for(let k=1;k<=32;k*=2)terrain+=noise(a*k*3,b*k*3)/Math.pow(k,.68);
+  const sun=Math.max(0,.62*z-.68*u-.38*v);
+  const tone=(.09+sun**.72)*(1+terrain*.54);
+  const i=(y*n+x)*4;
+  for(let c=0;c<3;c++)img.data[i+c]=tint[c]*tone+(1-z)**4*[28,44,64][c];
+  img.data[i+3]=255;
+ }
+ g.putImageData(img,0,0);
+ return globe;
+}
+function neighbour(data){
+ nearSystem=data.anchor.title;
+ document.body.dataset.system=nearSystem;
+ sun.nameZh=nearSystem;
+ for(const id of ['tools','trial','compare','official'])$(id).hidden=true;
+ $('measure-from').parentElement.hidden=true;
+ $('planets').ariaLabel='恒星系目标';
+ $('simulate').textContent='模拟规划';
+ solarTools.state.orbits=true;
+ solarBodies.set('sun',sun);
+ const bodies=[...data.near].sort((a,b)=>(a.orbitAu??Infinity)-(b.orbitAu??Infinity));
+ bodies.forEach((b,i)=>{
+  const r=bodies.length===1?235:mix(126,420,i/(bodies.length-1)),a=(i*137.508-32)*rad;
+  Object.assign(b,{x:r*Math.cos(a),y:r*Math.sin(a),r,moons:[],
+   category:b.fictional?'虚构设施':'系外行星 · 轨道示意',texture:b.fictional?'':'schematic'});
+  solarBodies.set(b.id,b);
+  const btn=document.createElement('button');
+  btn.dataset.planet=b.id;btn.textContent=b.nameZh;btn.onclick=()=>focusBody(b);
+  $('planets').append(btn);
+ });
+}
+function enterChart(a){
+ bridge=true;
+ const d=dimensions();
+ const goal={x:0,y:0,zoom:1,tilt:46*rad,angle:a.angle,inset:0};
+ Object.assign(chart,{zoom:.15,angle:a.angle,tilt:clamp(a.tilt,0,1.1)});
+ const v=vector(a.x-d.x,a.y-d.y,dimensions());
+ chart.x=-v.x;chart.y=-v.y;
+ travel(goal);
+}
+function zoomContext(){
+ if(!ready||compare||!$('details').hidden)return;
+ const n=hoverBody;
+ const host=n?.planet?solarBodies.get(n.planet):null;
+ $('area').textContent=n && chart.zoom>2.2 ? (host?host.nameZh+' / ':'')+n.nameZh :
+  nearSystem?(solarBodies.size-1)+' 个目标':$('planets').children.length+' 行星 · '+Array.from(solarBodies.values()).filter(o=>o.planet).length+' 卫星';
+}
 const send = type => parent.postMessage({type,id:chosen.id},location.origin);
 function announce(text){
  clearTimeout(timer); $('message').hidden=false; $('message').textContent=text;
@@ -51,6 +122,7 @@ function drawGlobe(c,id,x,y,r){
   c.restore();
  };
  if(id==='saturn')rings(false);
+ if(nearSystem&&!sprites[id])sprites[id]=schematicGlobe(id);
  const img=sprites[id]||sprites.moon;
  c.drawImage(img,x-r,y-r,2*r,2*r);
  if(id==='saturn')rings(true);
@@ -76,6 +148,22 @@ function zoomBy(scale,x,y){
  const d=dimensions(),a=vector((x??d.x)-d.x,(y??d.y)-d.y,d);
  const old=chart.zoom;
  chart.zoom=clamp(old*scale,.05,1024);
+ const floor=bridge?.22:.05;
+ if(scale<1&&old<=floor+.00001&&atFloor&&performance.now()-atFloor>260&&!solarTools.measuring()){
+  send('chart-close');return;
+ }
+ if(scale<1&&chart.zoom<=floor){
+  chart.zoom=floor;
+  if(!atFloor)atFloor=performance.now();
+ }else atFloor=0;
+ const target=atPoint(x??d.x,y??d.y)?.b;
+ if(target&&scale>1)hoverBody=target;
+ if(chart.zoom<3.2&&hoverBody?.planet)hoverBody=solarBodies.get(hoverBody.planet);
+ if(chart.zoom<2.2&&chosen!==sun){
+  chosen=sun;$('details').hidden=true;chart.inset=0;
+  for(const btn of $('planets').children)btn.setAttribute('aria-current','false');
+ }
+ zoomContext();
  const fraction=1-old/chart.zoom;
  chart.x+=a.x*fraction;chart.y+=a.y*fraction;
  requestPaint();
@@ -115,7 +203,7 @@ function paint(now){
   ctx.strokeStyle=color;
   ctx.beginPath();ctx.ellipse(center.x,center.y,r,r*d.tilt,0,0,TAU);ctx.stroke();
  };
- solarTools.paint(d);
+ if(!nearSystem)solarTools.paint(d);
  const o=screen(sun,d);
  const limit=Math.min(W-chart.inset,H);
  const sunR=clamp(37*sc*chart.zoom**.51,3,limit*.38);
@@ -137,7 +225,7 @@ function paint(now){
    const major=b.radiusKm>400;
    if(solarTools.state.orbits&&(sel||major||chart.zoom>17))rings.push([near,b.r*d.k,sel?'#5ef2cf82':major?'#92c3f038':'#839ed619']);
   }else if(b!==sun){
-   size=clamp(11*sc*(b.radiusKm/6371)**.46*chart.zoom**.43,2,limit*.3);
+   size=clamp(11*sc*((b.radiusKm||6371)/6371)**.46*chart.zoom**.43,2,limit*.3);
    if(sel&&b.moons.length<=2){
     const focus=b.id==='earth'?1.85:b.id==='mars'?1.65:2.4;
     size=Math.min(limit*.29,size*mix(1,focus,blend(2,7,chart.zoom)));
@@ -160,7 +248,7 @@ function paint(now){
    g.addColorStop(.45,b===sun?'#ff813829':'#4184ff0c');g.addColorStop(1,'#315bce00');
    ctx.fillStyle=g;ctx.fillRect(x-r*glow,y-r*glow,2*r*glow,2*r*glow);
   }
-  if(b.extra&&!b.radiusKm)solarTools.marker(b,x,y,r);
+  if(b.extra&&!b.radiusKm||nearSystem&&b.fictional)solarTools.marker(b,x,y,r);
   else if(!b.planet||r>=4)drawGlobe(ctx,b.id,x,y,r);
   else circle(x,y,r,b.days<0?'#9db7dc':'#d4eaff');
   if(sel&&b!==sun){
@@ -173,7 +261,7 @@ function paint(now){
   hits.push({x,y,r:Math.max(7,r),b});
  }
  drawLabels(visible);
- solarTools.foreground(d,visible);
+ if(!nearSystem)solarTools.foreground(d,visible);
  $('scale').textContent=chart.zoom.toFixed(2)+'×';
  $('angles').textContent=Math.round(chart.angle/rad)+'° / '+Math.round(chart.tilt/rad)+'°';
  $('needle').style.transform='rotate('+chart.angle+'rad)';
@@ -254,15 +342,21 @@ function showList(){
 }
 function focusBody(b){
  if(!ready)return;
+ atFloor=0;hoverBody=b===sun?null:b;
  const same=(b.planet||b.id)===(chosen.planet||chosen.id);
  chosen=b;
- solarTools.onFocus(b);
+ if(!nearSystem)solarTools.onFocus(b);
+ else $('provenance').textContent=b.fictional?'虚构设施 · 位置示意':'轨道压缩 · 方位、外观与大小示意';
  selectCompare(false);
  if(!same)$('query').value='';
  const host=b.planet?solarBodies.get(b.planet):b;
  $('details').hidden=b===sun;
  $('area').textContent=b===sun?'8 行星 · '+Array.from(solarBodies.values()).filter(o=>o.planet).length+' 卫星':(b.planet?host.nameZh+' / ':'')+b.nameZh;
  for(const btn of $('planets').children)btn.setAttribute('aria-current',String(btn.dataset.planet===host.id));
+ if(nearSystem){
+  $('caption').textContent=nearSystem+' · 轨道压缩，位置、外观与大小示意';
+  if(b===sun)zoomContext();
+ }
  if(b===sun){travel({x:0,y:0,zoom:1,angle:0,tilt:46*rad,inset:0});return}
  $('kind').textContent=b.category||(b.fictional?'太阳系  /  站点':b.planet?host.nameZh+'  /  天然卫星':'太阳系  /  行星');
  const en=document.createElement('span'); en.textContent=b.nameEn;
@@ -272,6 +366,11 @@ function focusBody(b){
  if(b.planet)rows.push(['轨道半长轴',km(b.axisKm)],['公转周期',Math.abs(b.days)+' 天 · '+(b.days<0?'逆行':'顺行')]);
  else if(b.offset)rows.push(['距地球约',km(Math.abs(b.offset))]);
  else if(b.id==='home')rows.push(['距木星约','265,000 km']);
+ else if(nearSystem){
+  if(b.orbitAu)rows.push(['轨道半长轴',b.orbitAu+' AU']);
+  if(b.periodDays)rows.push(['公转周期',b.periodDays+' 天']);
+  if(b.fictional)rows.push(['类别',b.kind==='supply'?'补给站':'空间站']);
+ }
  else rows.push([b.landmark?'平均日距约':'轨道半长轴',b.orbitAu+' AU']);
  $('stats').replaceChildren();
  for(const [title,value] of rows){
@@ -364,9 +463,13 @@ window.addEventListener('message',async e=>{
  if(e.data?.type!=='catalogue'||ready)return;
  try{
   await prepare();
-  resize();catalogue(e.data);solarTools.init(e.data);
+  resize();
+  if(e.data.near)neighbour(e.data);
+  else {catalogue(e.data);solarTools.init(e.data)}
   ready=true;$('message').hidden=true;
   focusBody(solarBodies.get(e.data.start)||sun);
+  if(e.data.anchor)enterChart(e.data.anchor);
+  requestAnimationFrame(()=>send('chart-visible'));
   window.onresize=()=>{
    resize();
    if(!$('details').hidden)chart.inset=$('details').getBoundingClientRect().right+10;

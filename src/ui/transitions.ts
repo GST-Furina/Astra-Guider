@@ -172,7 +172,6 @@ function returnToSky(main:HTMLElement){
   if(!motion.quick){
     const reveal=(el:Element,y:number,start:number)=>run(el,motion.space
       ? [{opacity:0,translate:"0 "+y+"px"},{opacity:1,translate:"0 0"}] : fade,1,start);
-    reveal(main.querySelector(".home-top")!,-5,.17);
     reveal(main.querySelector("#liquid-dock")!,7,.23);
   }
   const sky=run(map.querySelector(".star-field")!,[{opacity:system?0:.47},{opacity:1}],1,0,"cubic-bezier(.2,.45,.25,1)");

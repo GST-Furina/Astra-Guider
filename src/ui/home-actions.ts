@@ -23,7 +23,8 @@ export interface Action {
 }
 let snapshot: State | undefined,
   version = 0;
-const current = () => (snapshot?.owner === owner() ? snapshot : undefined);
+export const operationSnapshot = () => (snapshot?.owner === owner() ? snapshot : undefined);
+const current = operationSnapshot;
 // The first read of an old profile can precede assignment of persistent asset IDs.
 const vesselKey = (v:State["fleet"][number], i:number) =>
   v.asset ?? (v.serial ? "legacy:" + v.serial : "legacy-index:" + i);
@@ -274,12 +275,9 @@ export function homeActions() {
   return items;
 }
 export function runAction(id: string) {
-  if (
-    document.querySelector("dialog[open]") ||
-    document.body.classList.contains("locked") ||
-    !node("home").classList.contains("on")
-  )
-    return;
+  if (document.querySelector("dialog[open]") && !["orders","saved","lang"].includes(id)) return;
+  if (!node("home").classList.contains("on") && ["map","explore","projection","restore","immerse"].includes(id))
+    document.querySelector<HTMLButtonElement>('[data-p="home"]')?.click();
   homeActions()
     .find((a) => a.id === id)
     ?.run();

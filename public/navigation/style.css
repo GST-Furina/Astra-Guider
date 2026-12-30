@@ -39,6 +39,8 @@ aside{position:fixed;right:var(--pad);bottom:96px;gap:12px;flex-direction:column
 #menu p{font-size:12px;color:#b5c9e0;white-space:pre-line;padding:8px 10px;line-height:1.75}
 #bodyInfo{position:fixed;width:218px;padding:14px;z-index:3}#bodyInfo p{color:#b6c8dd;font-size:12px;margin:5px 0 10px}#bodyInfo>button{color:var(--teal);font-size:13px;margin-right:18px}
 #instruction{position:fixed;left:var(--pad);top:var(--top);display:flex;align-items:center;padding:14px 19px;gap:16px;max-width:400px}
+#lane-advice{display:block;margin-top:8px;color:#ffc47e;background:#ffae4915;border:1px solid #ffc47e55;padding:5px 10px;border-radius:12px;font-size:12px}
+#lane-advice[data-level="clear"]{color:#72ffe2;background:#1abc9c13;border-color:#72ffe253;opacity:1}
 #instruction h2{font-size:20px;margin:2px 0}#cue{color:#b7c8da;font-size:12px}#maneuver{color:var(--teal)}#maneuver svg{width:38px;height:38px}
 #flight{position:fixed;left:50%;bottom:25px;transform:translateX(-50%);width:min(555px,calc(100vw - 266px));padding:14px 20px 12px;border-radius:19px}
 .readings{justify-content:space-between;gap:8px}.readings b,.readings strong{display:block;font-size:17px}.readings strong{color:var(--teal);font-size:21px}.readings>div{display:grid;gap:2px}.readings button,.controls button{font-size:13px;border:1px solid var(--edge);border-radius:10px;padding:6px 10px;gap:4px}.readings svg,.controls svg{width:16px;height:16px}.scrub{height:22px;position:relative;display:flex;align-items:center;margin:5px 0}
@@ -54,7 +56,8 @@ body.immersive>:is(header,#flight,#planner,#collapse,.note,#viewbar,#scale,aside
 header{top:12px}.brand{font-size:17px}.brand svg{width:36px}.brand em{display:none}
 .panel{padding:15px;max-height:calc(100vh - var(--top) - 39px)}
 #endpoints{padding:6px 12px;margin:9px 0}#endpoints span:nth-child(2){grid-template-rows:26px 26px;gap:5px}.trail{height:31px}.sub{margin-bottom:4px}.route{padding:8px 12px;gap:3px}#routes{gap:7px}.primary{margin-top:11px;height:41px}#preview{margin-top:4px;height:23px}.note{bottom:11px}
-#flight{padding:10px 14px;bottom:14px;width:min(510px,calc(100vw - 310px))}#instruction{padding:10px 14px;gap:12px}#instruction h2{font-size:17px}
+#flight{padding:10px 14px;bottom:14px;width:min(510px,calc(100vw - 310px))}#instruction{padding:10px 14px;gap:12px}
+#instruction h2{font-size:17px}
 #viewbar,.running #viewbar{bottom:14px}.controls{gap:6px}.zoom button{height:36px;width:36px}aside{bottom:76px;gap:8px}.running aside{bottom:117px}#compass{width:42px;height:42px}#viewbar button{height:38px}
 }
 @media(max-height:580px){
@@ -63,4 +66,12 @@ header{top:12px}.brand{font-size:17px}.brand svg{width:36px}.brand em{display:no
 }
 @media(max-width:900px){#flight{width:calc(100vw - 290px)}.note span,#sector{display:none}#elapsed{font-size:11px}#viewbar button{padding:0 8px}.running #resume{bottom:50px}.readings b{font-size:14px}}
 @media(max-width:740px){:root{--pad:10px;--pane:258px}.brand span,.brand b,.bar span,#elapsed,#skip span,.note,#scale{display:none}.bar button{min-width:30px;padding:4px}#island{left:40%;padding:0 10px}.running #viewbar{bottom:147px}.running aside{bottom:244px}#flight{width:calc(100vw - 16px)}#instruction{left:8px}#viewbar button{font-size:12px}#planner{max-height:calc(100vh - 120px)}.controls{justify-content:space-between}}
+@media(max-width:980px){
+ body[data-flight-strip] #instruction{top:136px}
+}
+@media(max-width:760px){
+ body[data-flight-strip] #instruction{top:180px;max-width:calc(100vw - 78px);padding:6px 10px}
+ body[data-flight-strip] #instruction h2{font-size:15px}
+ body[data-flight-strip] #cue{display:none}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

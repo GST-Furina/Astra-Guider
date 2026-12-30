@@ -1,3 +1,4 @@
+import { navigateFromIsland } from "./island-actions.ts";
 import { byId, canPlan, context, fact, name, publicSummary, searchAtlas, type AtlasObject } from "../core/atlas-search.ts";
 import { loadAccount } from "../core/account.ts";
 import { readStored, writeStored } from "../core/store.ts";
@@ -44,6 +45,7 @@ export function initSearchBar(): void {
   input.setAttribute("aria-controls", pane.id);
   input.setAttribute("aria-expanded", "false");
   function open() {
+    document.dispatchEvent(new Event("astra:island-open"));
     shell.classList.add("expanded");
     dismiss.hidden = pane.hidden = false;
     input.setAttribute("aria-expanded", "true");
@@ -64,6 +66,9 @@ export function initSearchBar(): void {
   }
   function plan(o: AtlasObject, origin = false, replace = false) {
     if (!canPlan(o)) return;
+    navigateFromIsland(() => applyPlan(o, origin, replace));
+  }
+  function applyPlan(o: AtlasObject, origin: boolean, replace: boolean) {
     const state = planFromSearch(o.starId, o.role === "body" ? o.id : "", origin, replace);
     if (state === "ok") {
       close();
@@ -72,6 +77,7 @@ export function initSearchBar(): void {
       document.getElementById("panel-toggle")!.focus({ preventScroll: true });
       return;
     }
+    if (pane.hidden) detail(o, false);
     pane.querySelector(".route-notice")?.remove();
     const note = document.createElement("div");
     note.className = "route-notice";
@@ -145,15 +151,19 @@ export function initSearchBar(): void {
       actions.append(save, button(l("分享预览", "Share preview"), () => { sharing = true; detail(o, false); }));
       if (o.starId === "sun" && (o.role === "star" || o.role === "body") && !o.fictional) {
         actions.append(button(l("太阳系近景", "Solar System"), () => {
-          close();
-          document.dispatchEvent(new CustomEvent("astra:chart", { detail: o.id }));
+          navigateFromIsland(() => {
+            close();
+            document.dispatchEvent(new CustomEvent("astra:chart", { detail: o.id }));
+          });
         }));
       }
       if (o.role === "star") actions.append(button(l("设为模拟起点", "Simulation origin"), () => plan(o, true)));
       if (o.role === "port" || (o.role === "body" && o.starId === "sun")) {
         actions.append(button(l("正式规划", "Official route"), () => {
-          close();
-          document.dispatchEvent(new CustomEvent("astra:solar", { detail: o.id }));
+          navigateFromIsland(() => {
+            close();
+            document.dispatchEvent(new CustomEvent("astra:solar", { detail: o.id }));
+          });
         }));
       }
       if (canPlan(o)) actions.append(button(l("模拟规划", "Plan simulation"), () => plan(o), "atlas-plan"));
@@ -211,7 +221,11 @@ export function initSearchBar(): void {
       const row = document.createElement("div");
       row.className = "atlas-row home-command";
       row.dataset.command = a.id;
-      const launch = button("", () => { close(); runAction(a.id); }, "inspect-object");
+      const launch = button("", () => {
+        const run = () => { close(); runAction(a.id); };
+        if (["orders","saved","lang"].includes(a.id)) run();
+        else navigateFromIsland(run);
+      }, "inspect-object");
       launch.append(text("strong", label(a.zh,a.en)), text("small",label(a.en,a.zh)));
       row.append(launch);
       links.append(row);
@@ -257,7 +271,7 @@ export function initSearchBar(): void {
     if (sharing && selected) { sharing = false; detail(selected, false); }
     else close();
   }, true);
-  document.addEventListener("pointerdown", e => { if (!shell.contains(e.target as Node)) close(); }, true);
+  document.addEventListener("pointerdown", e => { if (!shell.contains(e.target as Node) && !(e.target as Element).closest("#island-leave")) close(); }, true);
   document.addEventListener("astra:page", close);
   document.addEventListener("astra:inspect", e => {
     const item = byId.get((e as CustomEvent<string>).detail);

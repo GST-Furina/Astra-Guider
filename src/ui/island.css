@@ -1,0 +1,257 @@
+#global-island .home-top:not(.expanded) #searchbar {
+  gap: 8px;
+  height: 46px;
+  padding: 0 8px;
+  cursor:
+    url(/atlas/astra-pointer.svg) 3 2,
+    auto;
+}
+#global-island .home-top:not(.expanded) #route-search {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+#global-island .expanded #island-brand,
+#global-island .expanded #orders-open {
+  display: none;
+}
+#global-island #island-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: white;
+  white-space: nowrap;
+  font: 600 14px system-ui;
+}
+#island-brand span {
+  font: 12px system-ui;
+  color: var(--mute);
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#global-island #searchbar #orders-open {
+  position: relative;
+  inset: auto;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  padding: 5px;
+  border: none;
+  background: #ffffff10;
+  box-shadow: none;
+  backdrop-filter: none;
+  border-radius: 50%;
+  pointer-events: auto;
+}
+#global-island #orders-open img {
+  width: 20px;
+}
+#global-island #orders-badge {
+  top: -4px;
+  right: -5px;
+}
+#global-island #orders-pop {
+  top: calc(100% + 8px);
+  bottom: auto;
+  max-height: min(390px, calc(100dvh - 135px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 13;
+  width:min(380px,94vw);
+}
+#global-island #orders-pop .orders-tab {
+  flex:auto;
+  padding:6px 7px;
+  margin:0;
+  white-space:nowrap;
+  font:13px system-ui;
+}
+#global-island .home-command .inspect-object {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#global-island .home-command strong {
+  color: #9af4ea;
+}
+#global-island .home-command small {
+  margin-left: auto;
+}
+#global-island #island-energy {
+  position:absolute;
+  left:calc(100% + 12px);
+  top:6px;
+  height:36px;
+  padding:0 13px;
+  background:var(--glass);
+  backdrop-filter:blur(15px) saturate(1.2);
+  border:var(--edge);
+  border-radius:22px;
+  font:500 12px system-ui;
+  white-space:nowrap;
+  pointer-events:auto;
+  color:var(--go);
+  box-shadow:inset 0 1px 1px #ffffff35,0 3px 14px #03132712;
+}
+#global-island #island-energy.low {
+  background:#472513;
+  color:#ffe0a3;
+  border-color:#f8b246a6;
+}
+html[data-theme=light] #global-island #island-energy.low {
+  color:#7d3205;
+  background:#fff2da;
+  border-color:#d79a4a;
+}
+#global-island #island-energy.low::before { content:"!"; margin-right:7px; font-weight:800 }
+#global-island #island-energy:hover { border-color:currentColor }
+#global-island .expanded #island-energy { display:none }
+@media (max-width: 780px) {
+  #global-island #island-energy { left:50%; transform:translateX(-50%); top:54px; height:30px }
+}
+
+/* A manual top-layer popover stays in the active dialog's focus scope. */
+body:has(#boot) #global-island {visibility:hidden}
+#global-island {
+  position:fixed;
+  inset:clamp(8px,1.6vh,18px) 0 auto;
+  width:fit-content;
+  max-width:calc(100vw - 16px);
+  height:auto;
+  padding:0;
+  margin:0 auto;
+  overflow:visible;
+  background:none;
+  border:none;
+  color:var(--ink);
+  font:14px/1.4 system-ui,sans-serif;
+  letter-spacing:normal;
+  text-align:left;
+  pointer-events:auto;
+}
+#global-island .home-top {
+  width:min(372px,calc(100vw - 20px));
+  max-width:none;
+  gap:0;
+}
+#global-island .home-top.expanded {
+  width:min(590px,calc(100vw - 20px));
+  border-radius:24px;
+  border:var(--edge);
+  background:var(--glass);
+  box-shadow:0 12px 32px #0004;
+  backdrop-filter:blur(20px);
+}
+#global-island .home-top #searchbar {position:relative; border-radius:24px}
+#global-island #searchbar kbd,
+#global-island .home-top:not(.expanded) .searchbar-icon,
+#global-island:has(#orders-pop:not([hidden])) #island-energy {display:none}
+#global-island #searchbar .searchbar-icon {
+  width:19px; height:19px; position:static; stroke:var(--mute);
+}
+#global-island #route-search {
+  min-width:0;flex:1; margin:0; padding:0; background:none; border:none;
+  font:15px system-ui; color:var(--ink);
+}
+#global-island #searchbar #island-toggle, #global-island #searchbar #island-context {
+  display:flex;align-items:center;justify-content:center;
+  width:auto;height:34px;margin:0; padding:0 5px; gap:5px;
+  border:none; border-radius:19px; background:none;
+  font:500 13px system-ui;cursor:pointer; color:var(--ink);
+}
+#global-island #searchbar #island-context {display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#global-island:not([data-compact]) #searchbar #island-context {display:none}
+#global-island #searchbar #island-toggle {flex:none}
+#global-island #searchbar button {margin:0; min-height:0}
+#global-island .expanded #atlas-close {min-height:34px}
+#global-island #island-toggle img {width:24px;height:24px}
+html[data-theme=light] #global-island #island-toggle img {filter:brightness(.62) saturate(1.5)}
+#global-island #island-toggle i {
+  width:7px;height:7px;border:solid currentColor;border-width:1.6px 1.6px 0 0;
+  transform:translateY(2px) rotate(-45deg);
+}
+#global-island[data-compact] #island-toggle i {transform:translateY(-2px) rotate(135deg)}
+#global-island #searchbar :is(#island-context,#island-toggle,#orders-open):hover {background:var(--tint)}
+#global-island[data-compact] .home-top {width:max-content;max-width:min(360px,calc(100vw - 260px))}
+#global-island[data-compact] .home-top:not(.expanded) #searchbar {
+  gap:2px; height:37px; padding:0 7px; max-width:100%;
+}
+#global-island[data-compact] #searchbar > :not(#island-toggle,#island-context),
+#global-island[data-compact] #island-energy {display:none}
+#global-island[data-compact]:has(#orders-badge:not([hidden]),#island-energy.low:not([hidden]),#island-resume:not([hidden])) #island-toggle::before {
+  content:""; position:absolute;top:3px;left:8px;width:7px;height:7px;
+  border-radius:50%;background:#ffc268;box-shadow:0 0 0 2px var(--panel);
+}
+#global-island #island-leave {
+  position:absolute; inset:0 auto auto 50%; transform:translateX(-50%);
+  border:var(--edge);border-radius:20px;background:var(--panel); color:var(--ink);
+  padding:14px;box-shadow:0 8px 32px #0005;
+  display:flex; align-items:center; gap:8px; width:min(430px,calc(100vw - 20px));
+}
+#global-island #island-leave button {
+  flex:none; background:var(--tint); border:none; border-radius:18px; color:var(--ink);
+  padding:8px 12px; font:500 13px system-ui;
+}
+#global-island #island-leave #island-continue {background:var(--go);color:var(--panel)}
+#global-island :focus-visible:not(input) {outline:2px solid var(--go);outline-offset:2px}
+#global-island [hidden] {display:none!important}
+#global-island #atlas-results {max-height:min(58vh,480px)}
+@media (max-width:760px) {
+  #global-island:not([data-compact],[data-view="home"],[data-view="ops14"]) {top:60px}
+  #global-island #island-context span {display:none}
+  #global-island[data-compact] .home-top {max-width:max(60px,calc(100vw - 300px))}
+}
+@media (max-width:440px) {
+  #global-island[data-compact] #searchbar #island-context {display:none}
+}
+#global-island #island-flight {
+  position:absolute; left:0; right:0; top:calc(100% + 6px);
+  display:flex; align-items:center; gap:6px; padding:10px 12px 12px 16px;
+  background:var(--glass); border:var(--edge); color:var(--ink);
+  border-radius:20px; overflow:hidden; backdrop-filter:blur(22px);
+  box-shadow:0 8px 26px #06112625; font-variant-numeric:tabular-nums;
+}
+#global-island #island-flight div {flex:1;min-width:0}
+#global-island #island-flight :is(strong,small) {
+  display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px
+}
+#global-island #island-flight small {font-size:12px;color:var(--mute);margin-top:3px}
+#global-island #island-flight button {
+  height:34px; min-height:0; padding:0 11px; margin:0; color:var(--ink);
+  border:var(--edge); border-radius:18px; font:500 13px system-ui; background:var(--tint)
+}
+#global-island #island-flight #island-locate {background:var(--go);color:var(--panel)}
+#global-island #island-flight progress {
+  position:absolute;inset:auto 14px 0; height:4px;width:calc(100% - 28px); margin:0;appearance:none;
+}
+#global-island #island-flight progress::-webkit-progress-value {background:var(--go)}
+#global-island #island-flight progress::-webkit-progress-bar {background:var(--tint)}
+#global-island[data-compact] #island-flight,
+#global-island:has(.expanded,#orders-pop:not([hidden]),#island-leave:not([hidden])) #island-flight {display:none}
+#global-island[data-compact]:has(#island-flight:not([hidden])) #island-toggle::before {
+  content:"";position:absolute;top:3px;left:7px;border-radius:50%;width:7px;height:7px;
+  background:#2ae4bd;box-shadow:0 0 0 2px var(--panel)
+}
+@media(max-width:780px) {
+ #global-island:has(#island-flight:not([hidden])) #island-energy {top:124px}
+}
+/* Keep the route panel's fold and fit buttons reachable in narrow windows. */
+@media (min-width:761px) and (max-width:1080px) {
+  #global-island[data-view="route"][data-compact] {left:36vw}
+}
+@media (max-width:760px) {
+  #global-island[data-view="route"][data-compact] {left:auto;right:6px}
+}
+@media (max-width:980px) {
+  #ops14[open]:has(#global-island) .opsh {padding-top:38px}
+}
+#harbor #global-island #searchbar .searchbar-icon {background:none}

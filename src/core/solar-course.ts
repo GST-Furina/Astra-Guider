@@ -14,6 +14,8 @@ export type Profile = {
   drive: number;
   pace: number;
   rate: number;
+  /** Legs with a confirmed local bypass. Never replaces a station. */
+  bypasses?:number[];
   /** Per-leg propulsion and lane settings. Omitted legs inherit the defaults. */
   overrides: {leg:number; drive:number; variant:number}[];
 };
@@ -24,6 +26,7 @@ export function profileOf(data:unknown, date=Date.now()):Profile {
     date: typeof p.date==="number" && p.date>0 && p.date<Date.UTC(3000,0,1) ? p.date : date,
     pace:index(p.pace,3,1), variant:index(p.variant,3), drive:index(p.drive,4),
     rate:typeof p.rate==="number" && courseRates.includes(p.rate) ? p.rate : 1,
+    ...(Array.isArray(p.bypasses)?{bypasses:[...new Set(p.bypasses.filter(i=>Number.isInteger(i)&&i>=0&&i<13))]}:{}),
     overrides:Array.isArray(p.overrides) ? p.overrides.slice(0,13)
       .filter(x=>x && Number.isInteger(x.leg) && x.leg>=0 && x.leg<13)
       .map(x=>({leg:x.leg,drive:index(x.drive,4),variant:index(x.variant,3)})) : []
@@ -81,7 +84,12 @@ export function courseOptions(from:string,to:string,p:Profile,leg=0,start=p.date
     const fuel=Math.round((12+34*Math.pow(km/384400,.43))*[1,.82,1.24][variant]*propellantFactor);
     const power=+(Math.max(.001,.008*Math.sqrt(km/384400))*powerFactor*[1,.84,1.18][variant]).toFixed(4);
     const laneId=(local?"L":"S")+String((seed%300)*3+variant+1).padStart(3,"0");
+    // A repeatable, local traffic window. Pausing, changing FPS and
+    // reopening an order cannot re-roll a more convenient forecast.
+    const draw=hash(laneId+"|"+seed+"|"+variant)%100;
+    const warning=draw<(local?3:7)?2:draw<(local?9:21)||density>.965?1:0;
     return {from,to,variant,drive,start,days,km,seconds,fuel,power,lane,laneId,congestion,risk,
+      warning, bypassed:!!warning&&!!p.bypasses?.includes(leg),
       fromName:name(from),toName:name(to),local,seed,driveName:drives[drive],density};
   });
 }
@@ -95,6 +103,24 @@ export function journey(path:string[],p:Profile){
     return leg;
   });
 }
+// Only unflown legs may change. Use the planned handover epoch, not wall time.
+export function upcomingLanes(path:string[],profile:Profile,current:number) {
+  const i=current+1;
+  if(!Number.isInteger(current)||current<0||i>=path.length-1)return [];
+  const next=journey(path,profile)[i];
+  const options=courseOptions(next.from,next.to,profile,i,next.start);
+  return options.sort((a,b)=>a.warning-b.warning||Number(a.congestion==="缓行")-Number(b.congestion==="缓行")||a.risk-b.risk);
+}
+
+export function changeNextLane(path:string[],profile:Profile,current:number,laneId:string) {
+  const leg=current+1;
+  const row=upcomingLanes(path,profile,current).find(r=>r.laneId===laneId);
+  const drive=profile.overrides.find(o=>o.leg===leg)?.drive??profile.drive;
+  if(!row||row.variant===journey(path,profile)[leg].variant)return;
+  const overrides=[...profile.overrides.filter(o=>o.leg!==leg),{leg,drive,variant:row.variant}];
+  return {...profile,overrides};
+}
+
 export function arrivalTime(path:string[],p:Profile){
   return journey(path,p).reduce((time,l)=>time+l.days*day,p.date);
 }
@@ -110,6 +136,14 @@ export function speedTable(leg:Transfer) {
     table.push(table[i]+throttle*shape);
   }
   return table.map(n=>n/table[512]);
+}
+// A signed-off approach is only replaceable before the paths separate.
+export function approveBypass(path:string[],profile:Profile,leg:number,elapsed:number,laneId:string) {
+  const row=journey(path,profile)[leg];
+  if(!row || row.laneId!==laneId || !row.warning || row.bypassed || !Number.isFinite(elapsed))return;
+  const f=sampleCourse(speedTable(row),elapsed/row.seconds);
+  if(f<.045 || f>=.36)return;
+  return {...profile,bypasses:[...(profile.bypasses??[]),leg]};
 }
 export function sampleCourse(table:number[],t:number) {
   const u=clamp(t,0,1)*(table.length-1),i=Math.min(table.length-2,Math.floor(u));

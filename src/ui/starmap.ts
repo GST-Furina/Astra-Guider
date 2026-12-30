@@ -2,7 +2,7 @@ import { aimCamera } from "../core/route-guidance.ts";
 import { guidance, saveGuidance } from "./route-navigation.ts";
 import { orbitalView } from "./orbital-view.ts";
 import { radiusKm } from "../data/solar.ts";
-import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../core/heading.ts";
+import { buildHeadingLegs, facingLeg, headingOf, type HeadingLeg } from "../core/heading.ts";
 import { schematicPoints } from "../core/atlas.ts";
 import { loadNavigation, rememberView } from "../core/navigation.ts";
 /* 全屏星图：首页与路线页共用同一个实例。
@@ -39,7 +39,7 @@ import { WORM_SWITCH_SECONDS, type FlightFrame } from "../core/flight.ts";
 import type { ShieldKind, TailColor } from "../core/shipfx.ts";
 import { formatDistance } from "../core/units.ts";
 import { spriteOf, type Ship, type ShipSprite, type ShipState } from "../data/ships.ts";
-import { targetLabel, type SystemTarget } from "../data/systems.ts";
+import { targetLabel, targetsFor, type SystemTarget } from "../data/systems.ts";
 import { isEnglish, onLangChange } from "./lang.ts";
 import { createWormholeSvg } from "./wormhole-icon.ts";
 import { getUnit } from "./settings.ts";
@@ -1258,7 +1258,9 @@ export function initStarMap(
     }
 
     // 虫洞口就在恒星上：不再做「口前 48px」的屏幕位移，否则看起来像在往后退
-    flightHeading = headingForLeg(headingLegs, flightFrame.legIndex, flightFrame.atTo, flightHeading);
+    const face = facingLeg(headingLegs,flightFrame.legIndex,flightFrame.atTo);
+    const direction = headingLegs[face];
+    flightHeading = headingOf(direction,flightHeading);
     const placed = worldToScreen(camera, view, world);
     shipGroup.style.display = flightFrame.visible ? "" : "none";
     syncArt();
@@ -1823,12 +1825,24 @@ export function initStarMap(
     closeOverlays();
     saveCamera();
   });
+  // Keep the interstellar camera alive beneath the system chart. Return to
+  // the same pointer anchor, orientation and neighbourhood on zoom out.
+  function enterSystem(event: MouseEvent) {
+    if (page !== "home" || document.querySelector("dialog[open]")) return false;
+    const star=starAt(localPoint(event));
+    if (!star || !targetsFor(star.id).length) return false;
+    clearTimeout(inspectTimer);
+    closeOverlays();
+    saveCamera();
+    document.dispatchEvent(new CustomEvent("astra:zoom-system", {detail:{
+      star:star.id, title:star.nameZh, x:event.clientX, y:event.clientY,
+      angle:camera.angle??0, tilt:camera.tilt??0,
+    }}));
+    return true;
+  }
   svg.addEventListener("dblclick", event => {
     clearTimeout(inspectTimer);
-    if (page === "home" && starAt(localPoint(event))?.id === "sun") {
-      document.dispatchEvent(new CustomEvent("astra:chart", {detail:"sun"}));
-      return;
-    }
+    if (enterSystem(event)) return;
     stopFollowing();
     camera = zoomAt(camera, view, localPoint(event), 1.65, limits);
     closeOverlays();
@@ -1851,6 +1865,8 @@ export function initStarMap(
       return;
     }
     stopFollowing();
+    const enter=page==="home" && factor>1 && camera.scale*factor>=fitCamera.scale*5.5 && starAt(localPoint(event));
+    if (enter && enterSystem(event)) return;
     camera = zoomAt(camera, view, localPoint(event), factor, limits);
     clearTimeout(saveTimer);
     saveTimer = window.setTimeout(saveCamera, 220);
@@ -2119,11 +2135,18 @@ export function initStarMap(
     const upcoming=peek && projectedCourse?.type==="cruise"?{x:peek.x-world.x,y:peek.y-world.y}:{x:0,y:0};
     const reach=Math.hypot(upcoming.x,upcoming.y);
     const imminent=frame.type==="cruise"&&projectedCourse&&projectedCourse.legIndex>frame.legIndex;
-    const course=imminent&&reach>segment*.04?upcoming:{x:end.x-start.x,y:end.y-start.y};
+    const face=plans[selectedPlan]?.[facingLeg(headingLegs,frame.legIndex,frame.atTo)];
+    const bowFrom=face?worldPoints.get(face.from)??start:start;
+    const bowTo=face?worldPoints.get(face.to)??end:end;
+    const course=guidance.style==="heading"
+      ? {x:bowTo.x-bowFrom.x,y:bowTo.y-bowFrom.y}
+      : imminent&&reach>segment*.04?upcoming:{x:end.x-start.x,y:end.y-start.y};
     const arriving=frame.type==="cruise"?clamp((frame.pathT-.68)/.32,0,1):1;
     // At low speed view a sizeable portion of the current leg. At high speed
     // include several turns, without ever deriving the ship's pose from them.
-    const windowSize=frame.type==="cruise"?Math.max(.04,segment*(.11-.087*arriving),reach*1.9):Math.max(.08,segment*.09);
+    const alignment=reach&&segment?clamp(((end.x-start.x)*upcoming.x+(end.y-start.y)*upcoming.y)/(reach*segment),-1,1):1;
+    const turnRoom=imminent?1+.48*(1-alignment):1;
+    const windowSize=frame.type==="cruise"?Math.max(.04,segment*(.11-.087*arriving),reach*1.9)*turnRoom:Math.max(.08,segment*.09);
     const ahead=frame.type==="cruise"&&Math.hypot(dx,dy)<windowSize&&!imminent?{x:dx,y:dy}:upcoming;
     return aimCamera(camera,view,visibleBounds(),limits,fitCamera.scale,world,course,ahead,
       windowSize,dt,guidance,arriving,reducedMotion());

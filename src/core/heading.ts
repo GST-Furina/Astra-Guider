@@ -52,8 +52,22 @@ export function headingForLeg(
 
   // 首段的转场用本段自身的朝向；atTo 之后一律朝下一段
   const target = transition && atTo ? legs[legIndex + 1] ?? segment : segment;
-  if (!target.from || !target.to) return fallback;
+  return headingOf(target, fallback);
+}
 
+export function headingOf(target: HeadingLeg | undefined, fallback: number): number {
+  if (!target?.from || !target.to) return fallback;
+
+  if (target.from.x === target.to.x && target.from.y === target.to.y) return fallback;
   const deg = headingWorldDeg(target.from, target.to);
   return Number.isFinite(deg) ? deg : fallback;
+}
+
+/** Reproject the approach at each frame while a gate holds the vessel.
+ * A screen angle cached before a camera turn no longer points down that course. */
+export function facingLeg(legs: readonly HeadingLeg[], index: number, atTo: boolean): number {
+  const leg = legs[index];
+  if (!leg || (leg.type !== "wormhole" && leg.type !== "fold")) return index;
+  if (atTo) return legs[index+1] ? index+1 : index;
+  return Math.max(0,index-1);
 }

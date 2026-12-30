@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildHeadingLegs, headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
+import { buildHeadingLegs, facingLeg, headingOf, headingForLeg, type HeadingLeg } from "../src/core/heading.ts";
 
 /** 世界坐标 y 向上：东 +x，南 -y，西 -x。 */
 const EAST = { from: { x: 0, y: 0 }, to: { x: 1, y: 0 } };
@@ -110,4 +110,11 @@ test("buildHeadingLegs：起终点都在星表里时与直接投影一致", () =
   const legs = buildHeadingLegs([{ type: "cruise", from: "a", to: "c" }], pointOf);
   assert.equal(legs.length, 1);
   assert.equal(headingForLeg(legs, 0, false, 0), 270);
+});
+
+test("转场时以当前投影重算进入方向，出站后朝向下一段，重合点沿用旧朝向",()=>{
+  const legs=[leg("cruise",WEST),leg("wormhole",NORTH),leg("cruise",SOUTH)];
+  assert.equal(headingOf(legs[facingLeg(legs,1,false)],34),270);
+  assert.equal(headingOf(legs[facingLeg(legs,1,true)],34),180);
+  assert.equal(headingOf(leg("cruise",{from:EAST.from,to:EAST.from}),34),34);
 });

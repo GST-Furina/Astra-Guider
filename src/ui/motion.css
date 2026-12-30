@@ -17,8 +17,8 @@
 }
 #ops14[open] .opstabs .bridge-link:has(.tab-glass) {background:transparent;box-shadow:none}
 #ops14 .bridge-link button {position:relative}
-#home .expanded #island-resume {display:none}
-#home #searchbar #island-resume {
+#global-island .expanded #island-resume {display:none}
+#global-island #searchbar #island-resume {
   padding:3px;flex:0 0 30px;border-radius:50%;height:30px;
   border:1px solid var(--line);background:var(--tint);line-height:1;
 }
@@ -109,17 +109,17 @@ html[data-motion=off] :is(#orbit-folder,#liquid-dock,#nav,#ops14) * {transition:
 html[data-motion=off] #orbit-folder .ag-slot>span {transform:none}
 
 /* Light the glass rim without shifting either of the island actions. */
-#home .home-top:not(.expanded) #searchbar::after {
+#global-island .home-top:not(.expanded) #searchbar::after {
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   opacity:0;box-shadow:inset 0 1px 2px #fff9,0 0 0 1px #9bdcffbb,0 0 23px #77ccff77;
   transition:opacity 170ms ease-out;
 }
-html[data-motion=normal] #home .home-top:not(.expanded) #searchbar:hover::after {opacity:var(--shine)}
-html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open) img {
+html[data-motion=normal] #global-island .home-top:not(.expanded) #searchbar:hover::after {opacity:var(--shine)}
+html[data-motion=normal] #global-island #searchbar :is(#island-resume,#orders-open) img {
   transition:scale .18s cubic-bezier(.16,.8,.26,1.35);
 }
-html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open):hover img {scale:1.1}
-html[data-motion=normal] #home #searchbar :is(#island-resume,#orders-open):active img {scale:.94}
+html[data-motion=normal] #global-island #searchbar :is(#island-resume,#orders-open):hover img {scale:1.1}
+html[data-motion=normal] #global-island #searchbar :is(#island-resume,#orders-open):active img {scale:.94}
 
 /* The outgoing route remains visible for a few frames but never captures input. */
 #map .ag-route-ink, #map .ag-route-ink *, .ag-retiring, .ag-retiring * {pointer-events:none!important}

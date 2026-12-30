@@ -1995,9 +1995,6 @@ main.ag-route-return > #route {
 }
 
 /* 首页浮层：左上角问候语 + 地址栏，右下角订单按钮，其余交给星图 */
-#home .home-top {
-  margin: 6px 0 auto;
-}
 
 /* 首页只留四件套：星图工具条（回到全图 / 图例）留给路线页，免得压住问候语 */
 main[data-page="home"]:not(.ag-route-return) #fit,
@@ -2283,11 +2280,6 @@ main[data-page="home"]:not(.ag-route-return) #map-legend {
     max-height: 56%;
   }
 
-  #home .home-top {
-    width: 100%;
-    max-width: none;
-    margin: 2px 0 auto;
-  }
 
   .orders-btn {
     right: 12px;

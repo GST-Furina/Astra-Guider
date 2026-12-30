@@ -8,20 +8,6 @@ body:has(main[data-page="home"]) {
   #home kbd {
     display: none;
   }
-  #home .home-top:not(.expanded),
-  #home .home-top.expanded {
-    left: 50%;
-    transform: translateX(-50%);
-    top: clamp(10px, 2vh, 22px);
-    z-index: 12;
-    width: min(360px, 94vw);
-    transition: width 0.28s cubic-bezier(0.18, 0.83, 0.3, 1);
-  }
-
-  #home .home-top.expanded {
-    width: min(610px, 95vw);
-  }
-  #home .home-top:not(.expanded) #searchbar,
   #liquid-dock,
   #dock-menu {
     background:
@@ -34,89 +20,6 @@ body:has(main[data-page="home"]) {
       inset -1px -2px 3px #bddfff36,
       0 12px 36px #0004,
       0 2px 6px #0003;
-  }
-  #home .home-top:not(.expanded) #searchbar {
-    gap: 12px;
-    height: 48px;
-    padding: 0 14px 0 18px;
-    cursor:
-      url(/atlas/astra-pointer.svg) 3 2,
-      auto;
-  }
-  #home .home-top:not(.expanded) #route-search {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-  }
-  #home .expanded #island-brand,
-  #home .expanded #orders-open {
-    display: none;
-  }
-  #home #island-brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    background: none;
-    border: none;
-    color: white;
-    white-space: nowrap;
-    font: 600 14px system-ui;
-  }
-  #island-brand span {
-    font: 12px system-ui;
-    color: #daeaff;
-    border-left: 1px solid #ffffff40;
-    padding-left: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  #island-brand img {
-    width: 25px;
-    filter: brightness(0.9) sepia(1) hue-rotate(122deg) saturate(4);
-  }
-  #home #searchbar #orders-open {
-    position: relative;
-    inset: auto;
-    width: 32px;
-    height: 32px;
-    flex: none;
-    padding: 5px;
-    border: none;
-    background: #ffffff10;
-    box-shadow: none;
-    backdrop-filter: none;
-    border-radius: 50%;
-    pointer-events: auto;
-  }
-  #home #orders-open img {
-    width: 20px;
-  }
-  #home #orders-badge {
-    top: -4px;
-    right: -5px;
-  }
-  #home #orders-pop {
-    top: 70px;
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    z-index: 13;
-    max-width: 94vw;
-  }
-  #home .home-command .inspect-object {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  #home .home-command strong {
-    color: #9af4ea;
-  }
-  #home .home-command small {
-    margin-left: auto;
   }
   #home #liquid-dock,
   #home #dock-menu {
@@ -345,38 +248,6 @@ body:has(main[data-page="home"]) {
 #dock-menu button:focus-visible, #island-energy:focus-visible {
   outline:2px solid var(--go); outline-offset:2px;
 }
-#home #island-energy {
-  position:absolute;
-  left:calc(100% + 12px);
-  top:6px;
-  height:36px;
-  padding:0 13px;
-  background:var(--glass);
-  backdrop-filter:blur(15px) saturate(1.2);
-  border:var(--edge);
-  border-radius:22px;
-  font:500 12px system-ui;
-  white-space:nowrap;
-  pointer-events:auto;
-  color:var(--go);
-  box-shadow:inset 0 1px 1px #ffffff35,0 3px 14px #03132712;
-}
-#home #island-energy.low {
-  background:#472513;
-  color:#ffe0a3;
-  border-color:#f8b246a6;
-}
-html[data-theme=light] #home #island-energy.low {
-  color:#7d3205;
-  background:#fff2da;
-  border-color:#d79a4a;
-}
-#home #island-energy.low::before { content:"!"; margin-right:7px; font-weight:800 }
-#home #island-energy:hover { border-color:currentColor }
-#home .expanded #island-energy { display:none }
-@media (max-width: 780px) {
-  #home #island-energy { left:50%; transform:translateX(-50%); top:54px; height:30px }
-}
 #orbit-folder p { margin:0;bottom:14px;color:#c2d5ed;letter-spacing:.025em; }
 #orbit-folder>button:first-child:hover { background:#97deff28; }
 @media (prefers-reduced-motion:reduce) {
@@ -399,13 +270,13 @@ html[data-theme=light] #home #island-energy.low {
 }
 @media (prefers-reduced-motion: reduce) {
   #home .ag-slot img,
-  #home .home-top {
+  #global-island .home-top {
     transition: none !important;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   #home #liquid-dock,
-  #home .home-top #searchbar {
+  #global-island .home-top #searchbar {
     background: #162539 !important;
     backdrop-filter: none !important;
   }
