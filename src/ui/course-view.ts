@@ -1,6 +1,7 @@
 import { courseRates, drives, hostId, journey, profileOf, speedTable, upcomingLanes, type Profile } from "../core/solar-course.ts";
 import { commander, validTrip } from "../core/itinerary.ts";
-import { fleetCourse, fleetPosition } from "../core/fleet-guidance";
+import { interval } from "../core/traffic";
+import { fleetCourse, fleetPosition, fleetTraffic } from "../core/fleet-guidance";
 import { locationName, type Trip } from "../core/operations";
 import { loadAccount } from "../core/account.ts";
 import { owner } from "../core/captain.ts";
@@ -32,7 +33,7 @@ export const localCatalogue = () => [
 export interface FleetGuide {
   trip:()=>Trip|undefined;
   clock:()=>number;
-  control:(op:"pause"|"resume"|"speed",rate?:number)=>void;
+  control:(op:"pause"|"resume"|"speed",rate?:number)=>Promise<void>;
 }
 export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide) {
   const account=owner(), origin=initial[0];
@@ -53,11 +54,22 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
   let fleetTimer=0;
   const fleetTrip=fleet?.trip();
   const fleetLegs=fleetTrip?fleetCourse(fleetTrip):[];
+  let road:ReturnType<typeof fleetTraffic>|undefined,roadKey="";
+  let lastStationary="";
   function syncFleet(){
+    clearTimeout(fleetTimer);
+    if(!ready||!dialog.open||document.hidden)return;
     const j=fleet?.trip();
     if(!fleet || !j || owner()!==account || !dialog.open || j.id!==fleetTrip?.id){close();return}
-    const f=fleetPosition(j,fleet.clock());
-    send({type:"course-frame",leg:f.leg,elapsed:f.seconds,playing:f.playing,rate:f.rate,fleetState:f.state,wait:f.left});
+    const now=fleet.clock(),f=fleetPosition(j,now);
+    const key=f.leg+"/"+Math.floor(now/interval);
+    if(roadKey!==key){road=fleetTraffic(j,f.leg,now);roadKey=key}
+    const stationary=f.playing?"":[key,f.seconds,f.rate,f.state,f.left].join("/");
+    if(!stationary||stationary!==lastStationary){
+      send({type:"course-frame",leg:f.leg,elapsed:f.seconds,playing:f.playing,rate:f.rate,fleetState:f.state,wait:f.left,road});
+      lastStationary=stationary;
+    }
+    fleetTimer=window.setTimeout(syncFleet,f.playing?50:500);
   }
   const acceptable=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=14&&v.every(x=>typeof x==="string")&&validTrip(v)
     && (!controller || v[0]===origin);
@@ -66,9 +78,8 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
       const p=fleetPosition(fleetTrip,fleet.clock());
       send({type:"course-plan",fleet:true,profile:{...profile,rate:p.rate},path,variants:[fleetLegs],selected:fleetLegs,
         locked:true,live:{leg:p.leg,elapsed:p.seconds,playing:p.playing}});
+      lastStationary="";
       syncFleet();
-      clearInterval(fleetTimer);
-      fleetTimer=window.setInterval(syncFleet,50);
       return;
     }
     const live=controller?.live();
@@ -86,14 +97,15 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
     send({type:"course-plan",profile,path,variants,selected,live,locked,finished,upcoming});
   };
   function dispose(){
-    clearInterval(fleetTimer);
+    clearTimeout(fleetTimer);
+    document.removeEventListener("visibilitychange",syncFleet);
     window.removeEventListener("message",handle);
     dialog.remove();
     if(locked&&!finished)controller?.pause();
   }
   function close(){
     if(!pending && dialog.open)dialog.close();
-    if(!dialog.open)clearInterval(fleetTimer);
+    if(!dialog.open)clearTimeout(fleetTimer);
   }
   function handle(e:MessageEvent){
     if(e.source!==frame.contentWindow || e.origin!==location.origin || !dialog.open)return;
@@ -127,8 +139,8 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
       if(!j)return;
       const f=fleetPosition(j,fleet.clock());
       if(f.state!=="paused"&&f.state!=="running")return;
-      if(msg.type==="course-toggle")fleet.control(f.playing?"pause":"resume");
-      if(msg.type==="course-rate"&&courseRates.includes(msg.rate))fleet.control("speed",msg.rate);
+      if(msg.type==="course-toggle")void fleet.control(f.playing?"pause":"resume").then(syncFleet);
+      if(msg.type==="course-rate"&&courseRates.includes(msg.rate))void fleet.control("speed",msg.rate).then(syncFleet);
     } else if(controller && locked && !finished && !pending){
       if(msg.type==="course-bypass"||msg.type==="course-lane"){
         if(controller.divertLane(msg.leg,msg.laneId,msg.type==="course-lane")){
@@ -145,6 +157,7 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
       if(msg.type==="course-rate" && courseRates.includes(msg.rate))controller.rate(msg.rate);
     }
   }
+  if(fleet)document.addEventListener("visibilitychange",syncFleet);
   window.addEventListener("message",handle);
   dialog.oncancel=e=>{e.preventDefault();close()};
   dialog.onclose=dispose;

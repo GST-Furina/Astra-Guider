@@ -39,13 +39,13 @@ function cascade(parent:Element,selector:string,depth=false) {
   });
 }
 
-type Source={left:number;top:number;icon:string;at:number};
+type Source={left:number;top:number;icon:string;at:number;entry?:string};
 let source:Source|undefined;
 function remember(button:HTMLElement) {
   const img=button.querySelector("img");
   const r=(img??button).getBoundingClientRect();
   if(!r.width)return;
-  source={left:r.left+r.width/2,top:r.top+r.height/2,icon:img?.src??"",at:performance.now()};
+  source={entry:button.dataset.entry,left:r.left+r.width/2,top:r.top+r.height/2,icon:img?.src??"",at:performance.now()};
 }
 function origin(){
   const picked=source;
@@ -78,8 +78,13 @@ function connect(source:Source,title:HTMLElement) {
   ],340);
 }
 
-export function openWorkspace(panel:HTMLDialogElement,restored:boolean) {
+export function openWorkspace(panel:HTMLDialogElement,restored:boolean,overview:boolean) {
   const picked=origin();
+  // Keep the island's restore gesture, even when resuming the overview.
+  const instant=overview&&(!restored||picked?.entry==="ops");
+  panel.toggleAttribute("data-instant",instant);
+  panel.showModal();
+  if(instant)return;
   const bar=document.querySelector("#island-resume")?.getBoundingClientRect();
   const from=restored&&bar?.width?{left:bar.left+bar.width/2,top:bar.top+bar.height/2}:picked;
   if(!from || !motion.space) {enter(panel,fade,160);return}

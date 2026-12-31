@@ -106,7 +106,23 @@ nav button[aria-current=true]{color:var(--accent);background:#3cdccb1e;box-shado
 #tools{z-index:4}
 #legend{max-height:90px;overflow:auto}
 .tool-panel{z-index:5}
-#tools[hidden]{display:none}
+#tools[hidden],#tools #toolbar[hidden],#orbit-distance[hidden]{display:none}
+#object-source{margin:5px 0;color:var(--soft);font-size:12px}
+#object-source p,#sources p{white-space:pre-line;overflow-wrap:anywhere}
+#object-source summary{cursor:pointer;color:var(--accent)}
+#orbit-distance{border:1px solid #8cbada44;border-radius:15px;margin:10px 0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding:10px}
+#orbit-distance legend{color:var(--soft);font-size:12px}
+#orbit-distance select{width:100%;min-width:0;max-width:100%;font-size:12px}
+#object-source p{user-select:text}
+@media(max-width:690px){
+ #orbit-distance{grid-template-columns:minmax(0,1fr);padding:6px}
+ #orbit-distance select{height:30px}
+}
+body[data-system] #planets button{width:auto;min-width:max-content;padding-inline:12px}
+#orbit-distance output{color:var(--accent);grid-column:1/-1;font-size:13px}
+#details #stats div{text-align:right}
+#details #stats span{white-space:nowrap}
+#details .routes{flex-shrink:0}
 #details>#catalogue[hidden]{display:none}
 #tools{top:calc(var(--edge) + 55px);left:var(--edge);right:var(--edge);display:flex;justify-content:space-between;pointer-events:none}
 #tools>*{pointer-events:auto}
@@ -123,6 +139,9 @@ nav button[aria-current=true]{color:var(--accent);background:#3cdccb1e;box-shado
 #provenance{margin:-9px 0 10px}
 #legend{left:var(--edge);bottom:var(--edge);font-size:11px;border-radius:12px;padding:8px 12px;pointer-events:none;max-width:calc(50vw - 370px)}
 #legend span{display:block}
+#legend:not([hidden]){max-height:100px;pointer-events:auto;scrollbar-width:thin}
+@media(min-width:1181px){#legend:not([hidden]){bottom:115px;max-width:330px}}
+@media(max-width:650px){#legend:not([hidden]){max-height:67px;min-width:210px}}
 #message{z-index:10;pointer-events:none;max-width:88%;text-align:center}
 .tool-panel{z-index:5;right:var(--edge);width:260px;padding:12px 15px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#86aac655 transparent;font-size:13px;max-height:calc(100vh - var(--edge) - 127px)}
 #date-panel,#measure-panel{left:var(--edge);right:auto;width:var(--panel);min-width:226px}

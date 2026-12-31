@@ -2,6 +2,12 @@
  display:flex;gap:8px;align-items:center;justify-content:space-between;
 }
 #route-pref select { flex:1;min-width:0; }
+.corridor-condition,#hud-road {display:block;font:12px/1.55 system-ui;color:var(--go);font-variant-numeric:tabular-nums}
+#hud-road[hidden] {display:none}
+:is(.corridor-condition,#hud-road)[data-level="1"] {color:#ffc46a}
+:is(.corridor-condition,#hud-road)[data-level="2"] {color:#ff91a6}
+html[data-theme=light] :is(.corridor-condition,#hud-road)[data-level="1"] {color:#8a500b}
+html[data-theme=light] :is(.corridor-condition,#hud-road)[data-level="2"] {color:#b13052}
 #route-pref select,#flight-hud select,#guidance-settings select{
  color:var(--ink);font:inherit;background:var(--panel);padding:5px 7px;border:1px solid var(--line);border-radius:10px;
 }
@@ -17,8 +23,17 @@
 #flight-hud #hud-skip, #flight-hud .hud-head button {padding:4px 7px;font-size:12px}
 #flight-hud .hud-follow {gap:3px;font-size:11px}
 #flight-hud select { padding:4px 2px; }
-#guidance-settings {width:min(355px,92vw);max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:21px;background:var(--panel);color:var(--ink);padding:20px;margin:auto;box-shadow:0 24px 80px #0005;font:14px/1.4 system-ui}
-#guidance-settings::backdrop { background:#020b1f73; }
+#route-weather,#guidance-settings {width:min(355px,92vw);max-height:90vh;overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:21px;background:var(--panel);color:var(--ink);padding:20px;margin:auto;box-shadow:0 24px 80px #0005;font:14px/1.4 system-ui}
+dialog#route-weather {width:min(414px,92vw);max-height:min(75vh,650px);margin:auto}
+#route-weather header{position:sticky;top:-20px;background:var(--panel);padding:6px 0;display:flex;align-items:center;justify-content:space-between;font-size:18px}
+#route-weather button{border:none;background:var(--tint);color:var(--ink);font:inherit;font-size:13px;border-radius:16px;padding:7px 14px}
+#route-weather #select-safer {background:var(--go);color:var(--panel);width:100%}
+#route-weather p,#route-weather small{color:var(--mute);font-size:12px;white-space:pre-line;line-height:1.75}
+#route-weather section{display:grid;gap:3px;border-left:3px solid #21aa8e;padding:8px 10px;margin:10px 0;background:var(--tint);border-radius:0 12px 12px 0}
+#route-weather section[data-level="1"]{border-color:#edab4c}
+#route-weather section[data-level="2"]{border-color:#ed5969}
+#route-weather section span{font-size:13px}
+#route-weather::backdrop,#guidance-settings::backdrop { background:#020b1f73; }
 #guidance-settings label { padding:7px 0; }
 #guidance-settings label span {display:flex;align-items:center}
 #guidance-settings output { width:42px;text-align:right;color:var(--go);font-variant-numeric:tabular-nums }

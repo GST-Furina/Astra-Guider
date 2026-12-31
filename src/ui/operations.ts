@@ -2103,30 +2103,35 @@ export function initOperations(legacy: () => void) {
     const trip=find();
     if(!trip||busy||document.querySelector(".course-window[open]"))return;
     openCourse([trip.from,...trip.stops,trip.to],undefined,false,{
-      trip:find,clock,control:(op,speed)=>{if(find()&&!busy)void save({op,n:id,speed})}
+      trip:find,clock,control:async(op,speed)=>{if(find()&&!busy)await save({op,n:id,speed})}
     });
   }
   const displayedCourses=new WeakMap<Trip,ReturnType<typeof fleetCourse>>();
   flightSource("private",()=>{
     const state=panel.open?s:operationSnapshot();
-    if(!state||(!lab||!panel.open)&&state.owner!==owner())return;
+    const inLab=panel.open&&!!lab;
+    if(!state?.jobs.length||panel.open&&!inLab&&state.owner!==owner())return;
     const trip=subject(state,-1).trip??state.jobs.find(j=>j.ship>=0&&j.boarded&&!j.waiting);
     if(!trip||trip.ship<0)return;
     const now=panel.open?clock():Date.now();
     const f=fleetPosition(trip,now), vessel=state.fleet[trip.ship];
-    const key=state.owner+":"+trip.id+":"+trip.start;
+    const key=(inLab?"lab:":"fleet:")+state.owner+":"+trip.id+":"+trip.start;
     const canPlay=f.state==="running"||f.state==="paused";
-    let course=displayedCourses.get(trip);
-    if(!course){course=fleetCourse(trip);displayedCourses.set(trip,course)}
-    const {table,km,days}=course[f.leg];
-    const i=Math.min(table.length-2,Math.floor(f.progress*(table.length-1)));
-    const speed=f.playing?(table[i+1]-table[i])*(table.length-1)*km/(days*86400):0;
+    let speed=0;
+    if(f.playing){
+      let course=displayedCourses.get(trip);
+      if(!course){course=fleetCourse(trip);displayedCourses.set(trip,course)}
+      const {table,km,days}=course[f.leg];
+      const i=Math.min(table.length-2,Math.floor(f.progress*(table.length-1)));
+      speed=(table[i+1]-table[i])*(table.length-1)*km/(days*86400);
+    }
     const speedLabel=speed>29979?(speed/299792.458).toFixed(3)+" c":speed.toFixed(1)+" km/s";
     const act=(toggle:boolean)=>{
       const run=async ()=>{
+        if(inLab&&!panel.open)return;
         if(!panel.open)await show(true);
         const j=s?.jobs.find(v=>v.id===trip.id);
-        if(!panel.open||busy||!j||key!==s.owner+":"+j.id+":"+j.start)return;
+        if(!panel.open||busy||!j||!!lab!==inLab||s.owner!==state.owner||j.start!==trip.start)return;
         if(!toggle)guideVessel(j.id);
         else if(phase(j,clock())===f.state)await save({op:f.playing?"pause":"resume",n:j.id});
       };
@@ -2191,8 +2196,7 @@ export function initOperations(legacy: () => void) {
             (s.fleet.length ? 0 : -1));
       }
       render();
-      panel.showModal();
-      openWorkspace(panel,!!restore);
+      openWorkspace(panel,!!restore,initial===13);
       panel.querySelector(".bridge-body")!.scrollTop=restore?.scroll??0;
       // Delegate to existing controls so all checks and market reads stay in one place.
       if (["hangar","market","equipment","labOpen"].includes(extra)) {

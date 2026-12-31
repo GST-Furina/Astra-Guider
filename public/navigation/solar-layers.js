@@ -13,14 +13,29 @@ const solarTools=(()=>{
   velocity:1000,budget:1600,burn:120,cutoff:24,returnTrip:false,range:false,anchor:'earth'};
  const state={...defaults},panels={'layer-panel':'layers','date-panel':'epoch-picker','range-panel':'reach','measure-panel':'layers'};
  const landmarks=[
-  {id:'ceres',nameZh:'谷神星',nameEn:'Ceres',radiusKm:476,orbitAu:2.8,period:1682,category:'矮行星',source:'https://science.nasa.gov/dwarf-planets/ceres/facts/'},
-  {id:'pluto',nameZh:'冥王星',nameEn:'Pluto',radiusKm:1188.5,orbitAu:39,period:248*365.25,category:'矮行星',source:'https://science.nasa.gov/dwarf-planets/pluto/facts/'},
+  {id:'ceres',nameZh:'谷神星',nameEn:'Ceres',radiusKm:476,orbitAu:2.8,period:1682,category:'矮行星',source:'https://science.nasa.gov/dwarf-planets/ceres/'},
+  {id:'pluto',nameZh:'冥王星',nameEn:'Pluto',radiusKm:1188.5,orbitAu:39,period:248*365.25,category:'矮行星',source:'https://science.nasa.gov/dwarf-planets/pluto/'},
   ...['L1','L2'].map((key,i)=>({id:'earth-'+key,nameZh:i?'日地 L2 · 韦布附近':'日地 L1',nameEn:'Sun–Earth '+key,
-    offset:(i?1:-1)*1500000,category:'拉格朗日点',source:'https://science.nasa.gov/mission/webb/orbit/'}))
+    offset:(i?1:-1)*1500000,category:'拉格朗日点',source:'https://science.nasa.gov/mission/webb/orbit/'})),
+  ...observations.objects
  ];
  const links=[['mercury','venus'],['venus','earth'],['earth','moon'],['earth','mars'],['earth','station-tianshu'],
    ['mars','station-tianshu'],['station-tianshu','supply-yuanxing'],['supply-yuanxing','jupiter'],['jupiter','home'],
    ['home','europa'],['jupiter','mothership-ark'],['mothership-ark','saturn'],['saturn','titan'],['saturn','uranus'],['uranus','neptune']];
+ let roadData=[],forecastTime;
+ function fetchRoads(){
+  if(!state.traffic||!data||document.hidden)return;
+  const utc=state.epoch==='now'?Date.now():date;
+  if(Math.floor(utc/300000)===Math.floor(forecastTime/300000))return;
+  forecastTime=utc;
+  parent.postMessage({type:'chart-traffic',links,utc},location.origin);
+ }
+ window.addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==parent||e.data?.type!=='traffic-data'||e.data.utc!==forecastTime)return;
+  roadData=e.data.rows;update();
+ });
+ document.addEventListener('visibilitychange',fetchRoads);
+ setInterval(fetchRoads,15000);
  const transit=['earth','station-tianshu','supply-yuanxing','home','mothership-ark','titan'];
  let data,key,date,panel='',nodes=[],previous=[],next=[],reachable=[],localNow,bodyList=[];
  const get=id=>solarBodies.get(id);
@@ -84,12 +99,20 @@ const solarTools=(()=>{
     // Spread is only a rendering aid. Physical coordinates stay unchanged.
     const theta=state.spread?b.phase:-angle;
     b.x=host.x+b.r*Math.cos(theta);b.y=host.y+b.r*Math.sin(theta);
+   }else if(b.altitude){
+    const earth=get('earth'),a=TAU*days*16+b.longitude,km=earth.radiusKm+b.altitude;
+    b.xyz=[earth.xyz[0]+km/AU*Math.cos(a),earth.xyz[1]+km/AU*Math.sin(a),earth.xyz[2]];
+    const theta=state.spread?b.longitude:-a;
+    b.x=earth.x+b.r*Math.cos(theta);b.y=earth.y+b.r*Math.sin(theta);
    }else if(b.offset){
     const earth=get('earth'),ang=Math.atan2(earth.y,earth.x);
     const scale=1+b.offset/AU/Math.hypot(...earth.xyz);
     b.xyz=earth.xyz.map(x=>x*scale);
     b.x=earth.x+Math.cos(ang)*Math.sign(b.offset)*46;
     b.y=earth.y+Math.sin(ang)*Math.sign(b.offset)*46;
+    // Webb is shown at the nominal L2 distance. Separate its icon from L2,
+    // without inventing an instantaneous position for the halo orbit.
+    if(b.id==='webb'){b.x-=17*Math.sin(ang);b.y+=17*Math.cos(ang)}
    }else{
     const angle=b.landmark?(days/b.period+hash(b.id)%360/360)*TAU:hash(b.id)%360*rad+days*TAU/(365.25*b.orbitAu**1.5);
     b.xyz=SolarOrbit.position(b.id,date)||[b.orbitAu*Math.cos(angle),b.orbitAu*Math.sin(angle),0];
@@ -118,10 +141,10 @@ const solarTools=(()=>{
   const facilities=[...data.stations,{id:'home',kind:'port',nameZh:'木星母港',nameEn:'Home Port',fictional:true}];
   [...facilities,...landmarks].forEach((item,i)=>{
    const landmark=!!item.category;
-   const b={...item,landmark,extra:true,moons:[],r:[222,254,299,16,237,551,0,0][i],phase:[.1,2.1,4,2,-.53,2.94,0,0][i]};
+   const b={...item,landmark,extra:true,moons:[],r:item.ring??[222,254,299,16,237,551,0,0][i],phase:item.longitude??[.1,2.1,4,2,-.53,2.94,0,0][i]};
    solarBodies.set(b.id,b);
    const btn=document.createElement('button'),description=document.createElement('span');
-   btn.className='object';description.textContent=b.category||'虚构设施';btn.append(b.nameZh,description);
+   btn.className='object';btn.dataset.object=b.id;description.textContent=b.category||'虚构设施';btn.append(b.nameZh,description);
    btn.onclick=()=>{showPanel('');focusBody(b)};
    $('objects').append(btn);
   });
@@ -135,6 +158,7 @@ const solarTools=(()=>{
   $('pick-node').value=get(data.originId)?data.originId:'earth';
   for(const url of new Set(['https://ssd.jpl.nasa.gov/planets/approx_pos.html','https://ssd.jpl.nasa.gov/planets/phys_par.html',
     'https://en.wikipedia.org/wiki/List_of_natural_satellites',...landmarks.map(b=>b.source),
+    'https://www.nasa.gov/missions/station/iss-research/why-do-research-on-the-international-space-station/',
     'https://www.solarsystemscope.com/textures/','https://creativecommons.org/licenses/by/4.0/',
     'https://svs.gsfc.nasa.gov/4851/','https://science.nasa.gov/image-detail/pia19048-europa-stunning-surface/'])){
     const p=document.createElement('p');p.textContent=url;$('sources').append(p);
@@ -256,7 +280,15 @@ const solarTools=(()=>{
   if(state.range)calculateReach();
   if(panel==='measure-panel')measure();
   const text=[];
-  if(state.traffic)text.push('模拟路况 · 青色畅通　黄色缓行');
+  if(state.traffic){
+   fetchRoads();
+   text.push('本地模拟 · 综合推荐　青色通行　橙色缓行　红色受阻');
+   const events=roadData.map((r,i)=>r?.warning||r?.congestion==='缓行'?{...r,i}:null).filter(Boolean).sort((a,b)=>b.warning-a.warning);
+   for(const r of events.slice(0,3)){
+    const [a,b]=links[r.i].map(get);
+    text.push(r.laneId+' · '+a.nameZh+' → '+b.nameZh+' · '+(r.incident||r.congestion));
+   }
+  }
   if(state.radiation)text.push('辐射示意 · 橙色越深强度越高');
   if(state.hazard)text.push('红色虚线 · 碎片风险区示意');
   if(state.transit)text.push('紫色 · 公交线路示意');
@@ -269,7 +301,7 @@ const solarTools=(()=>{
  // Piecewise inverse for a point chosen on the ecliptic. Do not infer depth from
  // pixels or the rendered radius of an object.
  function radial(r,reverse=false){
-  const table=[[0,0],...data.planets.map((p,i)=>[radii[i],p.orbitAu]),[551,39]];
+  const table=[[0,0],...data.planets.map((p,i)=>[radii[i],p.orbitAu]),[551,39],[578,43],[605,45.8],[650,68]];
   const k=Number(reverse);
   let i=1;
   while(i<table.length-1 && table[i][k]<r)i++;
@@ -319,20 +351,20 @@ const solarTools=(()=>{
    }
   }
   if(state.lanes||state.traffic){
-   const tick=Math.floor(Date.now()/60000);
    for(const [i,[from,to]] of links.entries()){
     const a=get(from),b=get(to);
     if(!a||!b||chart.zoom<3.2&&(a.planet||b.planet||a.id==='home'||b.id==='home'))continue;
     const p=screen(a,d),q=screen(b,d);
-    const slow=hash(from+to+tick)%23===0;
-    const color=state.traffic?(slow?'#ffba58db':'#58e8bea9'):'#78bdff99';
-    line(p,q,color,state.traffic?2:1.4);
+    const row=roadData[i],level=row?.warning||(row?.congestion==='缓行'?1:0);
+    const color=state.traffic?['#58e8bea9','#ffba58db','#ff6476ed'][level]:'#78bdff99';
+    line(p,q,color,state.traffic?2:1.4,state.traffic&&level?[6,3]:[]);
+    if(state.traffic&&level)circle((p.x+q.x)/2,(p.y+q.y)/2,level===2?4:3,color);
     if(dist(p,q)>135&&chart.zoom>1.35){
      const theta=Math.atan2(q.y-p.y,q.x-p.x);
      const x=(p.x+q.x)/2,y=(p.y+q.y)/2;
      ctx.save();ctx.translate(x,y);ctx.rotate(theta);
      ctx.beginPath();ctx.moveTo(-5,-4);ctx.lineTo(2,0);ctx.lineTo(-5,4);ctx.stroke();ctx.restore();
-     textAt(x,y-14,'S'+String(i+1).padStart(3,'0')+(state.traffic?(slow?' 缓行':' 畅通'):''),color,11);
+     textAt(x,y-14,state.traffic&&row?row.laneId+' '+(row.incident||row.congestion):'S'+String(i+1).padStart(3,'0'),color,11);
     }
    }
   }
@@ -374,12 +406,12 @@ const solarTools=(()=>{
    const t=i*TAU/6;ctx.lineTo(Math.cos(t)*size,Math.sin(t)*size);
   }
   ctx.closePath();ctx.fill();ctx.stroke();
-  textAt(0,0,b.offset?'L':b.id==='home'?'H':b.landmark?'◇':b.kind==='supply'?'+':'✦','#dcffff',clamp(size,9,20));
+  textAt(0,0,b.id==='webb'?'W':b.id==='iss'?'ISS':b.offset?'L':b.id==='home'?'H':b.landmark?'◇':b.kind==='supply'?'+':'✦','#dcffff',clamp(size,9,20));
   ctx.restore();
  }
  function onFocus(b){
   if(panel)showPanel('');
-  $('provenance').textContent=b.fictional?'虚构设施 · 位置示意':b.landmark?'NASA · 参考地标，位置示意':b.planet?
+  $('provenance').textContent=b.fictional?'虚构设施 · 位置示意':b.landmark?(b.id==='webb'?'NASA · 仅按 L2 近似测距，图标错开显示':'NASA · 观测参考，位置与外观示意'):b.planet?
    (['europa','moon'].includes(b.id)?'卫星轨道相位示意':'替代纹理 · 卫星轨道相位示意'):'JPL · 近似星历';
   $('official').parentElement.hidden=!!b.landmark;
   $('simulate').hidden=b.id==='home';

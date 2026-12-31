@@ -3,7 +3,7 @@
 // stay in the main window. A preview runs entirely on the local animation clock.
 const mission=(()=>{
  let info, plan, leg=0, demo=true, finished=false, pending=false, committing=false;
- let places=new Map(),fleetState='',fleetWait=0;
+ let places=new Map(),fleetState='',fleetWait=0,fleetRoad;
  const send=(type,data={})=>parent.postMessage({type,...data},location.origin);
  const locked=()=>!!plan?.locked;
  const name=id=>places.get(id)?.name||id;
@@ -128,7 +128,7 @@ const mission=(()=>{
    b.className='route'+(selected?' on':'');
    b.style.setProperty('--c',r.color);b.setAttribute('aria-pressed',String(selected));
    b.innerHTML='<b><i class="sample"></i>'+r.name+'</b><strong>'+clockText(sum(rows,'seconds')/s.rate)+'</strong>'+
-    '<small>'+rangeText(sum(rows,'km'))+'<span>·</span>'+sum(rows,'fuel')+' kg<span>·</span>'+r.congestion+'</small>';
+    '<small>'+rangeText(sum(rows,'km'))+'<span>·</span>'+sum(rows,'fuel')+' kg<span>·</span>'+(r.incident||r.congestion)+'</small>';
    b.title=summary(rows);
    b.onclick=()=>choose(i);
    return b;
@@ -263,10 +263,10 @@ const mission=(()=>{
   }
   menu('drives','推进与节奏',items);
  }
- const forecast=r=>r.warning===2?'受阻预警':r.warning?'缓行预警':r.congestion;
+ const forecast=r=>r.warning?(r.incident||'航道事件')+(r.warning===2?' · 受阻预警':' · 缓行预警'):r.congestion;
  function compareNext(){
   const index=leg,next=get(index+1),options=plan.upcoming;
-  const details=r=>forecast(r)+' · '+r.driveName+' · '+clockText(r.seconds/s.rate)+' · '+r.fuel+' kg · '+r.power+' GWh · 风险 '+r.risk.toFixed(2)+'%';
+  const details=r=>forecast(r)+' · '+r.driveName+' · '+clockText(r.seconds/s.rate)+' · '+r.fuel+' kg · '+r.power+' GWh · 风险指数 '+r.risk.toFixed(2);
   const items=options.map((r,i)=>{
    const selected=r.laneId===next.laneId;
    const button=choice(r.laneId+' '+r.lane+(selected?' · 已选':'')+(!i?' · 避险优先':''),details(r),selected,()=>{
@@ -299,7 +299,7 @@ const mission=(()=>{
   }
   for(const [i,r] of rows.entries()){
    const title=(i+1)+'　'+r.fromName+' → '+r.toName;
-   const detail=plan.fleet?r.driveName+' · '+rangeText(r.km)+' · '+clockText(r.seconds/s.rate):r.laneId+' · '+r.lane+' · '+r.driveName+' · '+(r.bypassed?'旁路通行':forecast(r))+'\n'+clockText(r.seconds/s.rate)+' · '+rangeText(r.km)+' · '+r.fuel+' kg · 风险 '+r.risk.toFixed(2)+'%';
+   const detail=plan.fleet?r.driveName+' · '+rangeText(r.km)+' · '+clockText(r.seconds/s.rate):r.laneId+' · '+r.lane+' · '+r.driveName+' · '+(r.bypassed?'旁路通行':forecast(r))+'\n'+clockText(r.seconds/s.rate)+' · '+rangeText(r.km)+' · '+r.fuel+' kg · 风险指数 '+r.risk.toFixed(2);
    const b=choice(title,detail,i===leg,()=>{
     if(locked())return;
     if(!s.active)start(true);
@@ -309,6 +309,7 @@ const mission=(()=>{
    items.push(b);
   }
   if(s.active&&!locked())for(const p of s.r.parts)items.push(choice(p.label,clockText(p.t),p===s.frame.p,()=>jump(p.t)));
+  if(plan.fleet&&fleetRoad)items.push(note('本段模拟路况 · '+fleetRoad.label+' · 风险指数 '+fleetRoad.risk.toFixed(2)+'。路况提示不会变更私舰订单。'));
   if(plan.fleet)items.push(note('返回航务中心办理经停、改航与结算。关闭此画面不改变订单状态。'));
   else if(locked())items.push(note(finished?'已停靠并更新账户位置。':'正式航行由订单计时。需要改航时，暂停返回后选择新终点。'));
   items.push(note('轨道位置与交会为估算，风险与路况为本地模拟。'));
@@ -320,7 +321,7 @@ const mission=(()=>{
   if(plan.fleet){
    const status={paused:'已暂停',arrival:'待抵达结算',stop:'经停待确认',reroute:'改航待确认'};
    const wait=!['running','paused',''].includes(fleetState);
-   setText('next',(leg+1)+'/'+plan.selected.length+' · '+row.laneId+' · '+row.driveName);
+   setText('next',(leg+1)+'/'+plan.selected.length+' · '+row.laneId+' · '+row.driveName+(fleetRoad?' · '+fleetRoad.label:''));
    if(status[fleetState])setText('status',status[fleetState]);
    setText('eta',clockText(fleetWait));
    if(wait){setText('now',status[fleetState]);setText('cue','返回航务中心继续办理')}
@@ -335,7 +336,7 @@ const mission=(()=>{
   const left=row.seconds-s.t+sum(future,'seconds');
   setText('eta',clockText(left/s.rate));
   setText('left',rangeText(row.km*(1-s.frame.travelled)+sum(future,'km')));
-  setText('next',(leg+1)+'/'+plan.selected.length+'　'+row.laneId+' · '+row.congestion+' · '+row.driveName);
+  setText('next',(leg+1)+'/'+plan.selected.length+'　'+row.laneId+' · '+(row.bypassed?'旁路':row.incident||row.congestion)+' · '+row.driveName);
   setText('elapsed',clockText(Math.floor(total-left))+' / '+clockText(total));
   if(!left)setText('cue',locked()?(finished?'正式航程已完成':'正在确认停靠'):'模拟航程结束 · 可重放');
   if(locked()){
@@ -377,7 +378,13 @@ const mission=(()=>{
     if(!demo){closeMenu();render()}
    }
    if(m?.type==='course-frame'&&locked()){
-    if(plan.fleet){fleetState=m.fleetState;fleetWait=m.wait}
+    if(plan.fleet){
+     // A paused order is still polled. Wake up only for a changed snapshot.
+     if(!m.playing&&s.paused&&leg===m.leg&&s.t===m.elapsed&&s.rate===m.rate&&
+       fleetState===m.fleetState&&fleetWait===m.wait&&fleetRoad?.until===m.road?.until&&
+       fleetRoad?.risk===m.road?.risk&&fleetRoad?.label===m.road?.label)return;
+     fleetState=m.fleetState;fleetWait=m.wait;fleetRoad=m.road;
+    }
     if(leg!==m.leg)showLeg(m.leg);
     s.rate=m.rate;finished=m.arrived;s.paused=!m.playing;s.t=m.elapsed;
     sync();refresh();

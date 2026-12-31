@@ -566,14 +566,22 @@ async function smokeOrders(page) {
   // 在其他页面和原生模态框内仍使用同一个灵动岛。
   await page.click('[data-p="route"]');
   await page.waitFor("document.querySelector('main')?.dataset.page === 'route'");
+  eq("航线图例默认收起", await page.eval("document.querySelector('#map-legend-items').hidden"), true);
+  await page.click("#map-legend-toggle");
+  eq("展开七种航线标记", await page.eval("document.querySelectorAll('#map-legend-items:not([hidden]) .legend-item').length"), 7);
+  await page.click("#map-legend-toggle");
+  eq("图例可重新折叠", await page.eval("document.querySelector('#map-legend-toggle').ariaExpanded"), "false");
   eq("路线页默认收起", await page.eval("document.querySelector('#island-toggle').ariaExpanded"), "false");
   await page.click("#island-toggle");
   await page.click("#orders-open");
+  eq("灵动岛切换为展开徽记", await page.eval("document.querySelector('#island-toggle').ariaExpanded"), "true");
   eq("路线页展开查单", await page.eval("document.querySelector('#orders-pop').hidden"), false);
   await page.click("#island-toggle");
   eq("收起同时关闭订单", await page.eval("document.querySelector('#orders-pop').hidden"), true);
   await page.click("#ops-open");
   await page.waitFor("document.querySelector('#ops14[open] #global-island:popover-open')");
+  eq("航务总览直接显示", await page.eval("document.querySelector('#ops14').hasAttribute('data-instant')"), true);
+  eq("航务仅背景短淡入", await page.eval("getComputedStyle(document.querySelector('#ops14'),'::backdrop').animationDuration"), await page.eval("document.documentElement.dataset.motion==='off' ? '0s' : '0.08s'"));
   await page.click("#island-toggle");
   await page.click("#island-brand");
   eq("航务中心搜索可用", await page.eval("document.activeElement?.id"), "route-search");

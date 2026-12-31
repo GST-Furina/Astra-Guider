@@ -1,6 +1,7 @@
 /* 路线页：起终点、单段航程半径、虫洞开关 → core/planner 出多套方案，
    交给全屏星图画线，并列出方案卡、航段与状态。这里只管交互与文案。 */
 
+import { conditions, interval, trafficLabel, trafficReport } from "../core/traffic.ts";
 import { navigateFromIsland, flightSource } from "./island-actions.ts";
 import { setupNavigation, guidance, saveGuidance } from "./route-navigation.ts";
 import { addCorridors, comparison, playFor, playbackDurations, playbackLeft, rankCorridors, rates } from "../core/route-guidance.ts";
@@ -242,7 +243,7 @@ interface Elements {
   go: HTMLButtonElement;
   stop: HTMLButtonElement;
   map: SVGSVGElement;
-  legend: HTMLElement;
+  legendItems: HTMLElement;
   plans: HTMLElement;
   segments: HTMLElement;
   info: HTMLElement;
@@ -280,6 +281,7 @@ let defaultCount = 0;
 /** 用户选中的虫洞序列（最多 4 条，游隙只能在末尾）。 */
 let selection: WormholeStep[] = [];
 let selected = 0;
+let trafficAt = Date.now();
 let expanded = false;
 let map: StarMapHandle | null = null;
 let progress = 0;
@@ -313,9 +315,11 @@ function currentVoyageRoute(): VoyageRoute {
   return route;
 }
 
-/** 存盘并通知首页的订单浮层刷新（浮层自己监听 astra:orders）。 */
+// A previous window's simulation must never settle or cancel a replacement order.
+let simulationId: string | undefined;
 function simulationBlocked(): boolean {
   const order = loadBook().current;
+  if (simulationId && order?.id !== simulationId) return true;
   return !!order && (order.mode === "official" || !belongsHere(order));
 }
 function commitBook(book: OrderBook): void {
@@ -436,6 +440,11 @@ function beginSystemFlight(): void {
   const frame = frameOf(fstate);
   sysView.frame(frame, 0);
   showHud(frame);
+  // The user may have switched pages during the system transition.
+  if (document.hidden || currentPage() !== "route") {
+    pauseFlight();
+    return;
+  }
   startLoop();
   setGoLabel();
   renderPlans();
@@ -597,6 +606,16 @@ function renderHud(frame: FlightFrame, force = false): void {
     const next=upcoming&&!hiddenForHud?" → "+nameOf(upcoming.to):"";
     navigation.cue.textContent=(hiddenForHud?(isEnglish()?"Rift · ":"游隙 · "):"")+dest+next;
     navigation.cue.title=navigation.cue.textContent;
+    const road=navigation.road;
+    road.hidden=mode!=="star"||hiddenForHud||!active||frame.arrived;
+    if(!road.hidden){
+      const c=conditions(active,Date.now());
+      const label=trafficLabel(c,isEnglish())+(isEnglish()?" · Flow ":" · 流量 ")+Math.round(c.density*100)+"%"+
+        (isEnglish()?" · Risk ":" · 风险 ")+c.risk.toFixed(1);
+      if(road.textContent!==label)road.textContent=label;
+      road.dataset.level=String(c.level);
+      road.title=isEnglish()?"Local forecast · relative risk":"本地预报 · 相对风险指数，不改变已订航程";
+    }
     updateTransferNotice(frame,secs);
   }
 
@@ -647,7 +666,8 @@ function stopFlight(): void {
   // 只有确实停下了一趟（在飞、暂停中、已设过帧）才记 cancelled；
   // 初始化与换语言也会走到这里，那不该动用户等待中的订单。
   const wasRunning = flightActive() || fstate !== null || progress > 0 || sysTimer !== null;
-  if (wasRunning) commitBook(cancelVoyage(loadBook(), Date.now()));
+  if (wasRunning && simulationId) commitBook(cancelVoyage(loadBook(), Date.now()));
+  simulationId = undefined;
   stopLoop();
   clearSystemTimer();
   flight = null;
@@ -750,9 +770,10 @@ function solve(reset: boolean): CustomPlanReason | null {
     planetStars: PLANET_STARS,
     supplyStars: SUPPLY_STARS,
   };
+  trafficAt=Date.now();
   const baseline=planRoutes(STARS,fromId,toId,options);
   const defaults=rankCorridors(addCorridors(STARS,fromId,toId,options,baseline),
-    guidance.priority,planSeconds,SUPPLY_STARS,PLANET_STARS);
+    guidance.priority,planSeconds,SUPPLY_STARS,PLANET_STARS,trafficAt);
   defaultCount = defaults.length;
 
   let extras: RoutePlan[] = [];
@@ -907,15 +928,27 @@ function buildPlanCard(plan: RoutePlan, index: number): HTMLElement {
   if (!plan.adventure) {
     const budget=document.createElement("span");
     const score=comparison(plan);
+    const report=trafficReport(plan,trafficAt);
     const delta=plans[selected]&&!plans[selected].adventure?planSeconds(plan)-planSeconds(plans[selected]):0;
     budget.className="plan-estimate";
     const change=Math.abs(delta)<.5?"":" ("+(delta>0?"+":"−")+waitText(Math.abs(delta))+")";
     const compare=guidance.priority==="cost"?(isEnglish()?"Cost ":"费用 ")+score.cost.toFixed(1)
-      :guidance.priority==="safe"?(isEnglish()?"Risk ":"风险 ")+score.risk.toFixed(1)
+      :guidance.priority==="safe"?(isEnglish()?"Risk ":"风险 ")+(report?.risk??score.risk).toFixed(1)
       :(isEnglish()?"Energy ":"能耗 ")+score.energy.toFixed(1);
     budget.textContent=(isEnglish()?"Wait ":"预计等待 ")+waitText(planSeconds(plan)+systemSeconds())+change+" · "+compare;
     budget.title=isEnglish()?"Relative estimates, no charge":"比较指数，仅供选线参考";
     card.append(budget);
+    if(report){
+      const {worst,steps,risk}=report;
+      const status=document.createElement("span");
+      status.className="corridor-condition";
+      status.dataset.level=String(worst.level);
+      const path=(j:typeof worst)=>nameOf(j.segment.from)+" → "+nameOf(j.segment.to);
+      const detail=worst.level?" · "+path(worst):"";
+      status.textContent=trafficLabel(worst,isEnglish())+detail+(guidance.priority==="safe"?"":(isEnglish()?" · Risk ":" · 风险 ")+risk.toFixed(1));
+      status.title=(isEnglish()?"Local simulation · relative risk":"本地模拟 · 风险为相对指数")+"\n"+steps.map(j=>path(j)+" · "+trafficLabel(j,isEnglish())+" · "+j.risk.toFixed(2)).join("\n");
+      card.append(status);
+    }
   }
 
   if (plan.kind === "adventure" && plan.adventure) {
@@ -1363,6 +1396,7 @@ function renderLegend(): void {
   const nodes = items.map((item) => {
     const span = document.createElement("span");
     span.className = "legend-item";
+    span.setAttribute("role","listitem");
     const marker = item.kind
       ? createWormholeSvg(item.kind, { size: 18, title: isEnglish() ? item.en : item.zh })
       : item.cls === "fold"
@@ -1378,7 +1412,7 @@ function renderLegend(): void {
     return span;
   });
 
-  ui.legend.replaceChildren(...nodes);
+  ui.legendItems.replaceChildren(...nodes);
 }
 
 // —— 自选虫洞序列（任务 5） ——
@@ -1770,6 +1804,7 @@ function startLoop(): void {
   running = true;
   lastTs = performance.now();
   raf = window.requestAnimationFrame(tick);
+  document.dispatchEvent(new Event("astra:simulation"));
 }
 
 function tick(ts: number): void {
@@ -1834,6 +1869,7 @@ function pauseFlight(): void {
     if (mode === "system") sysView?.frame(frame, 0);
     else map?.setShipFx({ tail: 0, tailColor: "normal", shield: null });
   }
+  document.dispatchEvent(new Event("astra:simulation"));
 }
 
 function beginFlight(): void {
@@ -1925,7 +1961,7 @@ function resumeFlight(): void {
 }
 
 function skipFlight(): void {
-  if (sysTimer !== null) return;
+  if (sysTimer !== null || simulationBlocked()) return;
   if (!flightActive() || !fstate || !flight) return;
   stopLoop();
   fstate = skipToEnd(fstate);
@@ -1990,6 +2026,7 @@ function arrive(): void {
   const book = loadBook();
   const finished = arriveVoyage(book, Date.now());
   commitBook(finished);
+  simulationId = undefined;
   renderInfo();
 }
 
@@ -2009,6 +2046,74 @@ function restartRoute(options: { keepOrder?: boolean } = {}): void {
   renderWormholeList();
   // solve(true) 会停表并清零进度，按钮文案要跟着回到“开始”。
   setGoLabel();
+}
+
+function inspectTraffic(){
+  const dialog=document.createElement("dialog");
+  dialog.id="route-weather";
+  const tr=(zh:string,en:string)=>isEnglish()?en:zh;
+  const heading=document.createElement("header");
+  const title=document.createElement("strong");
+  title.textContent=tr("航道路况","Lane conditions");
+  const close=document.createElement("button");
+  close.textContent=tr("返回","Back");
+  close.onclick=()=>dialog.close();
+  heading.append(title,close);
+  const note=document.createElement("p");
+  const at=Date.now(),plan=current();
+  const report=plan&&trafficReport(plan,at);
+  const fmt=(n:number)=>n.toFixed(1);
+  dialog.append(heading,note);
+  if(!plan||!report||mode==="system"||sameStarSystem()){
+    note.textContent=plan?.adventure?tr("游隙出口未定，不提供整条航线的风险估算。","No end-to-end estimate for an uncertain rift exit."):
+      tr("请先选择有明确起点与终点的星际航线。","Choose an interstellar route with known endpoints.");
+  }else{
+    note.textContent=tr("本地巡航模拟 · 每 5 分钟更新。流量、航程与通行方式共同影响风险指数。数值越低，风险越小。",
+      "Local simulation · 5-minute windows. Traffic, distance and travel mode affect risk. Lower is safer.");
+    const total=document.createElement("b");
+    total.textContent=tr("当前方案 · 风险 ","Selected · Risk ")+fmt(report.risk)+" · "+waitText(planSeconds(plan));
+    dialog.append(total);
+    for(const step of report.steps){
+      const row=document.createElement("section");
+      row.dataset.level=String(step.level);
+      const label=document.createElement("b");
+      label.textContent=nameOf(step.segment.from)+" → "+nameOf(step.segment.to);
+      const line=document.createElement("span");
+      const way=step.segment.type==="cruise"?tr("巡航","Cruise"):step.segment.type==="fold"?t(LEG_TYPE_LABELS.fold):tr("虫洞","Wormhole");
+      line.textContent=way+" · "+trafficLabel(step,isEnglish())+
+        tr(" · 流量 "," · Flow ")+Math.round(step.density*100)+tr("% · 风险 ","% · Risk ")+fmt(step.risk);
+      const outlook=document.createElement("small");
+      outlook.textContent=[5,15].map(m=>"+"+m+tr(" 分 "," min ")+trafficLabel(conditions(step.segment,at+60000*m),isEnglish())).join("    /    ");
+      row.append(label,line,outlook);dialog.append(row);
+    }
+    // Suggestions are only among already validated routes. No custom wormhole
+    // choice, active order or unrevealed adventure can be replaced here.
+    const candidates=plans.slice(0,defaultCount).map((p,index)=>({index,p,risk:trafficReport(p,at)?.risk??Infinity}));
+    const best=candidates.sort((a,b)=>a.risk-b.risk)[0];
+    const advice=document.createElement("p");
+    if(locked()||sysTimer!==null||loadBook().current||selected>=defaultCount){
+      advice.textContent=tr("当前仅查看路况，保留已选航程。","Advisory only. Your itinerary is unchanged.");
+    }else if(best&&best.risk<report.risk){
+      advice.textContent=tr("可选低风险航线 · ","Lower-risk option · ")+fmt(best.risk)+" · "+waitText(planSeconds(best.p))+
+        "\n"+[fromId,...best.p.segments.map(s=>s.to)].map(nameOf).join(" → ");
+      const pick=document.createElement("button");pick.id="select-safer";
+      pick.textContent=tr("选用这条航线","Select this route");
+      pick.onclick=()=>{
+        if(plan===current()&&plans[best.index]===best.p&&!locked()&&sysTimer===null&&!loadBook().current){
+          if(Math.floor(at/interval)!==Math.floor(Date.now()/interval)){dialog.close();inspectTraffic();return}
+          if(best.index>=5)expanded=true;
+          trafficAt=at;
+          choosePlan(best.index);
+        }
+        dialog.close();
+      };
+      dialog.append(advice,pick);
+    }else advice.textContent=tr("当前方案在常规候选中风险最低。","Lowest risk among the regular options.");
+    if(!advice.parentNode)dialog.append(advice);
+  }
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 function choosePlan(index: number): void {
@@ -2136,13 +2241,38 @@ export function refreshText(): void {
 
 /** 绑定路线页。语言变化后整体重刷。 */
 export function initRoute(read:typeof readClearance): void {
+  // Checking the entire order history belongs on order changes and commands,
+  // not on every frame sampled by the island.
+  let inspected:Flight|null=null,inspectedOwner="",blocked=false,sequence=0;
+  const invalidate=()=>{inspectedOwner=""};
+  document.addEventListener("astra:orders",invalidate);
+  window.addEventListener("storage",()=>{
+    invalidate();
+    if (simulationId && simulationBlocked()) {
+      if (running) pauseFlight();
+      message={zh:"其他窗口已变更订单，请停止旧模拟后重新查看。",en:"Order changed in another window. Stop the previous simulation before continuing."};
+      renderInfo();
+    }
+  });
+  window.addEventListener("focus",invalidate);
   flightSource("simulation",()=>{
-    if(!ui || !flight || !fstate || !flightActive() || sysTimer!==null || simulationBlocked())return;
+    if(!ui || !flight || !fstate || !flightActive() || sysTimer!==null){
+      inspected=null;
+      return;
+    }
+    const user=loadAccount().accountNo||"guest";
+    const active=flight;
+    if(inspected!==active||inspectedOwner!==user){
+      if(inspected!==active)sequence++;
+      inspected=active;inspectedOwner=user;blocked=simulationBlocked();
+    }
+    if(blocked)return;
     const f=frameOf(fstate);
-    const key="simulation:"+fromId+":"+toId+":"+f.legIndex;
+    const key="simulation:"+user+":"+sequence+":"+fromId+":"+toId+":"+f.legIndex;
     const follow=()=>{if(flightActive())locateSimulation()};
     const action=(run:()=>void)=>navigateFromIsland(()=>{
-      if(flightActive()&&key==="simulation:"+fromId+":"+toId+":"+frameOf(fstate!).legIndex)run();
+      if(flight===active&&flightActive()&&frameOf(fstate!).legIndex===f.legIndex
+        &&(loadAccount().accountNo||"guest")===user&&!simulationBlocked())run();
     });
     return {key,title:(running?t({zh:"模拟",en:"Sim"}):t({zh:"模拟暂停",en:"Paused"}))+" · "+ui.hudLeg.textContent,
       speed:ui.hudSpeed.textContent??"",eta:navigation?.eta.textContent?.replace(/^(剩余|Wait) /,"")??"—",
@@ -2150,6 +2280,16 @@ export function initRoute(read:typeof readClearance): void {
       toggle:paused=>action(()=>{if(paused){follow();if(!running)resumeFlight()}else pauseFlight()})};
   });
   readClearance=read;
+  // Never reorder a selected itinerary while the user is deciding or flying.
+  const updateForecast=()=>{
+    const now=Date.now();
+    if(document.hidden||!ui||currentPage()!=="route"||Math.floor(trafficAt/interval)===Math.floor(now/interval))return;
+    trafficAt=now;
+    renderPlans();
+    if(fstate)renderHud(frameOf(fstate),true);
+  };
+  window.setInterval(updateForecast,5000);
+  document.addEventListener("astra:page",updateForecast);
   const mapEl = document.querySelector<SVGSVGElement>("#map");
   const systemMapEl = document.querySelector<SVGSVGElement>("#system-map");
   const systemBack = document.querySelector<HTMLButtonElement>("#system-back");
@@ -2161,7 +2301,8 @@ export function initRoute(read:typeof readClearance): void {
   const call = document.querySelector<HTMLButtonElement>("#call");
   const go = document.querySelector<HTMLButtonElement>("#go");
   const stop = document.querySelector<HTMLButtonElement>("#stop");
-  const legend = document.querySelector<HTMLElement>("#map-legend");
+  const legendItems = document.querySelector<HTMLElement>("#map-legend-items");
+  const legendToggle = document.querySelector<HTMLButtonElement>("#map-legend-toggle");
   const plansEl = document.querySelector<HTMLElement>("#plans");
   const segments = document.querySelector<HTMLElement>("#segments");
   const info = document.querySelector<HTMLElement>("#info");
@@ -2188,7 +2329,7 @@ export function initRoute(read:typeof readClearance): void {
   if (
     !mapEl || !systemMapEl || !systemBack
     || !from || !to || !sub || !radius || !radiusOut
-    || !call || !go || !stop || !legend || !plansEl || !segments || !info
+    || !call || !go || !stop || !legendItems || !legendToggle || !plansEl || !segments || !info
     || !wormList || !wormAdd || !wormApply || !wormClear
     || !panel || !panelToggle
     || !hud || !hudTitle || !hudToggle || !hudPhase || !hudSpeed || !hudRemain
@@ -2199,12 +2340,27 @@ export function initRoute(read:typeof readClearance): void {
 
   ui = {
     from, to, sub, radius, radiusOut, call, go, stop,
-    map: mapEl, legend, plans: plansEl, segments, info, panel, panelToggle,
+    map: mapEl, legendItems, plans: plansEl, segments, info, panel, panelToggle,
     hud, hudTitle, hudToggle, hudPhase, hudSpeed, hudRemain, hudLeg,
     hudSkip, hudFollow, hudFollowLabel, hudScales,
     systemMap: systemMapEl, systemBack,
     wormList, wormAdd, wormApply, wormClear,
   };
+
+  // Only the items are regenerated on a language, order or route change.
+  // Keep the user's disclosure state and refresh label collision bounds.
+  const showLegend = (expanded: boolean) => {
+    legendToggle.setAttribute("aria-expanded", String(expanded));
+    legendItems.hidden = !expanded;
+    map?.refresh();
+  };
+  legendToggle.onclick = () => showLegend(Boolean(legendItems.hidden));
+  legendToggle.parentElement!.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || legendItems.hidden) return;
+    event.stopPropagation();
+    showLegend(false);
+    legendToggle.focus({ preventScroll: true });
+  });
 
   map = initStarMap(
     mapEl,
@@ -2234,7 +2390,7 @@ export function initRoute(read:typeof readClearance): void {
 
   sysView = initSystemMap(systemMapEl);
   navigation=setupNavigation(hud,panel,{
-    setRate:setTimeScale, setView:changeView,
+    setRate:setTimeScale, setView:changeView, inspectTraffic,
     currentZoom:()=>map?.currentZoom()??3,
     busy:()=>locked()||sysTimer!==null,
     changed:rerank=>{
@@ -2313,7 +2469,9 @@ export function initRoute(read:typeof readClearance): void {
     } else if (action === "begin") {
       beginFlight();
       if (flightActive() || sysTimer !== null) {
-        commitBook(startVoyage(loadBook(), currentVoyageRoute(), Date.now()));
+        const started = startVoyage(loadBook(), currentVoyageRoute(), Date.now());
+        commitBook(started);
+        simulationId = started.current?.id;
       }
     }
   });

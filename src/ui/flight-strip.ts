@@ -1,13 +1,12 @@
 import { sources, type FlightStrip } from "./island-actions.ts";
-import { isEnglish } from "./lang";
+import { isEnglish, onLangChange } from "./lang.ts";
 
 export function durationText(seconds:number) {
   const n=Math.max(0,Math.ceil(seconds));
   return (n>=3600?Math.floor(n/3600)+":":"")+String(Math.floor(n/60)%60).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
 }
 const tr=(zh:string,en:string)=>isEnglish()?en:zh;
-function fromChart(root:HTMLElement): FlightStrip|undefined {
-  const doc=root.closest("dialog.course-window")?.querySelector("iframe")?.contentDocument;
+function fromChart(doc:Document|null|undefined): FlightStrip|undefined {
   if (!doc || !doc.body?.classList.contains("running")) return;
   const text=(id:string)=>doc.getElementById(id)?.textContent??"";
   const pause=doc.getElementById("pause"), seek=doc.querySelector<HTMLInputElement>("#seek");
@@ -34,10 +33,8 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
   const locate=strip.querySelector<HTMLButtonElement>("#island-locate")!;
   root.append(strip);
   let last:FlightStrip|undefined;
-  function read(){
-    const chart=fromChart(root);
-    if(chart)return chart;
-    if(root.closest("dialog.course-window"))return;
+  function read(chart=root.closest("dialog.course-window")){
+    if(chart)return fromChart(chart.querySelector("iframe")?.contentDocument);
     for(const id of ["public","simulation","private"]){
       const value=sources.get(id)?.();
       if(value)return value;
@@ -46,13 +43,21 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
   function write(node:HTMLElement,value:string){
     if(node.textContent!==value)node.textContent=value;
   }
+  let timer=0;
   function refresh(){
+    window.clearTimeout(timer);
     if(document.hidden)return;
-    const now=read();
+    const chart=root.closest("dialog.course-window");
+    const now=read(chart);
     last=now;
     if(strip.hidden===!!now)strip.hidden=!now;
-    const frame=root.closest("dialog.course-window")?.querySelector("iframe");
-    frame?.contentDocument?.body?.toggleAttribute("data-flight-strip",!!now&&!root.hasAttribute("data-compact"));
+    const compact=root.hasAttribute("data-compact");
+    chart?.querySelector("iframe")?.contentDocument?.body?.toggleAttribute("data-flight-strip",!!now&&!compact);
+    // Only the workspaces with local controls can resume without an order
+    // event. Idle and paused cards elsewhere wake on state changes alone.
+    if(now&&!now.paused)timer=window.setTimeout(refresh,compact?750:250);
+    else if(chart||["ops14","harbor","route"].includes(root.dataset.view??""))
+      timer=window.setTimeout(refresh,500);
     if(!now)return;
     write(title,now.title);
     if(title.title!==now.title)title.title=now.title;
@@ -63,7 +68,8 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
     if(play.hidden===!!now.toggle)play.hidden=!now.toggle;
     write(play,now.paused?tr("继续","Resume"):tr("暂停","Pause"));
     write(locate,tr("导航","Guide"));
-    locate.title=tr("返回导航并跟随","Return to guidance");
+    const label=tr("返回导航并跟随","Return to guidance");
+    if(locate.title!==label)locate.title=label;
   }
   play.onclick=()=>{
     const live=read();
@@ -77,9 +83,11 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
       live.locate();
     }
   };
-  for(const type of ["visibilitychange","astra:orders","astra:home-data","astra:page"])
+  for(const type of ["visibilitychange","astra:orders","astra:home-data","astra:page","astra:simulation"])
     document.addEventListener(type,refresh);
   new MutationObserver(refresh).observe(root,{attributes:true,attributeFilter:["data-compact","data-view"]});
-  window.setInterval(refresh,250);
+  window.addEventListener("storage",refresh);
+  window.addEventListener("focus",refresh);
+  onLangChange(refresh);
   refresh();
 }

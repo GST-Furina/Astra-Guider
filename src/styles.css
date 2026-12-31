@@ -1765,19 +1765,65 @@ main[data-page="route"] #stage {
 }
 
 #map-legend {
+  --legend-top: calc(var(--legend-anchor, 62px) + var(--legend-flight, 0px) + var(--legend-energy, 0px));
   position: absolute;
-  top: 62px;
+  top: var(--legend-top);
   left: 18px;
   z-index: 6;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
   gap: 6px;
   max-width: min(360px, calc(100% - 36px));
   pointer-events: none;
 }
 
-#map-legend[hidden] {
+#map-legend[hidden], #map-legend-items[hidden] {
   display: none;
+}
+
+#map-legend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  color: var(--ink);
+  background: var(--glass);
+  border-color: var(--line);
+  pointer-events: auto;
+  cursor: pointer;
+}
+#map-legend-toggle:is(:hover,[aria-expanded="true"]) { background: var(--tint); color: var(--go); }
+#map-legend-toggle:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+#map-legend-toggle svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#map-legend-toggle .legend-arrow { width: 13px; }
+#map-legend-toggle[aria-expanded="true"] .legend-arrow { transform: rotate(180deg); }
+#map-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+  max-height: calc(100vh - var(--legend-top) - 72px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+#stage:has(#flight-hud:not([hidden],.collapsed)) #map-legend-items {
+  max-height: max(56px, calc(100vh - var(--legend-top) - 286px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion=off]) #map-legend-toggle .legend-arrow { transition: transform 140ms ease-out; }
+  html:not([data-motion=off]) #map-legend-items:not([hidden]) { animation: legend-reveal 120ms ease-out; }
+  @keyframes legend-reveal { from { opacity: 0; } }
 }
 
 .legend-item {
@@ -1791,8 +1837,10 @@ main[data-page="route"] #stage {
   color: var(--mute);
   font-size: 11px;
   line-height: 1.2;
-  white-space: nowrap;
+  min-width: 0;
 }
+.legend-item > :first-child { flex: none; }
+.legend-item > span { overflow-wrap: anywhere; }
 
 .legend-line {
   display: inline-block;
@@ -2261,7 +2309,6 @@ main[data-page="home"]:not(.ag-route-return) #map-legend {
   }
 
   #map-legend {
-    top: 54px;
     left: 10px;
     max-width: calc(100% - 20px);
   }
@@ -2497,10 +2544,6 @@ main[data-page="home"]:not(.ag-route-return) #map-legend {
 @media (max-width: 640px) and (max-height: 640px) {
   #flight-hud {
     top: 54px;
-  }
-
-  #map-legend {
-    display: none;
   }
 
   #route-panel {

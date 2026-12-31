@@ -133,6 +133,8 @@ export function initMapShell(): void {
     }
     if ((e.target as Element)?.matches?.("input,textarea,select,[contenteditable]")) return;
     if (key === "escape") {
+      // Let a focused, expanded map legend handle Escape before leaving the route.
+      if ((e.target as Element)?.closest?.("#map-legend:has([aria-expanded=true])")) return;
       if (railOpen()) el("#more").click();
       else if (reading()) return;
       else if (!el("#nav").classList.contains("mini")) el("#fold").click();

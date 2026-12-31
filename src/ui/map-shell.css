@@ -98,7 +98,6 @@ html:lang(en) body.locked::after { content: "Esc  ·  Exit immersive mode"; }
 @media (max-width: 660px) {
   body:has(main[data-page="home"]) #home #map-tools { left: 10px; transform: none; gap: 1px; }
   body:has(main[data-page="home"]) #map-tools button { padding-inline: 7px; }
-  body:has(main:is([data-page="route"],.ag-route-return)) #map-legend { display: none; }
   body:has(main:is([data-page="route"],.ag-route-return)) #flight-hud { width: calc(100% - 100px); }
   body:has(main:is([data-page="route"],.ag-route-return):has(#flight-hud:not([hidden]))) #route-panel { max-height: calc(100% - 260px); }
 }

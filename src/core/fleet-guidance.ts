@@ -1,4 +1,6 @@
-import { arc, distance, flybyProgress, sample } from "./flight-course.ts";
+import { conditions, trafficLabel } from "./traffic.ts";
+import { hostId } from "./solar-course.ts";
+import { arc, distance, flybyProgress, host, sample } from "./flight-course.ts";
 import { elapsed, legEnds, locationName, phase, playbackRemaining, type Trip } from "./operations.ts";
 
 const displayName=(id:string)=>id==="home"?"母港":locationName(id);
@@ -11,6 +13,17 @@ export function fleetPosition(j:Trip,now:number) {
   const start=leg?ends[leg-1]:0;
   return {leg,seconds:(ms-start)/1000,playing:state==="running",rate:j.speed??1,state,
     progress:(ms-start)/Math.max(1,ends[leg]-start),left:playbackRemaining(j,now)/1000};
+}
+
+// Fleet traffic is advisory. A traffic forecast cannot rewrite propulsion,
+// fuel, meeting windows, or settlement instructions on an existing order.
+export function fleetTraffic(j:Trip,leg:number,at:number){
+  const from=leg?j.stops[leg-1]:j.from,to=j.stops[leg]??j.to;
+  const a=host(from),b=host(to);
+  const sector=a!==b?"star":hostId(from)===hostId(to)?"satellite":"system";
+  const type=j.mode==="gate"&&!leg?"wormhole":j.mode==="fold"?"fold":"cruise";
+  const road=conditions({from:a===b?from:a,to:a===b?to:b,type,distanceLy:distance(from,to)},at,sector);
+  return {label:trafficLabel(road),level:road.level,risk:road.risk,until:road.until};
 }
 
 // Project an existing order onto the 2.5D canvas. Leg boundaries, flybys

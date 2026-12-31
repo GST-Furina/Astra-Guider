@@ -214,8 +214,8 @@ test("系内布局：小视口也不越界", () => {
 const STAR_IDS = [...new Set(SYSTEMS.map((target) => target.starId))];
 
 test("系内布局：所有有条目的恒星的全部目标都能生成合法布局", () => {
-  // 任务书说 10 颗，实际数据是 14 颗：太阳 + 9 个真实恒星系 + 4 颗只有虚构设施的恒星
-  assert.equal(STAR_IDS.length, 14, `有条目的恒星数：${STAR_IDS.length}`);
+  // 太阳、11 个收录系外行星的恒星系，以及 4 个仅有虚构设施的恒星系。
+  assert.equal(STAR_IDS.length, 16, `有条目的恒星数：${STAR_IDS.length}`);
   const known = new Set(STARS.map((star) => star.id));
 
   let checked = 0;

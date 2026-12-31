@@ -1,10 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-24 -24 48 48" fill="none" stroke="#e3f2ff" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
   <defs>
-    <linearGradient id="h" x2=".84" y2="1">
-      <stop stop-color="#bdfff8"/><stop offset=".47" stop-color="#52e4e8"/><stop offset="1" stop-color="#5797ff"/>
+    <linearGradient id="glass" x2=".45" y2="1">
+      <stop stop-color="#e5f6ff" stop-opacity=".8"/>
+      <stop offset=".55" stop-color="#7996b3" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#c6e4ff" stop-opacity=".68"/>
     </linearGradient>
   </defs>
-  <circle cx="16" cy="16" r="9" fill="url(#h)"/>
-  <path d="M6.5 16C2 20.3.4 24 2.5 25.4c3.1 2 11.4-1.3 18.3-6.1 6.8-4.8 10.9-10.4 8.7-12.4-1.1-1-3.9-.8-7.4.5" stroke="#dcfaff" stroke-width="1.85" stroke-linecap="round"/>
-  <circle cx="8.3" cy="6.4" r="2" fill="#ecffff"/>
+  <g transform="rotate(-39)">
+    <ellipse rx="22" ry="8.5"/>
+    <circle cx="21.5" cy="-1.8" r="2.9" stroke="none" fill="white"/>
+  </g>
+  <path fill="url(#glass)" d="M0-21Q2-5 14 0Q2 4 0 21Q-2 5-14 0Q-2-4 0-21Z"/>
+  <path fill="#e5f6ff" stroke="none" d="M0-20V0L4-6ZM0 20V0L-4 6ZM-13 0H0L-4-6ZM13 0H0L4 6Z"/>
 </svg>

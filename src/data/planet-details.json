@@ -1,0 +1,187 @@
+{
+  "mercury": {
+    "rotation": 58.6462
+  },
+  "venus": {
+    "rotation": -243.018
+  },
+  "earth": {
+    "rotation": 0.99726968
+  },
+  "mars": {
+    "rotation": 1.02595676
+  },
+  "jupiter": {
+    "rotation": 0.41354
+  },
+  "saturn": {
+    "rotation": 0.44401
+  },
+  "uranus": {
+    "rotation": -0.71833
+  },
+  "neptune": {
+    "rotation": 0.67125
+  },
+  "proxima-b": {
+    "archive": "Proxima Cen b",
+    "massEarth": 1.055,
+    "minimum": true,
+    "radiusEstimate": 1.02,
+    "eccentricity": 0.0
+  },
+  "proxima-d": {
+    "archive": "Proxima Cen d",
+    "massEarth": 0.26,
+    "minimum": true,
+    "radiusEstimate": 0.692,
+    "eccentricity": 0.0
+  },
+  "barnard-b": {
+    "archive": "Barnard b",
+    "massEarth": 0.299,
+    "minimum": true,
+    "radiusEstimate": 0.72,
+    "eccentricity": 0.03
+  },
+  "barnard-c": {
+    "archive": "Barnard c",
+    "massEarth": 0.335,
+    "minimum": true,
+    "radiusEstimate": 0.743,
+    "eccentricity": 0.08
+  },
+  "barnard-d": {
+    "archive": "Barnard d",
+    "massEarth": 0.263,
+    "minimum": true,
+    "radiusEstimate": 0.694,
+    "eccentricity": 0.04
+  },
+  "barnard-e": {
+    "archive": "Barnard e",
+    "massEarth": 0.193,
+    "minimum": true,
+    "radiusEstimate": 0.637,
+    "eccentricity": 0.04
+  },
+  "epseri-b": {
+    "archive": "eps Eri b",
+    "massEarth": 317.828407,
+    "minimum": false,
+    "radiusEstimate": 13.8,
+    "eccentricity": 0.06
+  },
+  "lalande-b": {
+    "archive": "GJ 411 b",
+    "massEarth": 2.69,
+    "minimum": true,
+    "radiusEstimate": 1.45,
+    "eccentricity": 0.063
+  },
+  "lalande-c": {
+    "archive": "HD 95735 c",
+    "massEarth": 13.6,
+    "minimum": true,
+    "radiusEstimate": 3.76,
+    "eccentricity": 0.132
+  },
+  "ross128-b": {
+    "archive": "Ross 128 b",
+    "massEarth": 1.4,
+    "minimum": true,
+    "radiusEstimate": 1.11,
+    "eccentricity": 0.116
+  },
+  "gj1061-b": {
+    "archive": "GJ 1061 b",
+    "massEarth": 1.11,
+    "minimum": false,
+    "radiusEstimate": 1.04,
+    "eccentricity": 0.05
+  },
+  "gj1061-c": {
+    "archive": "GJ 1061 c",
+    "massEarth": 1.81,
+    "minimum": false,
+    "radiusEstimate": 1.19,
+    "eccentricity": 0.02
+  },
+  "gj1061-d": {
+    "archive": "GJ 1061 d",
+    "massEarth": 1.67,
+    "minimum": false,
+    "radiusEstimate": 1.16,
+    "eccentricity": 0.04
+  },
+  "teegarden-b": {
+    "archive": "Teegarden's Star b",
+    "massEarth": 1.16,
+    "minimum": true,
+    "radiusEstimate": 1.05,
+    "eccentricity": 0.03
+  },
+  "teegarden-c": {
+    "archive": "Teegarden's Star c",
+    "massEarth": 1.05,
+    "minimum": true,
+    "radiusEstimate": 1.02,
+    "eccentricity": 0.04
+  },
+  "teegarden-d": {
+    "archive": "Teegarden's Star d",
+    "massEarth": 0.82,
+    "minimum": true,
+    "radiusEstimate": 0.954,
+    "eccentricity": 0.07
+  },
+  "yzcet-b": {
+    "archive": "YZ Cet b",
+    "massEarth": 0.7,
+    "minimum": true,
+    "radiusEstimate": 0.913,
+    "eccentricity": 0.06
+  },
+  "yzcet-c": {
+    "archive": "YZ Cet c",
+    "massEarth": 1.14,
+    "minimum": true,
+    "radiusEstimate": 1.05,
+    "eccentricity": 0.0
+  },
+  "yzcet-d": {
+    "archive": "YZ Cet d",
+    "massEarth": 1.09,
+    "minimum": true,
+    "radiusEstimate": 1.03,
+    "eccentricity": 0.07
+  },
+  "luytens-b": {
+    "archive": "GJ 273 b",
+    "massEarth": 2.89,
+    "minimum": true,
+    "radiusEstimate": 1.51,
+    "eccentricity": 0.1
+  },
+  "luytens-c": {
+    "archive": "GJ 273 c",
+    "massEarth": 1.18,
+    "minimum": true,
+    "radiusEstimate": 1.06,
+    "eccentricity": 0.17
+  },
+  "epsind-b": {
+    "archive": "eps Ind A b",
+    "massEarth": 2065.8846455,
+    "minimum": false,
+    "radiusEstimate": 12.7,
+    "eccentricity": 0.25
+  },
+  "gj725a-b": {
+    "archive": "Gl 725 A b",
+    "massEarth": 2.78,
+    "minimum": true,
+    "radiusEstimate": 1.48,
+    "eccentricity": 0.0
+  }
+}

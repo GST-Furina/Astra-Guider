@@ -37,7 +37,12 @@
  <p id="epoch-status"></p>
  <label><input type="checkbox" id="spread">均匀展开行星，方便辨认</label>
  <label><input type="checkbox" id="ghosts">叠加现实位置 · 切换到星历方位</label>
- <p>NASA / JPL 近似轨道，地球按地月质心估算。卫星相位、站点与纹理为示意。对照日期只改变浏览视图。</p>
+ <fieldset id="orbit-distance" hidden>
+  <legend>两点测距 · 推演值</legend>
+  <select id="orbit-a" aria-label="测距起点"></select><select id="orbit-b" aria-label="测距终点"></select>
+  <output></output>
+ </fieldset>
+ <p id="orbit-note">NASA / JPL 近似轨道，地球按地月质心估算。卫星相位、站点与纹理为示意。对照日期只改变浏览视图。</p>
  <div id="objects"></div>
  <details><summary>资料与标记说明</summary><div id="sources"></div></details>
 </section>
@@ -76,6 +81,7 @@
  <div class="routes"><button id="official">正式规划</button><button id="simulate">模拟规划</button></div>
  <div class="routes shortcuts"><button id="measure-from">从这里测距</button><button id="reach-from">查看可达</button></div>
  <button id="parent" hidden></button>
+ <details id="object-source" hidden><summary>资料来源</summary><p></p></details>
  <div id="catalogue" hidden>
    <div class="filter"><strong id="count"></strong><input type="search" id="query" placeholder="筛选卫星" aria-label="按名称或编号筛选卫星"></div>
    <div id="moons"></div>
@@ -97,5 +103,5 @@
 </footer>
 <output class="glass" id="message">正在绘制太阳系…</output>
 <script src="engine.js"></script><script src="assets.js"></script><script src="map.js"></script>
-<script src="solar-orbit.js"></script><script src="solar-layers.js"></script><script src="solar.js"></script>
+<script src="solar-orbit.js"></script><script src="observations.js"></script><script src="solar-layers.js"></script><script src="solar.js"></script>
 </body></html>

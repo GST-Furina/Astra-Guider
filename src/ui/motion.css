@@ -74,6 +74,7 @@ html[data-motion=normal] :is(.pick,.wallet-card,.ship-card,.palettes button,.bri
 html[data-spatial=false] #orbit-folder :is(.ag-arc,.ag-trace){display:none}
 html[data-motion=off] #motion-preview {opacity:.5}
 
+@keyframes ops-backdrop {from {opacity:0} to {opacity:1}}
 @keyframes instant-fade {from {opacity:.22}}
 @keyframes timeline-open {from {opacity:.15;translate:0 6px}}
 @keyframes record-line {from {scale:1 0}}
@@ -101,7 +102,10 @@ html[data-motion=off] #motion-preview {opacity:.5}
     & #orbit-folder .ag-slot>span {transition:transform .21s cubic-bezier(.18,.8,.22,1.3)}
     & #orbit-folder .ag-slot:hover>span {transform:translateY(-2px) scale(1.075)}
     & #orbit-folder .ag-slot:active>span {transform:scale(.95)}
-    & :is(#ops14,#harbor)[open]::backdrop {animation:instant-fade .18s ease-out}
+    & :is(#ops14:not([data-instant]),#harbor)[open]::backdrop {animation:instant-fade .18s ease-out}
+  }
+  html:is([data-motion=quick],[data-motion=normal]) #ops14[data-instant][open]::backdrop {
+    animation:ops-backdrop 80ms ease-out;
   }
 
 }

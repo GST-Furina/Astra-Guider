@@ -1,4 +1,5 @@
 import { peekOperations } from "./core/operations-db";
+import "./ui/traffic-map.css";
 import { initIsland } from "./ui/island";
 import { initOperations } from "./ui/operations";
 import { recoverArrival } from "./core/orders";

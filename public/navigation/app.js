@@ -101,6 +101,7 @@ function selectRoute(j){
  closeMenu();hud()
 }
 function changeMode(i){
+ refresh();
  if(i>0&&i!==4)s.lastMode=i;
  if(i===4&&s.returnTo){s.returnTo=null;$('event').hidden=true}
  if(i===4&&!s.active&&s.mode===0)cam.tilt=0;
@@ -139,6 +140,7 @@ function jump(t){
  sync();if(s.mode!==4)draw(s.frame,0,true)
 }
 function playPause(){
+ refresh();
  if(mission.locked)return mission.toggle();
  if(s.t===s.r.total){
   if(s.scene===4&&mission.nextLeg()){last=performance.now();return}
@@ -270,27 +272,32 @@ window.onkeydown=e=>{
  if(e.code==='KeyI')$('wide').click();if(e.code==='KeyF')locate();
  if(e.key==='+'||e.key==='=')zoom(1.45);if(e.key==='-')zoom(1/1.45);
 };
-let last=0,paintedAt=0,refreshUntil=0;
-// Let a stationary map sleep once camera easing has finished.
-function refresh(){refreshUntil=performance.now()+3800}
+let last=0,paintedAt=0,pendingFrame=0,sleeping=true;
+// Inputs, host updates and camera easing share one outstanding frame.
+function refresh(){
+ if(!initialized||pendingFrame||document.hidden)return;
+ if(sleeping){last=performance.now();sleeping=false}
+ pendingFrame=requestAnimationFrame(tick)
+}
 for(const eventName of ['pointerdown','pointermove','wheel','click','input','keydown','resize']){
  window.addEventListener(eventName,e=>{if(eventName!=='pointermove'||anchor)refresh()},{passive:true,capture:true});
 }
 function tick(ms){
- if(s.paused&&ms>refreshUntil){last=ms;requestAnimationFrame(tick);return}
- if(ms-paintedAt<(s.active&&!s.paused?1000/cfg.cap-1:29)){requestAnimationFrame(tick);return}
+ pendingFrame=0;
+ if(document.hidden)return;
+ if(ms-paintedAt<(s.active&&!s.paused?1000/cfg.cap-1:29)){refresh();return}
  paintedAt=ms;const dt=Math.max(0,(ms-last)/1000);last=ms;
- if(!s.paused&&!document.hidden)time+=Math.min(.12,dt);
- if(s.active&&!s.paused&&!document.hidden&&!mission.locked){
+ if(!s.paused)time+=Math.min(.12,dt);
+ if(s.active&&!s.paused&&!mission.locked){
   s.t=advance(s.r,s.t,dt,s.rate,cfg.policy);sync();checkEvent();if(s.scene===4 && s.paused)mission.nextLeg();
-  if(s.paused)refresh();
  }
- draw(s.frame,Math.min(.18,dt));requestAnimationFrame(tick)
+ const easing=draw(s.frame,Math.min(.18,dt));
+ if(!s.paused||easing)refresh();else sleeping=true;
 }
-document.addEventListener('visibilitychange',()=>last=performance.now());
+document.addEventListener('visibilitychange',()=>{last=performance.now();refresh()});
 if(window!==parent){document.body.classList.add('connecting');document.body.inert=true}
 prepare().then(()=>{
  resize();changeLayout();s.lock=cfg.locked*fit().z;initialized=true;build();mission.connect();
  window.onresize=()=>{resize();if(!cfg.auto)s.lock=cfg.locked*fit().z;draw(s.frame,0,true)};
- document.body.dataset.ready='yes';last=performance.now();refresh();requestAnimationFrame(tick)
+ document.body.dataset.ready='yes';last=performance.now();refresh()
 }).catch(err=>{console.error(err);toast('资源加载失败，请重新打开试航包')});

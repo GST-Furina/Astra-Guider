@@ -160,7 +160,14 @@
           <button class="pick" id="system-back" type="button" data-en="Back to star map">返回星图</button>
         </div>
         <button class="pick" id="fit" type="button" data-en="Fit all">回到全图</button>
-        <div id="map-legend" aria-label="航线图例"></div>
+        <div id="map-legend">
+          <button type="button" id="map-legend-toggle" class="pick small" aria-expanded="false" aria-controls="map-legend-items">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="6" r="1.6"/><path d="M8 6h9M8 14h9M2 14h4"/></svg>
+            <span data-en="Legend">图例</span>
+            <svg class="legend-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          </button>
+          <div id="map-legend-items" role="list" aria-labelledby="map-legend-toggle" hidden></div>
+        </div>
         <div id="flight-hud" hidden>
           <div class="hud-head">
             <strong id="hud-title">航行</strong>
@@ -193,8 +200,16 @@
       <section id="home" class="on">
         <div id="solar-tools">
           <button type="button" id="open-solar"><img src="/atlas/ui-Orbit.svg" alt=""><span data-en="Solar System">太阳系</span></button>
+          <button type="button" id="star-traffic" aria-controls="traffic-board" aria-expanded="false"><i></i><span data-en="Traffic">星际路况</span></button>
           <button type="button" id="chart-bearing" title="右键拖动旋转与俯仰 · 点击回正方向">1.00×</button>
         </div>
+        <section id="traffic-board" hidden>
+          <div><h3>星际路况</h3><button type="button" id="traffic-fold" aria-label="收展路况">−</button><button type="button" id="traffic-off" aria-label="关闭路况">×</button></div>
+          <div class="traffic-select"><button data-ahead="0" data-en="Now">当前</button><button data-ahead="5" data-en="+5 min">+5 分</button><button data-ahead="15" data-en="+15 min">+15 分</button></div>
+          <small class="traffic-total"></small>
+          <div class="traffic-list"></div>
+          <small data-en="Local model · Nearby cruise links only. Select a lane to highlight it. Risk is an index.">本地模拟 · 近邻巡航网，点击高亮航道。风险为相对指数。</small>
+        </section>
         <button id="brand" type="button">Astra-Guider</button>
         <div id="quick">
           <button type="button" data-action="lang"><img src="/atlas/Translate.svg" alt=""></button>

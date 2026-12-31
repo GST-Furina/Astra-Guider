@@ -6,9 +6,9 @@ import { fact, searchAtlas } from "../src/core/atlas-search.ts";
 import { solarLeg } from "../src/core/voyage-link.ts";
 
 test("近邻恒星系的行星资料可检索，轨道半长轴和周期取自同一来源",()=>{
-  const ids=["proxima","barnard","epseri","lalande","ross128","gj1061","teegarden","yzcet","luytens"];
+  const ids=["proxima","barnard","epseri","lalande","ross128","gj1061","teegarden","yzcet","luytens","epsind","gj725a"];
   const planets=ids.flatMap(targetsFor).filter(t=>t.kind==="planet");
-  assert.equal(planets.length,21);
+  assert.equal(planets.length,23);
   for(const p of planets){
     assert.ok(p.orbitAu!>0 && p.periodDays!>0 && !p.fictional,p.id);
     assert.match(p.source,/^https:\/\/exoplanetarchive\.ipac\.caltech\.edu\//);
@@ -16,6 +16,8 @@ test("近邻恒星系的行星资料可检索，轨道半长轴和周期取自�
     assert.equal(hit.id,p.id);
     assert.ok(fact(hit,false).includes(p.periodDays+" 天"));
   }
+  assert.equal(findTarget("epsind-b")?.orbitAu,15.76);
+  assert.equal(findTarget("gj725a-b")?.periodDays,11.2201);
   assert.equal(findTarget("barnard-e")?.periodDays,6.7392);
   assert.equal(findTarget("luytens-c")?.orbitAu,.036467);
 });

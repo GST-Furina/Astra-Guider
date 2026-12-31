@@ -1,3 +1,4 @@
+import { trafficReport } from "./traffic.ts";
 import { panBy, type Camera, type ViewSize, type ZoomLimits } from "./camera.ts";
 import type { Star, Vec2 } from "./coords.ts";
 import { edgeKey, findRoute, TRAVEL_COST, type RouteOptions } from "./router.ts";
@@ -48,7 +49,7 @@ export function comparison(p:RoutePlan) {
   return {energy,cost,risk};
 }
 export function rankCorridors(plans:RoutePlan[], priority:Priority, duration:(p:RoutePlan)=>number,
-  supply:Set<string>, planets:Set<string>) {
+  supply:Set<string>, planets:Set<string>, at=Date.now()) {
   if (priority==="balanced") return plans;
   const score=(p:RoutePlan) => {
     switch(priority){
@@ -56,7 +57,7 @@ export function rankCorridors(plans:RoutePlan[], priority:Priority, duration:(p:
       case "energy":return comparison(p).energy;
       case "cost":return comparison(p).cost;
       case "distance":return p.totalDistanceLy;
-      case "safe":return comparison(p).risk;
+      case "safe":return trafficReport(p,at)?.risk??Infinity;
       case "fold":return p.foldCount?0:1;
       case "gate":return p.wormholeCount?0:1;
       case "plain":return p.wormholeCount+p.foldCount;

@@ -7,7 +7,8 @@
     "nameZh": "水星",
     "nameEn": "Mercury",
     "fictional": false,
-    "source": "https://science.nasa.gov/mercury/"
+    "source": "https://science.nasa.gov/mercury/",
+    "periodDays": 87.9693
   },
   {
     "id": "venus",
@@ -17,7 +18,8 @@
     "nameZh": "金星",
     "nameEn": "Venus",
     "fictional": false,
-    "source": "https://science.nasa.gov/venus/"
+    "source": "https://science.nasa.gov/venus/",
+    "periodDays": 224.7008
   },
   {
     "id": "earth",
@@ -27,7 +29,8 @@
     "nameZh": "地球",
     "nameEn": "Earth",
     "fictional": false,
-    "source": "https://science.nasa.gov/earth/"
+    "source": "https://science.nasa.gov/earth/",
+    "periodDays": 365.2564
   },
   {
     "id": "mars",
@@ -37,7 +40,8 @@
     "nameZh": "火星",
     "nameEn": "Mars",
     "fictional": false,
-    "source": "https://science.nasa.gov/mars/"
+    "source": "https://science.nasa.gov/mars/",
+    "periodDays": 686.9796
   },
   {
     "id": "jupiter",
@@ -47,7 +51,8 @@
     "nameZh": "木星",
     "nameEn": "Jupiter",
     "fictional": false,
-    "source": "https://science.nasa.gov/jupiter/"
+    "source": "https://science.nasa.gov/jupiter/",
+    "periodDays": 4332.8201
   },
   {
     "id": "saturn",
@@ -57,7 +62,8 @@
     "nameZh": "土星",
     "nameEn": "Saturn",
     "fictional": false,
-    "source": "https://science.nasa.gov/saturn/"
+    "source": "https://science.nasa.gov/saturn/",
+    "periodDays": 10755.6986
   },
   {
     "id": "uranus",
@@ -67,7 +73,8 @@
     "nameZh": "天王星",
     "nameEn": "Uranus",
     "fictional": false,
-    "source": "https://science.nasa.gov/uranus/"
+    "source": "https://science.nasa.gov/uranus/",
+    "periodDays": 30687.153
   },
   {
     "id": "neptune",
@@ -77,7 +84,8 @@
     "nameZh": "海王星",
     "nameEn": "Neptune",
     "fictional": false,
-    "source": "https://science.nasa.gov/neptune/"
+    "source": "https://science.nasa.gov/neptune/",
+    "periodDays": 60190.0296
   },
   {
     "id": "moon",
@@ -244,7 +252,7 @@
     "fictional": false,
     "source": "https://exoplanetarchive.ipac.caltech.edu/overview/eps%20Eri",
     "orbitAu": 3.53,
-    "periodDays": 2680
+    "periodDays": 2680.0
   },
   {
     "id": "lalande-b",
@@ -266,7 +274,7 @@
     "fictional": false,
     "source": "https://exoplanetarchive.ipac.caltech.edu/overview/GJ%20411",
     "orbitAu": 2.94,
-    "periodDays": 2946
+    "periodDays": 2946.0
   },
   {
     "id": "ross128-b",
@@ -449,5 +457,27 @@
     "nameEn": "Altair Depot",
     "fictional": true,
     "source": "本作虚构：为多航线规划设置的恒星间补给节点"
+  },
+  {
+    "id": "epsind-b",
+    "starId": "epsind",
+    "kind": "planet",
+    "nameZh": "印第安座 ε A b",
+    "nameEn": "Epsilon Indi A b",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/eps%20Ind%20A",
+    "orbitAu": 15.76,
+    "periodDays": 25450.0
+  },
+  {
+    "id": "gj725a-b",
+    "starId": "gj725a",
+    "kind": "planet",
+    "nameZh": "斯特鲁维 2398 A b",
+    "nameEn": "Gl 725 A b",
+    "fictional": false,
+    "source": "https://exoplanetarchive.ipac.caltech.edu/overview/Gl%20725%20A",
+    "orbitAu": 0.068,
+    "periodDays": 11.2201
   }
 ]

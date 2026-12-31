@@ -1,3 +1,4 @@
+import { trafficMap } from "./traffic-map.ts";
 import { aimCamera } from "../core/route-guidance.ts";
 import { guidance, saveGuidance } from "./route-navigation.ts";
 import { orbitalView } from "./orbital-view.ts";
@@ -478,7 +479,20 @@ export function initStarMap(
   starLayer.classList.add("star-field");
   routeLayer.classList.add("route-ink");
   wormLayer.classList.add("route-ink");
-  svg.append(defs, pinLayer, routeLayer, wormLayer, slideLayer, foldLayer, starLayer, unknownLayer, flashLayer, effectLayer, shipGroup);
+  const roadLayer=svgEl("g");
+  const projectLane=(id:string)=>worldToScreen(camera,view,worldPoints.get(id)!);
+  const drawTraffic=trafficMap(stars,nameOf,roadLayer,()=>render(),(from,to,side)=>{
+    if(page!=="home")return;
+    const a=projectLane(from),b=projectLane(to);
+    const width=Math.max(120,view.w-side-170);
+    const height=Math.max(90,view.h-(side?250:330));
+    const factor=Math.min(width/Math.max(1,Math.abs(a.x-b.x)),height/Math.max(1,Math.abs(a.y-b.y)),4);
+    const center={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    camera=zoomAt(camera,view,center,factor,limits);
+    camera=panBy(camera,(view.w-side)/2-center.x,view.h/2+(side?0:50)-center.y);
+    closeOverlays();render();saveCamera();
+  });
+  svg.append(defs, roadLayer, pinLayer, routeLayer, wormLayer, slideLayer, foldLayer, starLayer, unknownLayer, flashLayer, effectLayer, shipGroup);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
@@ -1743,6 +1757,7 @@ export function initStarMap(
       node.screen = worldToScreen(camera, view, node.world);
     }
 
+    drawTraffic(page,projectLane);
     paintPins();
     paintWormholes();
     if (selection) {

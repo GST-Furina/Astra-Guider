@@ -42,14 +42,14 @@ const traffic=(()=>{
   if(!a||a.used||a.decision)return;
   if(!s.paused)playPause();
   menu('bypass','前方路况 · 本地模拟',[
-   note((a.level===2?'航道受阻':'航道缓行')+' · '+(s.r.laneId||s.r.lane)+'\n青色虚线为建议旁路，将在进近前汇回主线。\n目的地、途经点、预计时间和用量试算不变。\n选择后可继续航行。'),
+   note((demo?'碎片漂移演练':s.r.incident||'航道事件')+' · '+(a.level===2?'航道受阻':'航道缓行')+' · '+(s.r.laneId||s.r.lane)+'\n青色虚线为建议旁路，将在进近前汇回主线。\n目的地、途经点、预计时间和用量试算不变。\n选择后可继续航行。'),
    choice('确认绕行','避开标记空域',false,()=>accept(a)),
    choice('保持原航线','本段不再提醒',false,()=>{a.decision=true;update(s.frame)})]);
  };
  function update(f){
   const r=s.r;
   if(!last||last.r!==r){
-   const level=mission.fleet?0:demo?2:r.warning??0;
+   const level=mission.fleet?0:demo?2:r.bypassed?Math.max(1,r.warning):r.warning??0;
    last={r,level,used:r.bypassed,decision:false};
   }
   const a=last;

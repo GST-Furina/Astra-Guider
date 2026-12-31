@@ -45,6 +45,7 @@ type Actions={
   setView:(view:string)=>void;
   currentZoom:()=>number;
   busy:()=>boolean;
+  inspectTraffic:()=>void;
 };
 export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Actions) {
   void import("./route-navigation.css");
@@ -66,7 +67,10 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   settings.id="route-settings";
   const openHud=create("");
   openHud.id="hud-camera";
-  row.append(sort,settings);
+  const traffic=create("");
+  traffic.id="route-traffic";
+  traffic.onclick=actions.inspectTraffic;
+  row.append(sort,traffic,settings);
   panel.querySelector(".ctl.sub")!.after(row);
   hud.querySelector(".hud-head")!.insertBefore(openHud,hud.querySelector("#hud-toggle"));
   const rate=document.createElement("select");
@@ -83,7 +87,10 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   const cue=document.createElement("span");
   cue.id="hud-cue";
   next.append(cue,eta);
-  hud.querySelector(".hud-body")!.prepend(next);
+  const road=document.createElement("div");
+  road.id="hud-road";
+  road.hidden=true;
+  hud.querySelector(".hud-body")!.prepend(next,road);
   const alert=document.createElement("div");
   alert.id="hud-event";
   alert.hidden=true;
@@ -103,6 +110,7 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   function localize() {
     sort.ariaLabel=tr("航线排序偏好","Route preference");
     sort.replaceChildren(...priorities.map((v,i)=>new Option(tr(labels[i][0],labels[i][1]),v)));
+    traffic.textContent=tr("路况","Traffic");
     settings.textContent=tr("导航设置","Settings");
     openHud.textContent=tr("设置","Settings");
     rate.ariaLabel=tr("播放倍速","Playback speed");
@@ -188,5 +196,5 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   }
   settings.onclick=openHud.onclick=open;
   localize();
-  return {localize,refresh,mode,alert,cue,eta,rate};
+  return {localize,refresh,mode,alert,cue,eta,rate,road};
 }

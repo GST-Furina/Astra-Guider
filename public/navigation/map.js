@@ -7,18 +7,30 @@ let moving=null;
 const viewModes=['全程概览','2.5D 跟随','正向跟随','固定方向跟随','自由浏览'];
 let time=0;
 function surface(w,h=w){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-async function prepare(){
+async function prepare(view='course'){
+ // Neighbouring systems draw synthetic planets. Only the central star and
+ // backdrop are shared, so avoid decoding every solar and flight asset.
+ const near=view==='near',course=view==='course';
+ const textures={};
  await Promise.all(Object.entries(TEXTURES).map(async ([key,url])=>{
-  const im=new Image();im.src=url;await im.decode();images[key]=im;
+  if(near&&key!=='stars'&&key!=='sun')return;
+  if(!course&&(key==='ship'||key==='portal'))return;
+  const im=new Image();im.src=url;await im.decode();textures[key]=im;
  }));
+ // Keep only images that are needed after rasterisation (incl. resize).
+ images={stars:textures.stars};
+ if(course){images.ship=textures.ship;images.portal=textures.portal}
+ const w=1280,h=640;
  // Sample the spherical textures once, retaining limb shading as we zoom.
- for(const key of ['earth','jupiter','moon','mars','sun','io','red',...(images.saturn?['mercury','venus','saturn','uranus','neptune']:[])]){
+ const keys=near?['sun']:['earth','jupiter','moon','mars','sun','io',...(course?['red']:[]),
+  ...(textures.saturn?['mercury','venus','saturn','uranus','neptune']:[])];
+ for(const key of keys){
   const lum=key==='sun'||key==='red',earth=key==='earth',gas=key==='jupiter';
-  const im=images[key==='red'?'sun':key==='io'?'moon':key],w=1280,h=640,N=gas||earth?560:384;
+  const im=textures[key==='red'?'sun':key==='io'?'moon':key],N=gas||earth?560:384;
   const tex=surface(w,h).getContext('2d');tex.drawImage(im,0,0,w,h);
   const rgb=tex.getImageData(0,0,w,h).data;
   let clouds;
-  if(earth){tex.drawImage(images.clouds,0,0,w,h);clouds=tex.getImageData(0,0,w,h).data}
+  if(earth){tex.drawImage(textures.clouds,0,0,w,h);clouds=tex.getImageData(0,0,w,h).data}
   const sphere=surface(N),c=sphere.getContext('2d'),pixels=c.createImageData(N,N);
   const gains=key==='io'?[1.6,1.08,.65]:key==='red'?[1.3,.52,.42]:[1,1,1];
   for(let y=0;y<N;y++)for(let x=0;x<N;x++){
@@ -35,9 +47,10 @@ async function prepare(){
   }
   c.putImageData(pixels,0,0);sprites[key]=sphere;
  }
+ if(near)return;
  const euro=surface(600),c=euro.getContext('2d');c.arc(300,300,300,0,TAU);c.clip();
  c.fillStyle='#04070f';c.fillRect(0,0,600,600);
- c.drawImage(images.europa,48,74,1184,872,0,0,600,442);
+ c.drawImage(textures.europa,48,74,1184,872,0,0,600,442);
  const shadow=c.createLinearGradient(0,248,0,449);
  shadow.addColorStop(0,'#09112400');shadow.addColorStop(.96,'#04070f');
  c.fillStyle=shadow;c.fillRect(0,0,600,600);sprites.europa=euro;
@@ -147,7 +160,7 @@ function quality(){
 }
 function moveCamera(f,dt,snap){
  const g=goal(f);
- if(g===cam)return;
+ if(g===cam)return false;
  if(snap||reduce&&state.mode===0)Object.assign(cam,g);
  else{
   const m=1-Math.exp(-dt*5.6),delta=wrap(g.a-cam.a);
@@ -163,8 +176,17 @@ function moveCamera(f,dt,snap){
    const d=dist({x:cam.cx,y:cam.cy},f.ship)*cam.z,n=Math.min(1,Math.min(H,W)*.037/(d||1));
    cam.cx=mix(f.ship.x,cam.cx,n);cam.cy=mix(f.ship.y,cam.cy,n);
   }
+  // Only sleep once residual movement is subpixel, including rotation.
+  // Zoom hysteresis can deliberately hold a target different from g.z.
+  if(state.paused){
+   const extent=Math.max(W,H);
+   return Math.max(dist(cam,g),Math.hypot(cam.cx-g.cx,cam.cy-g.cy)*cam.z,
+    extent*Math.abs(Math.log(cam.z/target)),extent*Math.abs(wrap(cam.a-g.a)),
+    extent*Math.abs(cam.tilt-g.tilt))>.03;
+  }
  }
  if(snap)state.zoomTarget=cam.z;
+ return false;
 }
 function circle(x,y,r,col,stroke=false){
  ctx.beginPath();ctx.arc(x,y,r,0,TAU);
@@ -460,7 +482,7 @@ function itinerary(){
 }
 function draw(f,dt,snap=false){
  if(state.active&&!state.paused&&dt>0)measuredHz=mix(measuredHz,1/dt,.05);
- moveCamera(f,dt,snap);ax=axes();
+ const easing=moveCamera(f,dt,snap);ax=axes();
  ctx.drawImage(stars,(-70-48*Math.sin(cam.cx/260))/dpr,(-70-45*Math.sin(cam.cy/240))/dpr,stars.width/dpr,stars.height/dpr);
  hitBodies=[];hitRoutes=[];motionField(f);decor();
  moving=state.active&&(state.scene!==4||state.cfg.orbits)?satellite(state.r,f):null;
@@ -480,5 +502,6 @@ function draw(f,dt,snap=false){
  }
  labels();traffic.paint(f);docking(f);drawShip(f);special(f);
  $('needle').style.transform='rotate('+cam.a+'rad)';
- $('scaleNum').textContent=(cam.z/fit().z).toFixed(2)+'×' + (state.mode===4?' · '+Math.round(wrap(cam.a)/rad)+'° / '+Math.round(cam.tilt/rad)+'°':'');
+ setText('scaleNum',(cam.z/fit().z).toFixed(2)+'×' + (state.mode===4?' · '+Math.round(wrap(cam.a)/rad)+'° / '+Math.round(cam.tilt/rad)+'°':''));
+ return easing;
 }

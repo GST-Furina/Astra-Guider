@@ -1,7 +1,9 @@
 import { openCourse, profileKey } from "./course-view";
 import { loadNavigation } from "../core/navigation";
+import { courseOptions, profileOf } from "../core/solar-course";
 import { validTrip } from "../core/itinerary";
 import { satellites, planetRadii, moonById } from "../data/solar";
+import facts from "../data/planet-details.json";
 import { targetsFor } from "../data/systems";
 import { planFromSearch } from "./route";
 import "./solar.css";
@@ -71,7 +73,17 @@ export function initSolar() {
     const stops=Array.isArray(via) && via.length<=12 && via.every(known) ? via : [];
     if (type === "chart-ready") {
       const near=anchor && anchor.star!=="sun" ? targetsFor(anchor.star) : undefined;
-      dest.postMessage({ type: "catalogue", anchor, near, planets, satellites, stations, planetRadii, start, profileKey:profileKey(), originId:nav.dock, simTimeMs:nav.simTimeMs??Date.now() }, location.origin);
+      dest.postMessage({ type: "catalogue", anchor, near, planets, facts, satellites, stations, planetRadii, start, profileKey:profileKey(), originId:nav.dock, simTimeMs:nav.simTimeMs??Date.now() }, location.origin);
+    } else if(type==="chart-traffic"&&(!anchor||anchor.star==="sun")){
+      const {links,utc}=e.data;
+      if(!Number.isFinite(utc)||Math.abs(utc)>8e13||!Array.isArray(links)||links.length>48)return;
+      const profile=profileOf({},utc);
+      const rows=links.map(pair=>{
+        if(!Array.isArray(pair)||pair.length!==2||!pair.every(known))return null;
+        const {incident,warning,laneId,congestion,risk}=courseOptions(pair[0],pair[1],profile)[0];
+        return {incident,warning,laneId,congestion,risk};
+      });
+      dest.postMessage({type:"traffic-data",rows,utc},location.origin);
     } else if (type==="chart-visible") reveal();
     else if (type==="chart-close") returnToMap();
     else if (anchor && anchor.star!=="sun" && type!=="chart-simulate") return;

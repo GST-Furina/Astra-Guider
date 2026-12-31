@@ -132,6 +132,25 @@ export function initHarbor(): () => void {
     if (flight && profile) navigator?.update(leg, flight.t, !!raf, profile.rate, done);
   };
   let id = "", account = "", raf = 0, previous = 0;
+  // Two windows can hold the same leg at different positions. Compare the
+  // persisted order, never the live clock, and ignore history-only edits.
+  let savedOrder = "";
+  function saveFlight(book: ReturnType<typeof loadBook>) {
+    const result = saveBook(book);
+    savedOrder = JSON.stringify(result.current);
+    return result;
+  }
+  function discardStaleFlight(current: ReturnType<typeof loadBook>["current"]) {
+    if (!flight || simulation || JSON.stringify(current) === savedOrder) return false;
+    cancelAnimationFrame(raf);
+    raf = 0;
+    flight = null; // Closing the navigation window also invokes stop().
+    profile = undefined;
+    invalidateStripOrder();
+    navigator?.close();
+    dialog.close();
+    return true;
+  }
   let courseIds: string[] = [];
   let lastFollow = 0;
   let labels: { text: SVGTextElement; id: string; p: Point; half: number; r: number }[] = [];
@@ -273,6 +292,7 @@ export function initHarbor(): () => void {
   };
   change.onclick = () => {
     const book = loadBook();
+    if (discardStaleFlight(book.current)) return;
     if (!flight || raf || !book.current || book.current.id !== id || (book.current.legIndex ?? 0) !== leg) return;
     const result = requestChange(book.current, redirect.value, loadAccount());
     if (!result) {
@@ -291,8 +311,7 @@ export function initHarbor(): () => void {
       change.textContent = result.channel === "captain" ? l("确认自主改航", "Confirm change") : l("确认申请 · 演示审批", "Confirm request · Demo approval");
       return;
     }
-    saveBook({ ...book, current: result.order });
-    const saved = loadBook().current;
+    const saved = saveFlight({ ...book, current: result.order }).current;
     if (saved?.id !== id || saved.redirect !== redirect.value) {
       status.textContent = l("改航未保存", "Change not saved");
       return;
@@ -325,10 +344,12 @@ export function initHarbor(): () => void {
     raf = 0;
     if (!flight) return;
     const book = loadBook();
+    if (discardStaleFlight(book.current)) return;
     if (book.current?.id === id && book.current.owner === account && (book.current.legIndex ?? 0) === leg) {
       book.current.elapsed = flight.t;
       if (profile) book.current.course=profile;
-      saveBook(book);
+      saveFlight(book);
+      invalidateStripOrder();
     }
     controls();
     notify();
@@ -348,17 +369,19 @@ export function initHarbor(): () => void {
       if (now - checkpoint >= 2000) {
         checkpoint = now;
         const book = loadBook();
+        if (discardStaleFlight(book.current)) return;
         if (account !== owner() || book.current?.owner !== account || book.current.id !== id ||
             (book.current.legIndex ?? 0) !== leg) return dialog.close();
         book.current.elapsed = flight.t;
         if (profile) book.current.course=profile;
-        saveBook(book);
+        saveFlight(book);
       }
       raf = requestAnimationFrame(tick);
       return;
     }
     raf = 0;
     const book = loadBook();
+    if (discardStaleFlight(book.current)) return;
     if (book.current?.id !== id || book.current.owner !== owner() || loadNavigation().dock !== origin) {
       dialog.close();
       return;
@@ -372,8 +395,7 @@ export function initHarbor(): () => void {
         status.textContent = l("航线数据无效，已暂停", "Invalid route. Flight paused.");
         return;
       }
-      saveBook({ ...book, current: next });
-      const saved = loadBook().current;
+      const saved = saveFlight({ ...book, current: next }).current;
       if (saved?.id !== id || saved.legIndex !== next.legIndex) {
         controls();
         status.textContent = l("航段未保存，请重试", "Leg not saved. Retry.");
@@ -392,7 +414,7 @@ export function initHarbor(): () => void {
       return;
     }
     const done = arriveVoyage(book, Date.now());
-    const saved = saveBook(done);
+    const saved = saveFlight(done);
     if (saved.current || saved.history[0]?.id !== id || loadNavigation().dock !== destination) {
       status.textContent = l("停靠保存失败，请重试", "Dock save failed. Retry.");
       action.textContent = l("重试", "Retry");
@@ -416,6 +438,7 @@ export function initHarbor(): () => void {
     if (starting) return;
     if (raf) return stop();
     const book = loadBook();
+    if (discardStaleFlight(book.current)) return;
     if (flight && !book.current && book.history[0]?.id === id && book.history[0].status === "arrived") {
       if (!recoverArrival()) {
         status.textContent = l("无法同步停靠点，请检查存储空间后重试", "Check storage and retry dock sync");
@@ -447,7 +470,7 @@ export function initHarbor(): () => void {
             throw Error(l("航线已变化，请重新规划", "Route changed. Plan again."));
           const next = startVoyage(loadBook(), { fromId: origin, toId: destination, waypoints: stops,
             owner: account, mode: "official", planKind: "solar", course:profile }, Date.now());
-          saveBook(next);
+          saveFlight(next);
           id = next.current!.id;
           if (loadBook().current?.id !== id)
             throw Error(l("订单未保存，未启航", "Order save failed. Still docked."));
@@ -500,8 +523,9 @@ export function initHarbor(): () => void {
         const route=activePath();
         const next=upcoming?changeNextLane(route,profile,leg,lane):approveBypass(route,profile,leg,flight.t,lane);
         const book=loadBook();
+        if(discardStaleFlight(book.current))return false;
         if(!next||book.current?.id!==id||book.current.owner!==account||(book.current.legIndex??0)!==leg)return false;
-        const saved=saveBook({...book,current:{...book.current,course:next,elapsed:flight.t}});
+        const saved=saveFlight({...book,current:{...book.current,course:next,elapsed:flight.t}});
         const course=saved.current?.course;
         if(saved.current?.id!==id||!course)return false;
         if(upcoming?journey(route,course)[leg+1]?.laneId!==lane:!course.bypasses?.includes(leg))return false;
@@ -515,10 +539,11 @@ export function initHarbor(): () => void {
         if(!profile||!flight)return;
         profile={...profile,rate};
         const book=loadBook();
+        if(discardStaleFlight(book.current))return;
         if(book.current?.id===id && book.current.owner===account) {
           book.current.course=profile;
           book.current.elapsed=flight.t;
-          saveBook(book);
+          saveFlight(book);
         }
         notify();
       }
@@ -545,6 +570,7 @@ export function initHarbor(): () => void {
     const nav = loadNavigation();
     account = owner();
     const order = loadBook().current;
+    savedOrder = JSON.stringify(order);
     const live = !simulation && order?.mode === "official" && order.owner === account ? order : null;
     const dock = simulation ? nav.simulatedDock : nav.dock;
     if (dock && !points.has(dock)) {
@@ -614,33 +640,53 @@ export function initHarbor(): () => void {
   // Read the persisted order after closing the map. A visible bridge can
   // supply a more precise position than the two-second checkpoint.
   let lastOrder:ReturnType<typeof loadBook>["current"];
-  let lastRead=0,who="";
-  document.addEventListener("astra:orders",()=>{lastRead=0});
+  let stale=true,who="";
+  let prepared:{order:NonNullable<typeof lastOrder>;settings:Profile;index:number;
+    legs:ReturnType<typeof journey>;table?:number[];seconds:number}|undefined;
+  function invalidateStripOrder(){stale=true}
+  document.addEventListener("astra:orders",invalidateStripOrder);
+  window.addEventListener("storage",event=>{
+    if(event.key!==null&&event.key!=="astra:orders")return;
+    invalidateStripOrder();
+    if(flight&&!simulation)discardStaleFlight(loadBook().current);
+  });
+  window.addEventListener("focus",invalidateStripOrder);
   flightSource("public",()=>{
     const user=owner();
-    if(user!==who||!lastRead||performance.now()-lastRead>1000){
-      who=user;lastRead=performance.now();lastOrder=loadBook().current;
+    if(user!==who||stale){
+      who=user;lastOrder=loadBook().current;stale=false;
+      prepared=undefined;
     }
     const order=lastOrder;
     if(!order||order.owner!==user||order.mode!=="official"||order.status!=="flying"||!order.course)return;
     const here=dialog.open&&!simulation&&order.id===id&&!!flight;
     const i=here?leg:order.legIndex??0;
-    const route=[order.fromId,...(order.waypoints??[]),order.toId];
-    if(order.redirect)route.splice(i===route.length-2?route.length:route.length-1,1,order.redirect);
-    if(!validTrip(route)||i>=route.length-1)return;
     const settings=here&&profile?profile:order.course;
-    const legs=journey(route,settings);
+    if(!prepared||prepared.order!==order||prepared.settings!==settings||prepared.index!==i){
+      const route=[order.fromId,...(order.waypoints??[]),order.toId];
+      if(order.redirect)route.splice(i===route.length-2?route.length:route.length-1,1,order.redirect);
+      if(!validTrip(route)||i>=route.length-1)return;
+      const legs=journey(route,settings);
+      prepared={order,settings,index:i,legs,
+        seconds:legs.slice(i).reduce((n,v)=>n+v.seconds,0)};
+    }
+    const {legs,seconds}=prepared;
     const current=legs[i];
     const t=here?flight!.t:order.elapsed??0;
     const fraction=Math.min(1,t/current.seconds);
-    const table=here&&progress?progress:speedTable(current);
-    const sample=Math.min(511,Math.floor(fraction*512));
-    const km=(table[sample+1]-table[sample])*512*current.km/(current.days*86400);
     const paused=!here||!raf;
-    const remaining=legs.slice(i).reduce((n,v)=>n+v.seconds,0)-t;
+    let km=0;
+    if(!paused){
+      const table=progress??(prepared.table??=speedTable(current));
+      const sample=Math.min(511,Math.floor(fraction*512));
+      km=(table[sample+1]-table[sample])*512*current.km/(current.days*86400);
+    }
+    const remaining=seconds-t;
     const act=(play:boolean,locate:boolean)=>{
       const run=()=>{
-        if(owner()!==user||loadBook().current?.id!==order.id)return;
+        const latest=loadBook().current;
+        if(owner()!==user||latest?.id!==order.id||latest.owner!==user||
+          latest.status!=="flying"||latest.mode!=="official"||(latest.legIndex??0)!==i)return;
         if(!dialog.open)open("ship");
         if(!dialog.open||!flight||id!==order.id||leg!==i)return;
         if(locate){showPort(false);tracking=true;showNavigation()}
@@ -650,7 +696,7 @@ export function initHarbor(): () => void {
       if(here&&!document.querySelector("dialog[open]:not(#harbor)"))run();
       else navigateFromIsland(run);
     };
-    return {key:"public:"+order.id+":"+i,
+    return {key:"public:"+user+":"+order.id+":"+i,
       title:(paused?l("已暂停","Paused"):l("航行中","Sailing"))+" · "+(i+1)+"/"+legs.length+" "+starName(current.to),
       speed:(paused?"0":km.toFixed(1))+" km/s",eta:durationText(remaining/settings.rate),
       progress:fraction,paused,locate:()=>act(false,true),toggle:()=>act(true,!here)};

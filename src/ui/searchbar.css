@@ -81,7 +81,28 @@ body:has(main:is([data-page="route"],.ag-route-return)) {
     #route-panel { width: min(285px, 45vw); left: 68px; }
     #fit, #system-back { left: auto; right: 78px; }
     #flight-hud { left: auto; right: 14px; width: calc(55vw - 100px); }
-    #map-legend { display: none; }
+    #map-legend {
+      --legend-anchor: 76px;
+      left: auto;
+      right: 14px;
+      align-items: flex-end;
+      max-width: min(210px, calc(55vw - 94px));
+    }
+    #map-legend-items { justify-content: flex-end; }
+  }
+}
+
+/* Leave room for the expanded island and its optional flight and energy rows. */
+body:has(#global-island[data-view="route"]:not([data-compact])) #map-legend {
+  --legend-anchor: 72px;
+  @media (max-width: 760px) { --legend-anchor: 114px; }
+}
+body:has(#global-island:not([data-compact]) #island-flight:not([hidden])) #map-legend {
+  --legend-flight: 70px;
+}
+@media (max-width: 780px) {
+  body:has(#global-island:not([data-compact]) #island-energy:not([hidden])) #map-legend {
+    --legend-energy: 38px;
   }
 }
 

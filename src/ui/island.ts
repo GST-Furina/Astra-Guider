@@ -1,3 +1,4 @@
+import { motion } from "./home-motion";
 import { initFlightStrip } from "./flight-strip";
 import { isEnglish, onLangChange } from "./lang";
 import "./island.css";
@@ -18,7 +19,12 @@ export function initIsland() {
   toggle.id = "island-toggle";
   toggle.type = context.type = "button";
   toggle.setAttribute("aria-controls","island-brand route-search orders-open");
-  toggle.innerHTML = '<img src="/atlas/island.svg" alt=""><i></i>';
+  toggle.innerHTML = `<span class="island-mark" aria-hidden="true">
+    <img src="/atlas/island.svg" alt=""><img src="/atlas/island-open.svg" alt="">
+    <span class="island-glint"></span>
+  </span><i></i>`;
+  const glint = toggle.querySelector(".island-glint")!;
+  let sweep: Animation | undefined;
   context.id = "island-context";
   context.hidden = true;
   byId("searchbar").prepend(toggle,context);
@@ -68,6 +74,15 @@ export function initIsland() {
     const next = !root.hasAttribute("data-compact");
     preferences.set(scope,next);
     setCompact(next);
+    sweep?.cancel();
+    if (!motion.reduce && motion.shine) {
+      sweep = glint.animate([
+        {backgroundPosition:"100% 50%",opacity:0},
+        {offset:.25,opacity:motion.shine},
+        {offset:.75,opacity:motion.shine},
+        {backgroundPosition:"0% 50%",opacity:0}
+      ],{duration:140,easing:"ease-out"});
+    }
   };
   stay.onclick = () => {
     cancel();

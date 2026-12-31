@@ -1,3 +1,4 @@
+import { conditions, trafficLabel } from "./traffic.ts";
 import { findTarget } from "../data/systems.ts";
 import { moonById } from "../data/solar.ts";
 
@@ -74,7 +75,9 @@ export function courseOptions(from:string,to:string,p:Profile,leg=0,start=p.date
     const density=((seed+variant*371)%997)/997;
     const lane=["综合推荐","节能转移","快速直航"][variant];
     const congestion=density>.965?"缓行":density>.56?"良好":"畅通";
-    const risk=(.12+.34*((seed>>>5)%113)/113)*[1,.65,1.45][variant];
+    // Retain the original timetable and speed profile for orders already in progress.
+    const forecast=conditions({from,to,type:"cruise",distanceLy:0},start,local?"satellite":"system",variant);
+    const risk=forecast.risk;
     const durationFactor=[1,1.19,.81][variant]*[1,1.21,.86,1][drive]*(congestion==="缓行"?1.09:1);
     const days=(local ? clamp(basis/9e6,.006,1.5) : .45+1.23*Math.pow(basis/AU,.93))*durationFactor;
     const km=separation(from,to,start,days)*[1.036,1.098,1.009][variant];
@@ -86,10 +89,10 @@ export function courseOptions(from:string,to:string,p:Profile,leg=0,start=p.date
     const laneId=(local?"L":"S")+String((seed%300)*3+variant+1).padStart(3,"0");
     // A repeatable, local traffic window. Pausing, changing FPS and
     // reopening an order cannot re-roll a more convenient forecast.
-    const draw=hash(laneId+"|"+seed+"|"+variant)%100;
-    const warning=draw<(local?3:7)?2:draw<(local?9:21)||density>.965?1:0;
+    const warning=forecast.level;
+    const incident=warning?trafficLabel(forecast):"";
     return {from,to,variant,drive,start,days,km,seconds,fuel,power,lane,laneId,congestion,risk,
-      warning, bypassed:!!warning&&!!p.bypasses?.includes(leg),
+      warning,incident,bypassed:!!p.bypasses?.includes(leg),
       fromName:name(from),toName:name(to),local,seed,driveName:drives[drive],density};
   });
 }
