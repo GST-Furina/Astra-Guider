@@ -622,9 +622,10 @@ function renderHud(frame: FlightFrame, force = false): void {
   if (mode === "system") {
     // 系内速度是 AU/秒，只能标“演示”：它不是光速的物理换算
     ui.hudPhase.textContent = t(frame.arrived ? ARRIVED_PHASE : SYSTEM_PHASE);
+    const speed=(frame.speedLyPerSec*(guidance.cruiseSpeed||1)).toFixed(2);
     ui.hudSpeed.textContent = isEnglish()
-      ? `${frame.speedLyPerSec.toFixed(2)} AU/s (mock)`
-      : `${frame.speedLyPerSec.toFixed(2)} AU/s（演示）`;
+      ? `${speed} AU/s (mock)`
+      : `${speed} AU/s（演示）`;
     ui.hudRemain.textContent = formatSystemDistance(frame.remainingLy, getUnit());
     ui.hudLeg.textContent = `${sysLegs}/${sysLegs}`;
     return;
@@ -633,7 +634,7 @@ function renderHud(frame: FlightFrame, force = false): void {
   // 抵达帧不再沿用最后一段的阶段名（纯虫洞路线会停在「离开虫洞」），速度固定 0.00 c
   ui.hudPhase.textContent = t(frame.arrived ? ARRIVED_PHASE : PHASE_LABELS[frame.phase]);
   // 低于 1c 时多留一位小数，否则等待放行的显示下限 0.02c 会被四舍五入成 0.0c
-  const speedC = hudSpeedC(frame);
+  const speedC = hudSpeedC(frame)*(frame.type==="cruise"?guidance.cruiseSpeed||1:1);
   ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
   ui.hudRemain.textContent = remainingText(frame, hiddenForHud);
   const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;

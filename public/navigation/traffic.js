@@ -83,5 +83,6 @@ const traffic=(()=>{
   ctx.fillText('!',p.x,p.y);
   ctx.restore();
  }
- return {settings,update,paint,reset,resetDemo};
+ return {settings,update,paint,reset,resetDemo,
+  get level(){return last?.r===s.r?(last.used?0:last.level):0}};
 })();

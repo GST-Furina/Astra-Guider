@@ -35,6 +35,7 @@ import {
   display,
   elapsed,
   playbackRates,
+  canSteer, thrustSettings,
   playbackRemaining,
   meetingRemaining,
   execute,
@@ -263,6 +264,7 @@ export function initOperations(legacy: () => void) {
     offlineDefault:["离线偏好","Offline preference"],
     book: ["已下单","Booked"], board: ["登舰","Boarded"], pause: ["暂停","Paused"],
     resume: ["继续航行","Resumed"], speed: ["调整倍速","Speed changed"],
+    throttle: ["手动控速","Cruise speed"],
     speedAll: ["统一航程倍速","Playback synchronized"], speedIndependent: ["恢复独立倍速","Individual rates restored"],
     skipLeg: ["跳过本段","Leg skipped"], skip: ["跳过播放","Playback skipped"],
     startWork:["开始本站任务","Station work started"],finishWork:["本站任务已验收","Station tasks accepted"],
@@ -389,6 +391,8 @@ export function initOperations(legacy: () => void) {
     return '<div class="ops-play-time">'+(s.globalSpeed===undefined
       ? '<label>'+name+select("speed-"+j.id,rates,rates.map(x=>x+"×"),current)+'</label>'
       : '<span>'+t("全局","Fleet")+" · "+current+"×</span>")+
+      (canSteer(j)?'<label>'+t("航速","Cruise")+select("thrust-"+j.id,thrustSettings.map(String),
+        thrustSettings.map(v=>v?v*100+"%":t("系统","Auto")),String(j.throttle??0))+'</label>':"")+
       '<output class="flight-eta">'+tripETA(j,now)+'</output></div>';
   }
   function tripETA(j:Trip,now:number){
@@ -1563,6 +1567,10 @@ export function initOperations(legacy: () => void) {
       render();el("wait-"+index)?.focus({preventScroll:true});
       return;
     }
+    if (key.startsWith("ops-thrust-")) {
+      void save({op:"throttle",n:Number(key.slice(11)),speed:Number((e.target as HTMLSelectElement).value)});
+      return;
+    }
     if (key.startsWith("ops-speed-")) {
       void save({ op: "speed", n: Number(key.slice(10)), speed: Number((e.target as HTMLSelectElement).value) });
       return;
@@ -2123,7 +2131,7 @@ export function initOperations(legacy: () => void) {
       if(!course){course=fleetCourse(trip);displayedCourses.set(trip,course)}
       const {table,km,days}=course[f.leg];
       const i=Math.min(table.length-2,Math.floor(f.progress*(table.length-1)));
-      speed=(table[i+1]-table[i])*(table.length-1)*km/(days*86400);
+      speed=(table[i+1]-table[i])*(table.length-1)*km/(days*86400)*(trip.throttle??1);
     }
     const speedLabel=speed>29979?(speed/299792.458).toFixed(3)+" c":speed.toFixed(1)+" km/s";
     const act=(toggle:boolean)=>{

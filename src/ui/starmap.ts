@@ -1,5 +1,6 @@
 import { trafficMap } from "./traffic-map.ts";
-import { aimCamera } from "../core/route-guidance.ts";
+import { conditions } from "../core/traffic.ts";
+import { aimCamera, mapTransit } from "../core/route-guidance.ts";
 import { guidance, saveGuidance } from "./route-navigation.ts";
 import { orbitalView } from "./orbital-view.ts";
 import { radiusKm } from "../data/solar.ts";
@@ -93,11 +94,13 @@ export interface SceneSegment {
   from: string;
   to: string;
   type: string;
+  distanceLy?:number;
 }
 
 /** 一条方案在航线层里的节点，复用时不重建。 */
 interface RoutePlanNodes {
   group: SVGGElement;
+  arrows: SVGPathElement;
   paths: SVGPathElement[];
   hits: SVGPathElement[];
 }
@@ -450,6 +453,15 @@ export function initStarMap(
   const slideStreaks = svgEl("path");
   slideStreaks.setAttribute("class", "fx-worm-slide-streaks");
   slideLayer.append(slideLine, slideStreaks);
+  const flyThrough=svgEl("g"),tail=svgEl("path"),craft=svgEl("image");
+  craft.setAttribute("href","/atlas/voyager.svg");
+  craft.setAttribute("x","-16");craft.setAttribute("y","-20");
+  craft.setAttribute("width","32");craft.setAttribute("height","40");
+  tail.setAttribute("d","M-5 11 L0 84 L5 11 Z");
+  tail.setAttribute("fill","#d1b6ff");
+  flyThrough.append(tail,craft);
+  flyThrough.setAttribute("class","worm-runner");
+  slideLayer.append(flyThrough);
   slideLayer.style.display = "none";
 
   // 虫洞口的局部径向闪光（入口一次、出口一次），以恒星为圆心
@@ -788,6 +800,11 @@ export function initStarMap(
     group.setAttribute("class", selected ? "plan sel" : "plan dim");
     const paths: SVGPathElement[] = [];
     const hits: SVGPathElement[] = [];
+    const arrows=reuse?.arrows??svgEl("path");
+    const marks:string[]=[];
+    const flying=!!flightFrame&&fxRun.open;
+    group.classList.toggle("flying",flying);
+    const stamp=Date.now();
 
     plan.forEach((segment, legIndex) => {
       const a = worldPoints.get(segment.from);
@@ -805,6 +822,26 @@ export function initStarMap(
       path.setAttribute("d", d);
       const traveled=selected && flightFrame && legIndex<flightFrame.legIndex;
       path.setAttribute("class", "r "+segment.type+(traveled?" traveled":""));
+      if(selected&&!traveled&&segment.type==="cruise"&&segment.distanceLy!==undefined&&flying){
+        const road=conditions({...segment,distanceLy:segment.distanceLy,type:"cruise"},stamp);
+        path.dataset.risk=String(road.level);
+      }else delete path.dataset.risk;
+      if(selected&&!traveled){
+        const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy)||1;
+        const bend=segment.type==="wormhole"?Math.min(70,12+len*.08)*((index+legIndex)%2===0?1:-1):0;
+        const gap=clamp(66-8*Math.log2(camera.scale/fitCamera.scale),36,82);
+        const offset=flying&&!reducedMotion()&&flightFrame?.legIndex===legIndex?(flightFrame.legT*260)%gap:0;
+        const count=Math.min(120,Math.floor(len/gap));
+        for(let k=0;k<count;k++){
+          const u=((k+.5)/count+offset/len)%1;
+          if(Math.min(u,1-u)*len<16 || (flightFrame?.legIndex===legIndex&&flying&&u<flightFrame.pathT))continue;
+          const x=p1.x+dx*u-dy/len*2*bend*u*(1-u),y=p1.y+dy*u+dx/len*2*bend*u*(1-u);
+          if(x<0||y<0||x>view.w||y>view.h)continue;
+          const a=Math.atan2(dy,dx)+Math.atan2(2*bend*(1-2*u),len);
+          const c=Math.cos(a)*3,s=Math.sin(a)*3;
+          marks.push("M"+(x-c+s)+" "+(y-s-c)+"L"+(x+c)+" "+(y+s)+" "+(x-c-s)+" "+(y-s+c));
+        }
+      }
       paths[legIndex] = path;
 
       // 透明加粗的命中层：点哪一段都能选中这条方案
@@ -826,7 +863,9 @@ export function initStarMap(
       hits[legIndex] = hit;
     });
 
-    return { group, paths, hits };
+    if(!reuse){arrows.setAttribute("class","lane-arrows");group.append(arrows)}
+    arrows.setAttribute("d",marks.join(" "));
+    return { group, paths, hits, arrows };
   }
 
   function showChoices(indices:number[],event:PointerEvent) {
@@ -2032,7 +2071,7 @@ export function initStarMap(
     slide = {
       to: toWorld,
       start: camera,
-      seconds: clamp(px / SLIDE_PX_PER_SECOND, SLIDE_MIN_SECONDS, WORM_SWITCH_SECONDS),
+      seconds: mapTransit(guidance)?WORM_SWITCH_SECONDS:clamp(px / SLIDE_PX_PER_SECOND, SLIDE_MIN_SECONDS, WORM_SWITCH_SECONDS),
       legIndex: frame.legIndex,
     };
   }
@@ -2066,7 +2105,19 @@ export function initStarMap(
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length;
     const ny = dx / length;
-    slideLine.setAttribute("d", `M ${pa.x.toFixed(2)} ${pa.y.toFixed(2)} L ${pb.x.toFixed(2)} ${pb.y.toFixed(2)}`);
+    const rapid=mapTransit(guidance)&&frame.from!==frame.to;
+    slideLayer.classList.toggle("rapid",rapid);
+    const path=arcPath(pa,pb,selectedPlan+frame.legIndex);
+    slideLine.setAttribute("d",rapid?path:`M ${pa.x} ${pa.y} L ${pb.x} ${pb.y}`);
+    flyThrough.style.display=rapid&&!reducedMotion()?"":"none";
+    if(rapid&&!reducedMotion()){
+      const u=frame.phaseT**2*(3-2*frame.phaseT);
+      const bend=Math.min(70,12+length*.08)*((selectedPlan+frame.legIndex)%2===0?1:-1);
+      const x=pa.x+dx*u+nx*2*bend*u*(1-u), y=pa.y+dy*u+ny*2*bend*u*(1-u);
+      const angle=(Math.atan2(dy,dx)+Math.atan2(2*bend*(1-2*u),length))*180/Math.PI+90;
+      flyThrough.setAttribute("transform","translate("+x+" "+y+") rotate("+angle+")");
+      tail.setAttribute("opacity",String(Math.sin(Math.PI*u)*.85));
+    }
     const strands: string[] = [];
     for (const offset of [-12, -6, 6, 12]) {
       const ox = nx * offset;
@@ -2077,11 +2128,12 @@ export function initStarMap(
       const y2 = pa.y + dy * 0.84 + oy;
       strands.push(`M ${x1.toFixed(2)} ${y1.toFixed(2)} L ${x2.toFixed(2)} ${y2.toFixed(2)}`);
     }
-    slideStreaks.setAttribute("d", strands.join(" "));
+    slideStreaks.setAttribute("d",rapid?path:strands.join(" "));
+    slideStreaks.style.strokeDashoffset=String(-frame.phaseT*245);
     slideStreaks.style.display = reducedMotion() ? "none" : "";
     // Screen-space streaks are derived from phaseT, never a second clock.
     // They converge on the available viewport even for an unrevealed rift.
-    const showTunnel=following&&!reducedMotion();
+    const showTunnel=!mapTransit(guidance)&&following&&!reducedMotion();
     tunnel.style.display=showTunnel?"":"none";
     if(showTunnel){
       const {left,right,top,bottom}=visibleBounds();
@@ -2091,11 +2143,12 @@ export function initStarMap(
       for(let k=0;k<tunnelPaths.length;k++){
         const strokes:string[]=[];
         for(let n=0;n<18;n++){
-          const id=n*3+k, angle=id*2.399963+t*.31;
+          const id=n*3+k, angle=id*2.399963+Math.sin(t*Math.PI*.5)*.52;
           const depth=(t*(.9+k*.4)+id*.618)%1;
           const r=radius*(.025+depth**3),far=r*(1.22+depth*.25);
           const dx=Math.cos(angle),dy=Math.sin(angle);
-          strokes.push("M"+(x+dx*r).toFixed(1)+" "+(y+dy*r).toFixed(1)+" L"+(x+dx*far).toFixed(1)+" "+(y+dy*far).toFixed(1));
+          const curve=Math.sin(t*Math.PI)*r*.16;
+          strokes.push("M"+(x+dx*r).toFixed(1)+" "+(y+dy*r).toFixed(1)+" Q"+(x+dx*r*1.18-dy*curve).toFixed(1)+" "+(y+dy*r*1.18+dx*curve).toFixed(1)+" "+(x+dx*far).toFixed(1)+" "+(y+dy*far).toFixed(1));
         }
         tunnelPaths[k].setAttribute("d",strokes.join(" "));
         tunnelPaths[k].setAttribute("stroke-width",String(.7+k*.42));

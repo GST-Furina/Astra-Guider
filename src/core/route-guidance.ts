@@ -69,7 +69,11 @@ export function rankCorridors(plans:RoutePlan[], priority:Priority, duration:(p:
   return plans.map(p=>({p,n:score(p)})).sort((a,b)=>a.n-b.n).map(e=>e.p);
 }
 
-export interface PlaySettings { pace:Pace; effects:Playback; rate:number }
+export interface PlaySettings { pace:Pace; effects:Playback; rate:number; wormView?:"original"|"rapid"; cruiseSpeed?:number }
+// Charts with a selected transit style retain the short map crossing when
+// cinematics are skipped. A plain playback budget without a view can still skip entirely.
+export const mapTransit=(prefs:PlaySettings)=>prefs.wormView==="rapid"||
+  (prefs.wormView==="original"&&prefs.effects==="skip");
 export function playbackDurations(flight:Flight, prefs:PlaySettings, system = false) {
   const idx=prefs.pace==="quick"?0:prefs.pace==="immersive"?2:1;
   const rate=rates.includes(prefs.rate)?prefs.rate:1;
@@ -85,7 +89,12 @@ export function playbackDurations(flight:Flight, prefs:PlaySettings, system = fa
   if(flight.legs.some(l=>l.type!=="cruise"))span*=.45;
   if(system)span=flight.duration*[.7,1.9,4][idx];
   return flight.legs.map(l=>{
-    if(l.type==="cruise")return Math.max(.8,span*l.distanceLy/(cruise||1))/rate;
+    if(l.type==="cruise")return Math.max(.8,span*l.distanceLy/(cruise||1))/rate/(prefs.cruiseSpeed||1);
+    if(l.type==="wormhole" && mapTransit(prefs)){
+      // Keep the actual sweep readable at any playback rate; no change to the trip clock.
+      const transit=l.phases.find(p=>p.phase==="worm-switch");
+      if(transit?.duration)return l.duration*.43/transit.duration;
+    }
     if(prefs.effects==="skip")return 0;
     const gate=l.type==="wormhole" && l.wormholeKind!=="natural";
     const nominal=(l.type==="fold"?[3,8,15]:gate?[4,10,18]:[6,15,25])[idx];

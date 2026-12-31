@@ -140,6 +140,8 @@ export interface Trip {
   elapsed: number;
   boarded: boolean;
   speed?: number;
+  /** Fraction of planned cruise speed. Omitted for automatic thrust. */
+  throttle?: number;
   /** Rate to restore after temporarily synchronizing the fleet. */
   independentSpeed?: number;
   playedMs?: number;
@@ -369,9 +371,16 @@ export function limitMs(j: Trip) {
   if (!j.stops.length || !j.offline && !j.tasks) return j.ms;
   return legEnds(j)[decisionIndex(j)] ?? j.ms;
 }
+export const thrustSettings = [0, .5, .75, 1, 1.25, 1.5] as const;
+export function canSteer(j:Trip) {
+  return j.boarded && j.ship >= 0 && (j.mode==="pilot" || j.mode==="remote") && !j.waiting && !j.meeting && !j.split && !j.request;
+}
+function progressRate(j:Trip){
+  return (j.speed??1)*(j.throttle??1);
+}
 export function elapsed(j: Trip, now: number) {
   if (!j.boarded) return 0;
-  const delta = j.paused ? 0 : Math.max(0, now - j.start) * (j.speed ?? 1);
+  const delta = j.paused ? 0 : Math.max(0, now - j.start) * progressRate(j);
   return Math.min(limitMs(j), j.elapsed + delta);
 }
 export const playbackRates:readonly number[] = [.25,.5,1,2,5,10,50,100];
@@ -382,7 +391,7 @@ const validPlaybackRate = (n:unknown):n is number =>
 /** Wall-clock milliseconds to the next decision at the current rate, excluding pauses. */
 export function playbackRemaining(j:Trip,now:number) {
   const left=j.boarded ? Math.max(0,limitMs(j)-elapsed(j,now)) : pickupLeft(j,now);
-  return left/(j.speed??1);
+  return left/progressRate(j);
 }
 
 /** null means another participant must resume before an ETA can be given. */
@@ -416,7 +425,7 @@ function checkpoint(j: Trip, now: number) {
   }
   const ms = elapsed(j, now);
   j.playedMs = j.boarded
-    ? (j.playedMs ?? j.elapsed) + Math.max(0, ms - j.elapsed) / (j.speed ?? 1)
+    ? (j.playedMs ?? j.elapsed) + Math.max(0, ms - j.elapsed) / progressRate(j)
     : 0;
   j.elapsed = ms;
   j.start = now;
@@ -741,6 +750,7 @@ function reprice(s:State,job:Trip,route:string[],flown:number,now:number,
   next.version = (job.version ?? 1) + 1;
   next.playedMs = current.playedMs;
   next.speed = job.speed ?? 1;
+  if(job.throttle!==undefined)next.throttle=job.throttle;
   if(job.independentSpeed!==undefined)next.independentSpeed=job.independentSpeed;
   next.nextStop = flown;
   if(change && !bend && flown && next.tasks?.[flown-1].actions.length && !reported(next,flown-1))next.nextStop=flown-1;
@@ -1080,6 +1090,17 @@ function applyCommand(prev: State, c: Command, now: number): State {
       if(rate===undefined)delete s.globalSpeed;
       else s.globalSpeed=rate;
       note=rate===undefined?"Independent":rate+"×";
+      break;
+    }
+    case "throttle": {
+      const j=s.jobs.find(job=>job.id===n);
+      if(!j || !canSteer(j) || !["running","paused"].includes(phase(j,now)))
+        throw Error("当前航程无法手动控速 / Manual thrust unavailable");
+      if(!thrustSettings.some(v=>v===c.speed))throw Error("无效航速 / Invalid thrust");
+      checkpoint(j,now);
+      if(c.speed)j.throttle=c.speed;
+      else delete j.throttle;
+      note="#"+j.id+" · "+(c.speed?c.speed*100+"%":"Auto");
       break;
     }
     case "speed": {

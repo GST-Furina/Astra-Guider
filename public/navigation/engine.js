@@ -170,6 +170,9 @@ function route(scene,index,pace=1,cinema=1){
 function phase(r,t){return r.parts.find(p=>p.until>t+1e-9)||r.parts.at(-1)}
 function duration(p,rate,policy){
  if(p.type==='move')return p.duration/rate;
+ // Fast passage has a short, readable map transit even at high playback rates.
+ if(p.type==='worm'&&p.rapid)return .56;
+ if(p.audition)return p.duration;
  if(policy==='skip')return 0;
  if(policy==='full')return p.duration;
  return Math.max(p.type==='worm'?3:1.5,p.duration/rate);
@@ -188,7 +191,7 @@ function advance(r,t,dt,rate,policy){
 }
 function frame(r,t){
  const p=phase(r,t),q=clamp((t-p.t)/p.duration),fx=p.type!=='move',worm=p.type==='worm';
- const u=fx?slideEase((q-.23)/.54):p.motion(q);
+ const u=fx?(worm&&p.rapid?blend(.12,.88,q):slideEase((q-.23)/.54)):p.motion(q);
  const f=mix(p.from,p.end,u),ship=r.at(f),i=r.parts.indexOf(p);
  const label=t>=r.total?'已抵达':!fx?p.label:(worm?
    q<.12?'引力捕获':q<.23?'进入游隙':q<.77?'穿越黑洞':q<.9?'出口浮现':'恢复航向':

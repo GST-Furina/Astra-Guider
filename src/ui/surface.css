@@ -1,0 +1,62 @@
+/* The island is in the top layer. Only the star remains on a pure map. */
+#global-island :is(#island-toggle,#island-brand,#island-context){touch-action:none;user-select:none}
+#global-island[data-dragged] {transition:none}
+#global-island[data-dragged].above :is(#island-flight,#orders-pop){top:auto;bottom:calc(100% + 6px)}
+#global-island[data-dragged].toward-left #island-energy{left:auto;right:calc(100% + 10px)}
+#global-island[data-dragged].toward-left #orders-pop{left:auto;right:0;transform:none}
+#global-island:not([data-pure]) #pure-exit,
+#global-island[data-pure] :is(#astra-cog,#island-energy,#island-flight,#island-context),
+#global-island[data-pure][data-compact] :is(#pure-exit,#island-toggle i){display:none!important}
+#global-island[data-pure][data-compact] #searchbar{padding:1px;border-radius:50%;height:42px}
+#global-island #pure-exit{display:block;background:var(--panel);color:var(--ink);border:var(--edge);border-radius:22px;padding:8px 16px;margin:6px auto 0}
+body.locked #stage #map{opacity:1!important;visibility:visible;pointer-events:auto}
+body.locked #stage>:not(#map,#sky,#dust),body.locked::after{display:none!important}
+body.locked #global-island {visibility:visible;opacity:1}
+body #stage #map-legend{top:auto;left:auto;right:20px;bottom:18px;align-items:flex-end;flex-direction:column-reverse;max-width:min(330px,calc(100vw - 106px))}
+body #stage #map-legend-items{justify-content:flex-end}
+body #stage #map-legend-toggle .legend-arrow{transform:rotate(180deg)}
+body #stage #map-legend-toggle[aria-expanded=true] .legend-arrow{transform:none}
+@media(max-width:780px){
+ body #stage:has(#flight-hud:not([hidden])) #map-legend{bottom:auto;top:80px;right:14px;flex-direction:column}
+ #global-island[data-dragged].toward-left #island-energy{left:50%;right:auto;top:54px}
+ #global-island[data-dragged].above #island-energy{top:auto;bottom:calc(100% + 75px)}
+}
+#global-island #astra-cog{
+ position:fixed;inset:auto auto 0 0;z-index:1;width:54px;height:63px;margin:0;
+ border:none;background:none;padding:0;overflow:visible;color:var(--go);
+}
+#astra-cog svg{position:absolute;bottom:-13px;left:-28px;width:86px;height:86px;opacity:0;
+ transform:translateX(-76px);filter:drop-shadow(0 0 6px #8ccfff88);transition:transform 110ms ease-in,opacity 110ms;pointer-events:none}
+#astra-cog:is(:hover,:focus-visible) svg{transform:translateX(0);opacity:1;transition:transform 150ms ease-out,opacity 130ms;pointer-events:auto}
+#astra-cog g{transform-origin:center;animation:gear-turn 32s linear infinite;animation-play-state:paused}
+#astra-cog:is(:hover,:focus-visible) g{animation-play-state:running}
+#astra-cog path{animation:gear-light 2.8s ease-in-out alternate infinite;animation-play-state:paused}
+#astra-cog:hover path{animation-play-state:running}
+@keyframes gear-turn{to{transform:rotate(360deg)}}
+@keyframes gear-light{from{opacity:.5}to{opacity:1}}
+html[data-motion=off] #astra-cog *{animation:none;transition:none}
+@media(prefers-reduced-motion:reduce){#astra-cog *{animation:none!important;transition:none!important}}
+#astra-preferences{
+ padding:18px 22px;box-sizing:border-box;width:min(494px,93vw);max-height:calc(100vh - 132px);
+ color:var(--ink);background:var(--panel);border:var(--edge);border-radius:25px;
+ box-shadow:0 26px 90px #0006;scrollbar-width:thin;font:14px/1.5 system-ui
+}
+#astra-preferences::backdrop{background:#02081780;backdrop-filter:blur(5px)}
+#astra-preferences header,#astra-preferences section>label,#astra-preferences .row{
+ display:flex;align-items:center;gap:10px;justify-content:space-between;margin-block:9px
+}
+#astra-preferences header{position:sticky;top:-18px;background:var(--panel);padding-block:8px;z-index:1;font-size:18px;margin-top:0}
+#astra-preferences section{display:block;width:auto;height:auto;margin:0;padding:14px 0;overflow:visible;border-bottom:1px solid var(--line)}
+#global-island #astra-cog[data-astra-near]{box-shadow:none!important;outline:none}
+body:has(#astra-preferences[open]) #global-island #astra-cog{display:none}
+#astra-preferences :is(select,button){color:var(--ink);border:var(--edge);border-radius:15px;padding:7px 12px;background:var(--tint);max-width:65%;font-size:13px}
+#astra-preferences select option{background:var(--panel)}
+#astra-preferences button:hover{filter:brightness(1.15)}
+#astra-preferences :is(.surface-actions,details[open]:has(#pointer-file)){display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+#astra-preferences input[type=checkbox]{width:18px;height:18px;accent-color:var(--go)}
+#astra-preferences summary{width:100%;color:var(--go)}
+#astra-preferences small{display:block;color:var(--mute);margin-top:8px}
+#astra-preferences .box{padding:8px 0;border:none;background:none;margin:0}
+#astra-preferences .box .ship-head{display:none}
+#pointer-spot{background:repeating-conic-gradient(#536178 0 25%,#283144 0 50%) 0 0/20px 20px;border-radius:7px}
+#pointer-file{width:65%}

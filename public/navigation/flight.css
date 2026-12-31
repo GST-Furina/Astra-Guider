@@ -1,0 +1,46 @@
+#flight{
+ width:min(690px,calc(100vw - 304px));padding:12px 15px 9px;
+ border-radius:28px;box-shadow:inset 0 1px 1px #eefaff36,inset 0 -1px 2px #07152b64,0 12px 35px #0004;
+ background:linear-gradient(115deg,#304660a8,#0b192ed9 50%,#182c44ae);
+ backdrop-filter:blur(28px) saturate(1.65);border:1px solid #cbecff44;
+ container-type:inline-size;
+}
+#flight .readings{padding:0 5px}
+#flight .controls{position:relative;isolation:isolate;gap:4px;justify-content:space-between;touch-action:none;user-select:none}
+#flight .controls button{position:relative;min-height:36px;border-radius:22px;white-space:nowrap;border-color:transparent;padding:6px 11px;background:#bde3ff09;transition:background .16s,scale .18s,color .15s}
+#flight .controls button:hover{background:#bfedff1c}
+#flight .controls button.focus-lens{scale:1.065;color:white;background:transparent}
+#flight .controls #pause{width:38px;padding:0;background:#b5ecff;color:#071827}
+#flight #elapsed{margin:0 auto 0 5px;font-variant-numeric:tabular-nums}
+#flight #liquid{display:block;position:absolute;z-index:-1;left:0;top:0;height:100%;border-radius:32px;pointer-events:none;opacity:0;
+ background:radial-gradient(75% 90% at var(--glow,35%) 0%,#fff7,transparent),linear-gradient(150deg,#e0fbff38,#7bc7ff18 55%,#94eaff4a);
+ border:1px solid #ecfaff72;box-shadow:inset 1px 1px 2px #fff6,inset -2px -2px 4px #84d9ff29,0 3px 11px #0004;transition:opacity .16s}
+#flight .sliding #liquid{opacity:1}
+#lane-key{position:fixed;right:var(--pad);bottom:18px;border-radius:24px;font-size:12px;padding:9px 14px}
+#viewbar,.running #viewbar{bottom:69px}
+body:not(.running) aside{bottom:125px}
+.running:has(#resume:not([hidden])) aside{bottom:184px}
+body.immersive #lane-key,body.connecting #lane-key{display:none}
+body.immersive:is(:has(#island[style*="hidden"]))>:not(canvas){display:none!important}
+body.running #scale{display:none}
+#forecast[data-level="2"]{color:#ffa2ae}
+#forecast[data-level="1"]{color:#ffe18d}
+#detour[data-away]{color:#8cefd4}
+#flight .controls button:disabled{opacity:.48}
+#menu .lane-swatch{width:32px;height:6px;display:inline-block;border-radius:4px;margin-right:12px}
+@container (max-width:580px){#flight #elapsed{display:none}#flight .controls button{padding:6px 8px}}
+@container (max-width:445px){#flight #skip span{display:none}#flight .controls button{padding:5px 6px;font-size:12px}#flight .controls{gap:1px}#flight .readings b{font-size:12px}}
+@container (max-width:340px){#flight .controls{flex-wrap:wrap}#flight .controls button{padding:5px 4px;font-size:11px}#flight .readings{padding:0;gap:4px}#flight .readings button{padding:4px;font-size:11px}#flight .readings small{font-size:10px}}
+@media(max-width:840px){
+ #flight{bottom:8px;width:min(660px,calc(100vw - 16px));padding:8px 10px}
+ .running #viewbar{bottom:145px;right:110px}
+ .running #resume{bottom:0;right:calc(100% + 8px)}
+ .running #lane-key{bottom:145px}
+ .running aside,.running:has(#resume:not([hidden])) aside{bottom:196px}
+ .running .note{display:none}
+}
+@media(max-width:650px){
+ #planner:not([hidden])~#viewbar{bottom:62px}
+ #planner:not([hidden])~#lane-key{padding:8px;right:8px}
+}
+@media(prefers-reduced-motion:reduce){#flight .controls button,#flight #liquid{transition:none}}

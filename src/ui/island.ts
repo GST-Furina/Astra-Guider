@@ -2,6 +2,7 @@ import { motion } from "./home-motion";
 import { initFlightStrip } from "./flight-strip";
 import { isEnglish, onLangChange } from "./lang";
 import "./island.css";
+import { initSurface } from "./surface";
 
 const byId = (id: string) => document.getElementById(id)!;
 const label = (zh: string, en: string) => isEnglish() ? en : zh;
@@ -70,6 +71,7 @@ export function initIsland() {
     root.toggleAttribute("data-compact",value);
     labels();
   }
+  const surface=initSurface(root,setCompact);
   toggle.onclick = () => {
     const next = !root.hasAttribute("data-compact");
     preferences.set(scope,next);
@@ -155,12 +157,14 @@ export function initIsland() {
     const {signal} = controller;
     context.hidden = true;
     context.onclick = null;
+    surface.setFrame(null);
     frame = next;
     if (!next) return;
     function connect() {
       const doc = next?.contentDocument;
       const original = doc?.querySelector<HTMLElement>("#island,#crumb");
       if (!doc || !original) return;
+      surface.setFrame(doc);
       original.style.visibility = "hidden";
       const course = original.id === "island";
       const update = () => {
@@ -174,6 +178,7 @@ export function initIsland() {
           context.append(sector);
         }
         context.hidden = doc.body.classList.contains("immersive");
+        surface.syncPure();
       };
       context.onclick = () => {
         next?.focus({preventScroll:true});
@@ -217,6 +222,7 @@ export function initIsland() {
       if (dialog) content.observe(dialog,{childList:true});
     }
     if (!root.matches(":popover-open")) root.showPopover();
+    surface.syncPure();
   }
   new MutationObserver(records => {
     for (const {target} of records) {

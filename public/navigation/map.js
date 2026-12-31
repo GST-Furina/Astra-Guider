@@ -112,7 +112,7 @@ function goal(f){
  const r=s.r,q=f.f,ship=f.ship;
  // Estimate visible motion in real playback seconds, using the same clock
  // that skips/caps transfer effects. Sample the bend, not just its endpoint.
- const look=frame(r,advance(r,s.t,1.65,s.rate,s.cfg.policy)).f;
+ const look=frame(r,advance(r,s.t,1.65,s.rate*(s.thrustFactor??1),s.cfg.policy)).f;
  const span=clamp(look-q,.048,.36);
  const forward=r.at(q+span*.65),back=r.at(q-.013),lineA=Math.atan2(forward.y-back.y,forward.x-back.x);
  const points=[.22,.5,.8,1].map(k=>r.at(q+span*k));
@@ -123,6 +123,10 @@ function goal(f){
  let scale=2.45+depart*1.5+zoomIn*(s.scene===2?11:s.scene===1?2:4.1);
  scale*=(1-.49*speed)*(1-.23*bend*(1-zoomIn));
  if(f.fx&&s.cfg.show==='map')scale=1.45;
+ if(s.offRoute)return {...box,cx:ship.x,cy:ship.y,x:W*.5,y:H*.45,z:box.z*1.6};
+ // Frame both mouths before a rapid passage, avoiding a whip pan across the chart.
+ const worm=r.parts.find(p=>p.rapid);
+ const passage=worm?blend(worm.t-1.2,worm.t,s.t)*(1-blend(worm.until,worm.until+1,s.t)):0;
  const a=followYaw(s.mode,ship.heading,lineA);
  const tilt=s.mode===1?(s.cfg.tiltLock?s.cfg.angle:mix(s.cfg.angle,Math.min(15,s.cfg.angle),Math.max(zoomIn,blend(.08,.8,turn))))*rad:0;
  const y0=s.immersive?0:64,y1=H-(s.immersive?0:$('flight').offsetHeight+35);
@@ -151,7 +155,12 @@ function goal(f){
   base=mix(base,Math.min(base,zLimit),blend(.63,.81,q));
  }
  const z=s.cfg.auto?clamp(base*s.bias,box.z*.05,140):s.lock;
- return {cx:ship.x,cy:ship.y,x:W*.5,y,z,a,tilt};
+ const target={cx:ship.x,cy:ship.y,x:W*.5,y,z,a,tilt};
+ if(passage&&s.mode===1){
+  for(const key of Object.keys(target))target[key]=mix(target[key],box[key],passage);
+  target.passage=passage;
+ }
+ return target;
 }
 let measuredHz=60;
 function quality(){
@@ -172,7 +181,7 @@ function moveCamera(f,dt,snap){
   cam.z=Math.exp(mix(Math.log(cam.z),Math.log(target),response));
   for(const k of ['x','y','cx','cy'])cam[k]=mix(cam[k],g[k],m);
   // Cap ship lag even when a single frame spans multiple bends.
-  if(state.mode){
+  if(state.mode&&!g.passage){
    const d=dist({x:cam.cx,y:cam.cy},f.ship)*cam.z,n=Math.min(1,Math.min(H,W)*.037/(d||1));
    cam.cx=mix(f.ship.x,cam.cx,n);cam.cy=mix(f.ship.y,cam.cy,n);
   }
@@ -332,23 +341,50 @@ function drawLine(r,selected,f){
   old=p;
  }
  if(!s.active)hitRoutes.push({points:pr,index:r.index});
- const col=r.color;
+ const col=flightTools.palette[0],level=flightTools.level();
+ const transfer=r.parts.find(p=>p.type==='worm'||p.type==='fold');
+ const ink=progress=>{
+  if(transfer&&progress>=transfer.from&&progress<=transfer.end)return transfer.type==='worm'?4:5;
+  if(!s.active)return 0;
+  if(r.driveName==='折跃'&&progress>.28&&progress<.78)return 5;
+  if(r.driveName==='星门'&&progress>.28&&progress<.78)return 4;
+  if(level&&progress>=.46&&progress<.68)return 1+level;
+  if(level===2&&progress>.37&&progress<.76)return 2;
+  return 1
+ };
  for(const a of strands){
   const hidden=a[0].hidden;
   if(!selected||hidden){path(a,col+(hidden?'bc':'c9'),selected?2.4:1.9,hidden?[4,5]:[8,6]);continue}
-  path(a,'#03192ec4',7);path(a,col+'24',13);path(a,col+'50',7);path(a,col,3.4);path(a,'#e7fffcad',1.18);
+  let start=0,kind=ink(a[0].f);
+  for(let i=1;i<a.length;i++){
+   const next=ink(a[i].f);
+   if(next===kind&&i!==a.length-1)continue;
+   const line=a.slice(start,i+1),tint=flightTools.palette[kind];
+   const width=kind===4?10:s.active?7:4.5;
+   path(line,'#081126ee',width+4);
+   path(line,tint+'36',width+8);
+   path(line,tint,width);
+   if(kind===4){
+    path(line,'#191527',5);
+    path(line,'#b087ff',3);
+    ctx.lineDashOffset=reduce?0:-time*66;
+    path(line,'#f3dcff',2,[12,20]);ctx.lineDashOffset=0
+   }else path(line,'#ffffff47',width*.34);
+   start=i;kind=next
+  }
  }
- if(passed.length)path(passed,'#0d273cd9',5);
+ if(passed.length)path(passed,'#07152bd9',9);
  if(selected){
-  let mark=42+(reduce?0:time*21%85);
+  const gap=clamp(66-10*Math.log2(Math.max(.1,cam.z)),32,88);
+  let mark=reduce?gap/2:(gap/2+flowOffset)%gap;
   for(let i=1;i<pr.length;i++){
    const a=pr[i-1],p=pr[i];
    while(mark<p.d){
     if(!p.hidden&&(!s.active||p.f>f.f)){
      const t=(mark-a.d)/(p.d-a.d);
-     chevron({x:mix(a.x,p.x,t),y:mix(a.y,p.y,t)},Math.atan2(p.y-a.y,p.x-a.x),'#fafefe',1.15)
+     chevron({x:mix(a.x,p.x,t),y:mix(a.y,p.y,t)},Math.atan2(p.y-a.y,p.x-a.x),'#ffffff',s.active?.94:.74)
     }
-    mark+=85
+    mark+=gap
    }
   }
   if(s.cfg.traffic)for(let i=1;i<4;i++){
@@ -363,7 +399,7 @@ function drawShip(f){
  const p=project(f.ship);
  const a=screenBearing(f.ship,project)+PI/2,occ=hitBodies.some(b=>b.kind!=='portal'&&b.kind!=='port'&&dist(b,p)<b.r);
  const zoom=narrowPlan()?.64:state.active&&state.mode!==0?1.35:1;
- const fade=f.fx?1-blend(.1,.23,f.q)+blend(.77,.9,f.q):1;
+ const fade=f.fx&&!f.p.rapid?1-blend(.1,.23,f.q)+blend(.77,.9,f.q):1;
  if(fade===0)return;
  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(a);ctx.scale(zoom*fade,zoom*fade);
  if(!state.active||state.mode===0){circle(0,0,21,'#0f4667ce');circle(0,0,21,'#6df2f6b0',true)}
@@ -381,7 +417,7 @@ function drawShip(f){
    }
   }
  }
- ctx.shadowColor='#70edff';ctx.shadowBlur=7*quality();ctx.drawImage(images.ship,-14,-20,28,40);ctx.restore();
+ ctx.shadowColor='#70edff';ctx.shadowBlur=7*quality();ctx.drawImage(images.ship,-17,-22,34,42);ctx.restore();
 }
 // The capture gate closes around the actual orbit-entry point, rather
 // than the moving planet sprite. A paused frame has no independent timer.
@@ -400,22 +436,22 @@ function docking(f){
  ctx.restore();
 }
 function special(f){
- if(!state.active||!f.fx||state.mode===4||!state.cfg.effects)return;
+ if(!state.active||!f.fx||(!state.cfg.effects&&!f.p.audition)||f.p.rapid||state.mode===4)return;
  const r=state.r,p=project(r.at(f.p.from)),q=project(r.at(f.p.end)),d=dist(p,q)||1;
  const v=f.q,opacity=blend(.04,.26,v)*(1-blend(.73,.97,v)),x=W/2,y=H*.43;
  ctx.save();ctx.globalAlpha=opacity;
  // Step 10's four parallel streaks are perpendicular to the entry / exit chord.
- const col=f.worm?'#9ed6ff':'#bc91ff';
+ const col=f.worm?'#b28cff':'#85ecff';
  path([p,q],col,3);
  for(const offset of [-12,-6,6,12]){
   const at=t=>({x:mix(p.x,q.x,t)-(q.y-p.y)/d*offset,y:mix(p.y,q.y,t)+(q.x-p.x)/d*offset});
   path([at(.16),at(.84)],col,1.5);
  }
- if(state.cfg.show!=='map'&&!reduce){
+ if((state.cfg.show!=='map'||f.p.audition)&&!reduce){
   const k=state.cfg.show==='theater'?1:opacity;
-  ctx.fillStyle=f.worm?'#060918eb':'#1b1233bd';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=f.worm?'#070412ee':'#071930bd';ctx.fillRect(0,0,W,H);
   const z=Math.min(W,H)*.215*k;
-  halo(x,y,z*3.8,f.worm?'#5950b29c':'#9349eed0');
+  halo(x,y,z*3.8,f.worm?'#6942b8ac':'#247fabc0');
   const rnd=random(216);
   for(let j=0;j<340*quality();j++){
    const a=TAU*rnd(),l=(rnd()+v*(1.3+rnd()))%1,d=z*.56+l*l*W*.71;
@@ -427,9 +463,9 @@ function special(f){
    const size=z*(.84+.48*Math.sin(v*PI));
    ctx.save();ctx.translate(x,y);ctx.rotate(v*.8);
    for(let j=0;j<36*quality();j++){
-    const a=j*2.39996+v*PI,base=size*(.87+rnd()*.34);
+   const a=j*2.39996+v*PI*2,base=size*(.87+rnd()*.34);
     ctx.beginPath();ctx.arc(0,0,base,a,a+.12+rnd()*.85);
-    ctx.strokeStyle=j%3?'#ffdc9877':'#b1efffb0';ctx.lineWidth=.6+rnd()*1.5;ctx.stroke();
+    ctx.strokeStyle=j%3?'#d5baff9e':'#9874ffbe';ctx.lineWidth=.6+rnd()*1.5;ctx.stroke();
    }
    ctx.restore();portal(x,y,size,v*11);
   }else{
@@ -447,8 +483,8 @@ function special(f){
    ctx.restore();
   }
  }
- ctx.globalAlpha=.58*Math.max(0,1-Math.min(Math.abs(v-.23),Math.abs(v-.77))/.064);
- if(!reduce)halo(x,y,W*.65,'#f4fcff');
+ ctx.globalAlpha=.32*Math.max(0,1-Math.min(Math.abs(v-.23),Math.abs(v-.77))/.064);
+ if(!reduce)halo(x,y,W*.65,f.worm?'#d6bdff':'#ccfcff');
  ctx.restore();
 }
 function motionField(f){
@@ -480,7 +516,9 @@ function itinerary(){
   }
  }
 }
+let flowOffset=0;
 function draw(f,dt,snap=false){
+ if(state.active&&!state.paused&&!flightTools.away)flowOffset+=dt*(f.fx?112:26*flightTools.factor()*Math.min(2,Math.sqrt(state.rate)));
  if(state.active&&!state.paused&&dt>0)measuredHz=mix(measuredHz,1/dt,.05);
  const easing=moveCamera(f,dt,snap);ax=axes();
  ctx.drawImage(stars,(-70-48*Math.sin(cam.cx/260))/dpr,(-70-45*Math.sin(cam.cy/240))/dpr,stars.width/dpr,stars.height/dpr);
@@ -500,7 +538,19 @@ function draw(f,dt,snap=false){
    hitRoutes.push({x:pos.x,y,w,index:r.index})
   }
  }
- labels();traffic.paint(f);docking(f);drawShip(f);special(f);
+ labels();traffic.paint(f);flightTools.paint();
+ if(!flightTools.away)docking(f);
+ if(f.p.rapid&&state.cfg.effects&&!reduce){
+  const points=Array.from({length:13},(_,k)=>project(state.r.at(mix(Math.max(f.p.from,f.f-.19),f.f,k/12))));
+  for(let i=1;i<points.length;i++){
+   const pair=[points[i-1],points[i]];
+   path(pair,'#a060ff82',i*1.65);path(pair,'#ead6ff',i*.5)
+  }
+  const start=project(state.r.at(f.p.from)),end=project(state.r.at(f.p.end));
+  const x=mix(start.x,end.x,f.q),y=mix(start.y,end.y,f.q);
+  halo(x,y,56,'#b67dff7f')
+ }
+ drawShip(f);special(f);
  $('needle').style.transform='rotate('+cam.a+'rad)';
  setText('scaleNum',(cam.z/fit().z).toFixed(2)+'×' + (state.mode===4?' · '+Math.round(wrap(cam.a)/rad)+'° / '+Math.round(cam.tilt/rad)+'°':''));
  return easing;

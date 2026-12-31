@@ -453,12 +453,19 @@ export class Bridge {
 export function movable(panel: HTMLDialogElement) {
   let origin: { x: number; y: number; px: number; py: number } | undefined;
   function place(x: number, y: number) {
+    const handle = Math.min(265,panel.offsetWidth,innerWidth);
     panel.style.left =
-      Math.max(0, Math.min(x, innerWidth - panel.offsetWidth)) + "px";
+      Math.max(handle-panel.offsetWidth, Math.min(x, innerWidth-handle)) + "px";
     panel.style.top =
-      Math.max(0, Math.min(y, innerHeight - panel.offsetHeight)) + "px";
+      Math.max(0, Math.min(y, innerHeight - 88)) + "px";
     panel.style.margin = "0";
   }
+  panel.addEventListener("dblclick",e=>{
+    const node=e.target as Element;
+    if(node.closest(".opsh")&&!node.closest("button")){
+      panel.style.left=panel.style.top=panel.style.margin="";
+    }
+  });
   window.addEventListener("resize", () => {
     if (panel.open && panel.style.left && !panel.classList.contains("maxed"))
       place(parseFloat(panel.style.left), parseFloat(panel.style.top));
@@ -475,12 +482,15 @@ export function movable(panel: HTMLDialogElement) {
     const r = panel.getBoundingClientRect();
     origin = { x: r.left, y: r.top, px: e.clientX, py: e.clientY };
     panel.setPointerCapture(e.pointerId);
+    panel.classList.add("is-moving");
   });
   panel.addEventListener("pointermove", (e) => {
     if (origin)
       place(origin.x + e.clientX - origin.px, origin.y + e.clientY - origin.py);
   });
-  panel.addEventListener("lostpointercapture", () => (origin = undefined));
+  panel.addEventListener("lostpointercapture", () => {
+    origin=undefined;panel.classList.remove("is-moving");
+  });
   new ResizeObserver(() => {
     if (panel.open && panel.style.left && !panel.classList.contains("maxed"))
       place(parseFloat(panel.style.left), parseFloat(panel.style.top));

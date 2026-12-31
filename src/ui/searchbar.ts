@@ -223,7 +223,7 @@ export function initSearchBar(): void {
       row.dataset.command = a.id;
       const launch = button("", () => {
         const run = () => { close(); runAction(a.id); };
-        if (["orders","saved","lang"].includes(a.id)) run();
+        if (["orders","saved","lang","settings"].includes(a.id)) run();
         else navigateFromIsland(run);
       }, "inspect-object");
       launch.append(text("strong", label(a.zh,a.en)), text("small",label(a.en,a.zh)));

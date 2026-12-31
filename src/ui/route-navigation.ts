@@ -6,7 +6,7 @@ type Preferences = Guidance & PlaySettings & {
   priority:Priority;
   notice:"ask"|"auto"|"notify"|"off";
 };
-const defaults:Preferences = {...standardGuidance,pace:"standard",effects:"smart",rate:1,priority:"balanced",notice:"ask"};
+const defaults:Preferences = {...standardGuidance,pace:"standard",effects:"smart",rate:1,priority:"balanced",notice:"ask",cruiseSpeed:0};
 const key="route:flight-settings";
 const styles=["oblique","heading","fixed"] as const;
 const paces=["quick","standard","immersive"] as const;
@@ -32,6 +32,25 @@ function loadSettings():Preferences {
   return next;
 }
 export const guidance = loadSettings();
+guidance.wormView=readStored("worm-view")==="rapid"?"rapid":"original";
+export function setWormView(mode:string) {
+  guidance.wormView=mode==="rapid"?"rapid":"original";
+  writeStored("worm-view",guidance.wormView);
+  for(const box of document.querySelectorAll<HTMLSelectElement>("select[data-worm-view]"))box.value=guidance.wormView;
+  document.dispatchEvent(new Event("astra:worm-view"));
+}
+if(typeof window!=="undefined")window.addEventListener("storage",event=>{
+  if(event.key==="astra:worm-view")setWormView(event.newValue??"original");
+});
+export function wormSelector(){
+  const box=document.createElement("select");
+  box.dataset.wormView="";
+  box.add(new Option(isEnglish()?"Fast fly-through":"快速掠过 · 星图流光","rapid"));
+  box.add(new Option(isEnglish()?"Original animation":"原版动画 · 引力环","original"));
+  box.value=guidance.wormView??"original";
+  box.onchange=()=>setWormView(box.value);
+  return box;
+}
 export const saveGuidance = ()=>writeStored(key,JSON.stringify(guidance));
 const tr=(zh:string,en:string)=>isEnglish()?en:zh;
 const labels = [
@@ -77,9 +96,15 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   rate.id="hud-rate";
   for(const v of rates)rate.add(new Option(v+"×",String(v)));
   const views=document.createElement("select");
+  const thrust=document.createElement("select");
+  thrust.id="hud-thrust";
+  thrust.onchange=()=>{
+    guidance.cruiseSpeed=Number(thrust.value);
+    actions.changed(false);
+  };
   views.id="hud-view";
   const switches=hud.querySelector(".hud-scales")!;
-  switches.after(rate,views);
+  switches.after(rate,thrust,views);
   const next=document.createElement("div");
   next.id="hud-direction";
   const eta=document.createElement("span");
@@ -105,6 +130,7 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     sort.disabled=actions.busy();
     sort.value=guidance.priority;
     rate.value=String(guidance.rate);
+    thrust.value=String(guidance.cruiseSpeed||0);
     views.value=lastView;
   }
   function localize() {
@@ -114,6 +140,8 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     settings.textContent=tr("导航设置","Settings");
     openHud.textContent=tr("设置","Settings");
     rate.ariaLabel=tr("播放倍速","Playback speed");
+    thrust.ariaLabel=tr("模拟巡航速度","Cruise speed");
+    thrust.replaceChildren(new Option(tr("自动航速","Auto speed"),"0"),...[.5,.75,1,1.25,1.5].map(n=>new Option(n*100+"%",String(n))));
     views.ariaLabel=tr("跟随视角","Camera");
     views.replaceChildren(
       new Option(tr("2.5D 跟随","2.5D"),"oblique"),new Option(tr("正向跟随","Heading"),"heading"),
@@ -158,7 +186,9 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     const en=isEnglish();
     select("style",tr("默认跟随","Follow mode"),styles,en?["2.5D","Heading","North up"]:["2.5D","正向","固定方向"]);
     select("pace",tr("航行节奏","Flight pace"),paces,en?["Quick","Standard","Immersive"]:["快速","标准","沉浸"]);
-    select("effects",tr("特殊动画","Transfers"),effects,en?["Smart","Full","Skip"]:["智能播放","完整播放","跳过"]);
+    select("effects",tr("特殊动画","Transfers"),effects,en?["Smart","Full","Skip · map transit"]:["智能播放","完整播放","跳过动画 · 虫洞快掠"]);
+    const worm=wormSelector();
+    dialog.append(label(tr("虫洞穿越","Wormhole"),worm));
     select("notice",tr("自由浏览时","While exploring"),notices,en?["Ask","Auto-watch","Notify","Off"]:["提前询问","自动观看","仅提醒","忽略"]);
     for (const field of ["auto","locked"] as const) {
       const check=document.createElement("input");
@@ -188,6 +218,7 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     reset.onclick=()=>{
       const priority=actions.busy()?guidance.priority:defaults.priority;
       Object.assign(guidance,defaults,{priority});
+      setWormView("original");
       saveGuidance();actions.setRate(1); actions.setView(guidance.style);
       actions.changed(!actions.busy());open();
     };
@@ -195,6 +226,7 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     if(!dialog.open)dialog.showModal();
   }
   settings.onclick=openHud.onclick=open;
+  document.addEventListener("astra:worm-view",()=>actions.changed(false));
   localize();
   return {localize,refresh,mode,alert,cue,eta,rate,road};
 }

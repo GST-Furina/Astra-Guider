@@ -42,7 +42,7 @@ export function initMapShell(): void {
   function lock(value: boolean): void {
     locked = value;
     body.classList.toggle("locked", locked);
-    for (const node of document.querySelectorAll("#nav, #rail, #home, #map")) node.toggleAttribute("inert", locked || node.classList.contains("ag-retiring"));
+    for (const node of document.querySelectorAll("#nav, #rail, #home")) node.toggleAttribute("inert", locked || node.classList.contains("ag-retiring"));
     if (locked) {
       clearTimeout(timer);
       body.classList.add("quiet");

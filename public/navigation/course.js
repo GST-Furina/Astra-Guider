@@ -64,7 +64,13 @@ const mission=(()=>{
   };
   const names=['驶离'+row.fromName,plan.fleet?'沿订单航线巡航':row.local?'近轨转移':'进入行星际航道',
     row.variant===1?'沿外弧减推滑行':row.variant===2?'通过快速航道':'调整进近航向','接入'+row.toName+'轨道'];
-  const bounds=[0,Math.min(5/total,.22),.55,1-Math.min(6/total,.26),1];
+  // Stage changes follow the integrated displacement, including flybys.
+  const reach=fraction=>{
+   let lo=0,hi=1;
+   for(let k=0;k<16;k++){const m=(lo+hi)/2;if(at(m)<fraction)lo=m;else hi=m}
+   return (lo+hi)/2;
+  };
+  const bounds=[0,reach(.085),reach(row.local?.61:.72),reach(.925),1];
   const parts=names.map((label,i)=>{
    const a=bounds[i],b=bounds[i+1],from=at(a),end=at(b);
    return {label,t:a*total,until:b*total,duration:(b-a)*total,from,end,type:'move',
@@ -334,7 +340,7 @@ const mission=(()=>{
   const about=$('about').querySelector('span');
   if(about.textContent!==infoLine)about.textContent=infoLine;
   const left=row.seconds-s.t+sum(future,'seconds');
-  setText('eta',clockText(left/s.rate));
+  setText('eta',clockText(left/s.rate/flightTools.factor()));
   setText('left',rangeText(row.km*(1-s.frame.travelled)+sum(future,'km')));
   setText('next',(leg+1)+'/'+plan.selected.length+'　'+row.laneId+' · '+(row.bypassed?'旁路':row.incident||row.congestion)+' · '+row.driveName);
   setText('elapsed',clockText(Math.floor(total-left))+' / '+clockText(total));
@@ -376,14 +382,17 @@ const mission=(()=>{
    if(m?.type==='course-plan'){
     plan=m;committing=false;pending=false;document.body.removeAttribute('inert');document.body.classList.remove('connecting');
     if(!demo){closeMenu();render()}
+    else if(new URLSearchParams(location.search).has('wormPreview'))flightTools.preview();
    }
    if(m?.type==='course-frame'&&locked()){
     if(plan.fleet){
      // A paused order is still polled. Wake up only for a changed snapshot.
-     if(!m.playing&&s.paused&&leg===m.leg&&s.t===m.elapsed&&s.rate===m.rate&&
+     if(flightTools.away&&!m.playing&&leg===m.leg&&s.t===m.elapsed)return;
+     if(flightTools.away)flightTools.reset();
+     if(!m.playing&&s.paused&&leg===m.leg&&s.t===m.elapsed&&s.rate===m.rate&&s.throttle===m.throttle&&
        fleetState===m.fleetState&&fleetWait===m.wait&&fleetRoad?.until===m.road?.until&&
        fleetRoad?.risk===m.road?.risk&&fleetRoad?.label===m.road?.label)return;
-     fleetState=m.fleetState;fleetWait=m.wait;fleetRoad=m.road;
+     s.throttle=m.throttle;fleetState=m.fleetState;fleetWait=m.wait;fleetRoad=m.road;
     }
     if(leg!==m.leg)showLeg(m.leg);
     s.rate=m.rate;finished=m.arrived;s.paused=!m.playing;s.t=m.elapsed;
@@ -395,6 +404,9 @@ const mission=(()=>{
  return {connect,render,editor,choose,classic,confirmStart,timeline,nextLeg,hud:hudInfo,close:classicExit,
   get official(){return !!info?.official},get locked(){return locked()},
   get fleet(){return !!plan?.fleet},
+  get road(){return fleetRoad},
+  get pilot(){return !!plan?.pilot},
+  throttle:value=>send('course-throttle',{value}),
   bypass:()=>send('course-bypass',{leg,laneId:get().laneId}),
   rate:rate=>send('course-rate',{rate}),toggle:()=>send('course-toggle'),
   setPace:pace=>update({pace}),reset:()=>update({pace:1,drive:0,variant:0,rate:1,overrides:[]})};

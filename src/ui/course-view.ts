@@ -2,7 +2,7 @@ import { courseRates, drives, hostId, journey, profileOf, speedTable, upcomingLa
 import { commander, validTrip } from "../core/itinerary.ts";
 import { interval } from "../core/traffic";
 import { fleetCourse, fleetPosition, fleetTraffic } from "../core/fleet-guidance";
-import { locationName, type Trip } from "../core/operations";
+import { canSteer, thrustSettings, locationName, type Trip } from "../core/operations";
 import { loadAccount } from "../core/account.ts";
 import { owner } from "../core/captain.ts";
 import { loadNavigation } from "../core/navigation.ts";
@@ -33,16 +33,16 @@ export const localCatalogue = () => [
 export interface FleetGuide {
   trip:()=>Trip|undefined;
   clock:()=>number;
-  control:(op:"pause"|"resume"|"speed",rate?:number)=>Promise<void>;
+  control:(op:"pause"|"resume"|"speed"|"throttle",rate?:number)=>Promise<void>;
 }
-export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide) {
+export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide, wormPreview=false) {
   const account=owner(), origin=initial[0];
   const dialog=document.createElement("dialog");
   dialog.className="course-window";
   dialog.setAttribute("aria-label",fleet?"私舰导航":controller?"正式航行导航":"模拟导航");
   const frame=document.createElement("iframe");
   frame.title=dialog.ariaLabel!;
-  frame.src="/navigation/index.html?course=1";
+  frame.src="/navigation/index.html?course=1"+(demo&&wormPreview?"&wormPreview=1":"");
   dialog.append(frame);
   document.body.append(dialog);
   const send=(data:object)=>frame.contentWindow?.postMessage(data,location.origin);
@@ -64,9 +64,9 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
     const now=fleet.clock(),f=fleetPosition(j,now);
     const key=f.leg+"/"+Math.floor(now/interval);
     if(roadKey!==key){road=fleetTraffic(j,f.leg,now);roadKey=key}
-    const stationary=f.playing?"":[key,f.seconds,f.rate,f.state,f.left].join("/");
+    const stationary=f.playing?"":[key,f.seconds,f.rate,j.throttle,f.state,f.left].join("/");
     if(!stationary||stationary!==lastStationary){
-      send({type:"course-frame",leg:f.leg,elapsed:f.seconds,playing:f.playing,rate:f.rate,fleetState:f.state,wait:f.left,road});
+      send({type:"course-frame",leg:f.leg,elapsed:f.seconds,playing:f.playing,rate:f.rate,throttle:j.throttle??0,fleetState:f.state,wait:f.left,road});
       lastStationary=stationary;
     }
     fleetTimer=window.setTimeout(syncFleet,f.playing?50:500);
@@ -76,7 +76,7 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
   const publish=()=>{
     if(fleet && fleetTrip){
       const p=fleetPosition(fleetTrip,fleet.clock());
-      send({type:"course-plan",fleet:true,profile:{...profile,rate:p.rate},path,variants:[fleetLegs],selected:fleetLegs,
+      send({type:"course-plan",fleet:true,pilot:canSteer(fleetTrip),profile:{...profile,rate:p.rate},path,variants:[fleetLegs],selected:fleetLegs,
         locked:true,live:{leg:p.leg,elapsed:p.seconds,playing:p.playing}});
       lastStationary="";
       syncFleet();
@@ -140,6 +140,7 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
       const f=fleetPosition(j,fleet.clock());
       if(f.state!=="paused"&&f.state!=="running")return;
       if(msg.type==="course-toggle")void fleet.control(f.playing?"pause":"resume").then(syncFleet);
+      if(msg.type==="course-throttle"&&canSteer(j)&&thrustSettings.includes(msg.value))void fleet.control("throttle",msg.value).then(syncFleet);
       if(msg.type==="course-rate"&&courseRates.includes(msg.rate))void fleet.control("speed",msg.rate).then(syncFleet);
     } else if(controller && locked && !finished && !pending){
       if(msg.type==="course-bypass"||msg.type==="course-lane"){

@@ -45,6 +45,7 @@ function option(key,title,values,min,max){
  if(a.type==='checkbox')a.checked=cfg[key];else a.value=cfg[key];
  a.oninput=()=>{
   cfg[key]=a.type==='checkbox'?a.checked:typeof defaults[key]==='number'?+a.value:a.value;
+  if(key==='policy')flightTools.setTransit();
   if(key==='auto'&&!cfg.auto){s.lock=s.mode?cam.z:fit().z*2.4;cfg.locked=s.lock/fit().z}
   if(!s.active&&['cinema','pace','policy','units'].includes(key)) {
     if(s.scene===4)mission.setPace(cfg.pace);else build(s.scene,s.r.index);
@@ -55,12 +56,13 @@ function option(key,title,values,min,max){
 }
 function preferences(){
  const items=[option('auto','智能缩放'),option('tiltLock','锁定倾角'),option('angle','巡航倾角',null,0,65),option('anchor','舰位高低',null,45,78)];
+ items.push(...flightTools.wormOptions());
  if(!mission.fleet)items.push(...traffic.settings());
  if(!s.active)items.push(option('pace','航行节奏',paceNames),option('cinema','动画时长',['简短','标准','沉浸']));
  items.push(option('quality','画面质量',{auto:'自适应',low:'低',medium:'中',high:'高',ultra:'极高'}),option('cap','帧率上限',{30:'30',60:'60',90:'90',120:'120'}),option('units','距离单位',{auto:'自动',km:'公里',au:'天文单位',ly:'光年'}));
- items.push(option('policy','特殊动画',{smart:'智能播放',full:'完整播放',skip:'跳过动画'}),option('show','穿越视角',{flow:'连续过渡',map:'星图内',theater:'全屏穿越'}),option('notice','自由浏览时',{ask:'提前询问',auto:'自动观看',notify:'仅提醒',off:'忽略'}),option('effects','穿越与引擎特效'),
+ items.push(option('policy','特殊动画',{smart:'智能播放',full:'完整播放',skip:'跳过动画 · 虫洞快掠'}),option('show','穿越视角',{flow:'连续过渡',map:'星图内',theater:'全屏穿越'}),option('notice','自由浏览时',{ask:'提前询问',auto:'自动观看',notify:'仅提醒',off:'忽略'}),option('effects','穿越与引擎特效'),
   choice('恢复默认设置','重置镜头、图层、节奏和动效',false,()=>{
-   traffic.reset();Object.assign(cfg,defaults);s.bias=1;s.lock=fit().z*2.4;persist();
+   traffic.reset();Object.assign(cfg,defaults);flightTools.setWorm('original');s.bias=1;s.lock=fit().z*2.4;persist();
    if(!s.active){if(s.scene===4)mission.reset();else build(s.scene,s.r.index)}changeMode(s.active?1:0);toast('已恢复默认设置');
   }),choice('导航说明与数据来源','太阳系与近邻星图',false,about));
  menu('prefs','导航设置',items);
@@ -81,7 +83,7 @@ function build(id=0,index=0){
  if(id===4)return mission.render();
  mission.classic();
  s.scene=id;const scene=scenes[id];s.routes=scene.routes.map((r,j)=>route(id,j,cfg.pace,cfg.cinema));
- s.t=0;s.r=s.routes[index];s.rate=1;s.seen=false;s.returnTo=null;
+ s.t=0;s.r=s.routes[index];s.rate=1;s.seen=false;s.returnTo=null;flightTools.setTransit();
  const [a,b]=scene.name.split(' → ');$('startName').textContent=a;$('endName').textContent=b;
  $('count').textContent=s.routes.length+' 条可选航线';$('paceName').textContent=paceNames[cfg.pace];
  $('routes').replaceChildren(...s.routes.map((r,j)=>{
@@ -118,6 +120,7 @@ function changeLayout(){
  $('instruction').hidden=$('flight').hidden=!s.active;
 }
 function start(preview=false){
+ flightTools.reset();
  traffic.resetDemo();
  if(s.scene===4 && !preview && mission.official)return mission.confirmStart();
  s.active=true;s.preview=preview;s.t=0;s.paused=preview;s.seen=false;s.returnTo=null;if(s.scene!==4)s.rate=1;s.lastMode=1;
@@ -126,6 +129,7 @@ function start(preview=false){
 }
 function exit(){
  if(mission.locked)return mission.close();
+ flightTools.reset();
  traffic.resetDemo();
  s.active=false;s.paused=true;s.immersive=false;s.collapsed=false;s.t=0;s.returnTo=null;s.seen=false;
  $('event').hidden=true;$('toast').hidden=true;changeLayout();closeMenu();build(s.scene,s.r.index);
@@ -133,14 +137,16 @@ function exit(){
 function sync(){
  s.t=clamp(s.t,0,s.r.total);
  if(s.t>=s.r.total-1e-7){s.paused=true;s.t=s.r.total}
- s.frame=frame(s.r,s.t);hud()
+ s.frame=frame(s.r,s.t);flightTools.position();hud()
 }
 function jump(t){
+ if(flightTools.away)return;
  s.t=t;s.seen=false;s.returnTo=null;$('event').hidden=true;
  sync();if(s.mode!==4)draw(s.frame,0,true)
 }
 function playPause(){
  refresh();
+ if(flightTools.toggle())return;
  if(mission.locked)return mission.toggle();
  if(s.t===s.r.total){
   if(s.scene===4&&mission.nextLeg()){last=performance.now();return}
@@ -155,12 +161,13 @@ function hud(){
  const finished=s.t>=s.r.total;
  setText('status',s.active?(finished?'已抵达':s.preview?'航线预览':s.paused?'已暂停':s.frame.label):'航线规划');
  if(!s.active)return;
- const r=s.r,f=s.frame,rem=remaining(r,s.t,s.rate,cfg.policy),t=s.t;
+ const r=s.r,f=s.frame,rem=remaining(r,s.t,s.rate*flightTools.factor(),cfg.policy),t=s.t;
  setText('eta',clockText(rem));setText('left',rangeText(r.km*(1-f.travelled)));
  const after=frame(r,Math.min(t+.005,r.total));
  const speed=Math.max(0,(after.travelled-f.travelled)*r.km/Math.max(1e-8,(after.elapsedDays-f.elapsedDays)*86400));
  setText('speedTitle',f.fx?'等效航速':'模拟航速');
- setText('speed',finished?'0 km/s':speed>29979?(speed/299792.458).toFixed(3)+' c':speed.toFixed(1)+' km/s');
+ const actual=speed*flightTools.factor();
+ setText('speed',finished?'0 km/s':actual>29979?(actual/299792.458).toFixed(3)+' c':actual.toFixed(1)+' km/s');
  setText('elapsed',clockText(Math.floor(t))+' / '+clockText(r.total));setText('rate',s.rate+'×');
  $('seek').value=Math.round(10000*t/r.total);$('seek').style.setProperty('--prog',t/r.total*100+'%');
  const iconName=finished?'replay':s.paused?'play':'pause';
@@ -170,12 +177,14 @@ function hud(){
  if($('maneuver').dataset.name!==turn){$('maneuver').innerHTML=icon(turn);$('maneuver').dataset.name=turn}
  setText('next',r.lane+'　·　'+Math.floor(s.t/r.total*100)+'%');
  setText('now',finished?'已抵达'+scenes[s.scene].name.split(' → ')[1]:f.label);
- setText('cue',finished?'试航结束 · 可重放任意航段':clockText(duration(f.p,s.rate,cfg.policy)*(1-f.q))+' 后　'+f.next);
+ setText('cue',finished?'试航结束 · 可重放任意航段':clockText(duration(f.p,s.rate*flightTools.factor(),cfg.policy)*(1-f.q))+' 后　'+f.next);
  $('skip').disabled=finished;
  if(s.scene===4)mission.hud();
  traffic.update(f);
+ flightTools.hud();
 }
 function steps(){
+ if(flightTools.away)return $('detour').click();
  if(s.scene===4)return mission.timeline();
  menu('steps',s.preview?'预览航段':'试航时间轴',[
  note(scenes[s.scene].name+'　·　'+rangeText(s.r.km)+'\n'+s.r.lane+'　·　预计消耗 '+s.r.fuel+' kg'),
@@ -201,7 +210,8 @@ function checkEvent(){
   if(s.mode!==4||cfg.notice==='off')$('event').hidden=true;
   return;
  }
- const until=remaining(s.r,s.t,s.rate,cfg.policy)-remaining(s.r,p.t,s.rate,cfg.policy);
+ const rate=s.rate*flightTools.factor();
+ const until=remaining(s.r,s.t,rate,cfg.policy)-remaining(s.r,p.t,rate,cfg.policy);
  if(until>5)return;
  s.seen=true;
  if(cfg.notice==='auto'){watch();return}
@@ -223,6 +233,7 @@ function pickBody(b){
  $('hideBody').onclick=closeMenu;$('resetMap').onclick=()=>{closeMenu();changeMode(0)}
 }
 function tap(x,y){
+ if(flightTools.pick(x,y))return;
  const pt={x,y};
  for(const h of hitRoutes)if(h.w&&Math.abs(x-h.x)<h.w/2&&Math.abs(y-h.y)<15)return selectRoute(h.index);
  const b=hitBodies.findLast(b=>dist(b,pt)<Math.max(b.r,10));
@@ -267,7 +278,7 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#setting
 window.onkeydown=e=>{
  if(e.key==='Escape'){e.preventDefault();if(opened||!$('bodyInfo').hidden)closeMenu();else if(s.immersive)$('restore').click();else if(s.active)exit();else if(s.mode)changeMode(0);else $('toChart').click();return}
  if(e.target.matches('select,input:not(#seek)'))return;
- if(e.code==='Space'&&s.active){e.preventDefault();playPause()}
+ if(e.code==='Space'&&s.active&&!e.target.closest('button')){e.preventDefault();playPause()}
  if(['KeyQ','KeyE'].includes(e.code)){changeMode(4);cam.a=wrap(cam.a+(e.code==='KeyQ'?-1:1)*5*rad)}
  if(e.code==='KeyI')$('wide').click();if(e.code==='KeyF')locate();
  if(e.key==='+'||e.key==='=')zoom(1.45);if(e.key==='-')zoom(1/1.45);
@@ -288,8 +299,9 @@ function tick(ms){
  if(ms-paintedAt<(s.active&&!s.paused?1000/cfg.cap-1:29)){refresh();return}
  paintedAt=ms;const dt=Math.max(0,(ms-last)/1000);last=ms;
  if(!s.paused)time+=Math.min(.12,dt);
- if(s.active&&!s.paused&&!mission.locked){
-  s.t=advance(s.r,s.t,dt,s.rate,cfg.policy);sync();checkEvent();if(s.scene===4 && s.paused)mission.nextLeg();
+ if(s.active&&!s.paused&&flightTools.away)flightTools.advance(dt);
+ else if(s.active&&!s.paused&&!mission.locked){
+  s.t=advance(s.r,s.t,dt,s.rate*flightTools.factor(),cfg.policy);sync();checkEvent();if(s.scene===4 && s.paused)mission.nextLeg();
  }
  const easing=draw(s.frame,Math.min(.18,dt));
  if(!s.paused||easing)refresh();else sleeping=true;

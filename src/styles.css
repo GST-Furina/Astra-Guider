@@ -1709,29 +1709,39 @@ main[data-page="route"] #stage {
 }
 
 #map path.r.cruise {
-  stroke: var(--go);
+  stroke: #70caff;
   stroke-width: 2.5;
   stroke-dasharray: none;
   fill: none;
 }
 
 #map path.r.fold {
-  stroke: var(--fold);
+  stroke: #81eeff;
   stroke-width: 2.5;
   stroke-dasharray: 4 5;
   fill: none;
 }
 
 #map path.r.wormhole {
-  stroke: var(--warp);
+  stroke: #bc94ff;
   stroke-width: 3;
   stroke-dasharray: none;
   fill: none;
 }
 
 #map .plan.dim {
-  opacity: 0.24;
+  opacity: 0.54;
 }
+#map .plan.dim.flying { opacity: .09 }
+#map .plan.sel path.r[data-risk="0"] { stroke:#4ee2ac }
+#map .plan.sel path.r[data-risk="1"] { stroke:#ffce5a }
+#map .plan.sel path.r[data-risk="2"] { stroke:#ff6579 }
+#map .lane-arrows {pointer-events:none;stroke:white;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#map .plan.sel path.r.wormhole {stroke-width:7;filter:drop-shadow(0 0 5px #aa6afead)}
+#map .plan.sel.flying path.r:not(.traveled) {stroke-width:6}
+#map .rapid .fx-worm-slide-line {stroke:#281840;stroke-width:8}
+#map .rapid .fx-worm-slide-streaks {stroke:#ce9fff;stroke-width:5;opacity:1;stroke-dasharray:24 6;animation:none}
+#map .worm-runner {pointer-events:none;filter:drop-shadow(0 0 5px #be85ff)}
 
 #map .plan.dim path.r {
   stroke-width: 1.6;
@@ -2391,7 +2401,7 @@ main[data-page="home"]:not(.ag-route-return) #map-legend {
 
 #map .fx-worm-slide-streaks {
   fill: none;
-  stroke: var(--warp);
+  stroke: #b88aff;
   stroke-width: 1;
   stroke-linecap: round;
   stroke-dasharray: 26 34;

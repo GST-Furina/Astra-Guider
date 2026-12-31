@@ -1,0 +1,8 @@
+html[data-astra-pointer] body,html[data-astra-pointer] body * {cursor:var(--pointer-normal)!important}
+html[data-astra-pointer] body :is(button,a,summary,select,[role=button],[data-action],input[type=checkbox],input[type=range],.r-hit,.map-star),
+html[data-astra-pointer] body :is(button,a,[role=button],[data-action]) *{cursor:var(--pointer-action)!important}
+html[data-astra-pointer] body :is(textarea,input:not([type=checkbox],[type=radio],[type=range],[type=file]),[contenteditable=true]){cursor:text!important}
+html[data-astra-pointer] body :is(.opsh,.opsh strong,.opsh span,#island-toggle,#island-toggle *,#map.dragging,canvas[style*="grabbing"]),
+html[data-astra-pointer] body :is(.is-moving,.is-moving *){cursor:var(--pointer-drag)!important}
+html[data-astra-pointer] body :disabled{cursor:not-allowed!important}
+[data-astra-near]{outline:1px solid rgb(160 225 255 / var(--near-edge));outline-offset:1px;box-shadow:inset 0 0 16px rgba(98,193,255,var(--near-fill)),0 0 15px rgba(98,198,255,var(--near-fill))!important}

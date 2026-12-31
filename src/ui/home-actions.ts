@@ -189,11 +189,8 @@ export function homeActions() {
     "设置",
     "Settings",
     "Settings",
-    () => {
-      page("me")();
-      node("unit").focus();
-    },
-    "主题 theme",
+    () => document.dispatchEvent(new Event("astra:settings")),
+    "系统设置 鼠标 光标 动效 齿轮 主题 穿越 theme cursor settings",
   );
   add("projection", "切换投影", "Projection", "Orbit", click("projection"));
   if (!node("restore-view").hidden)
@@ -275,7 +272,7 @@ export function homeActions() {
   return items;
 }
 export function runAction(id: string) {
-  if (document.querySelector("dialog[open]") && !["orders","saved","lang"].includes(id)) return;
+  if (document.querySelector("dialog[open]") && !["orders","saved","lang","settings"].includes(id)) return;
   if (!node("home").classList.contains("on") && ["map","explore","projection","restore","immerse"].includes(id))
     document.querySelector<HTMLButtonElement>('[data-p="home"]')?.click();
   homeActions()
