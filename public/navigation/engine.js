@@ -171,7 +171,7 @@ function phase(r,t){return r.parts.find(p=>p.until>t+1e-9)||r.parts.at(-1)}
 function duration(p,rate,policy){
  if(p.type==='move')return p.duration/rate;
  // Fast passage has a short, readable map transit even at high playback rates.
- if(p.type==='worm'&&p.rapid)return .56;
+ if(p.rapid)return p.type==='worm'?5.81:1.92;
  if(p.audition)return p.duration;
  if(policy==='skip')return 0;
  if(policy==='full')return p.duration;
@@ -191,9 +191,12 @@ function advance(r,t,dt,rate,policy){
 }
 function frame(r,t){
  const p=phase(r,t),q=clamp((t-p.t)/p.duration),fx=p.type!=='move',worm=p.type==='worm';
- const u=fx?(worm&&p.rapid?blend(.12,.88,q):slideEase((q-.23)/.54)):p.motion(q);
+ const time=q*(worm?5.81:1.92);
+ const u=fx?(p.rapid?(worm?blend(4.09,5.01,time):time<.95?0:1):slideEase((q-.23)/.54)):p.motion(q);
  const f=mix(p.from,p.end,u),ship=r.at(f),i=r.parts.indexOf(p);
- const label=t>=r.total?'已抵达':!fx?p.label:(worm?
+ const label=t>=r.total?'已抵达':!fx?p.label:p.rapid?(worm?
+  time<.84?'等待放行':time<1.67?'引力捕获':time<3.32?'航道点亮':time<4.09?'原地加速':time<5.01?'星图快掠':'出口稳定':
+  time<.95?'空间压缩':time<1.31?'快速跃迁':'远端重现'):(worm?
    q<.12?'引力捕获':q<.23?'进入游隙':q<.77?'穿越黑洞':q<.9?'出口浮现':'恢复航向':
    q<.23?'折跃蓄能':q<.77?'空间折跃':'航向稳定');
  // More visual space and playback time for the final approach. Both mappings
@@ -202,7 +205,8 @@ function frame(r,t){
  const elapsedDays=r.days*(r.scene===0?1-(1-fraction)**1.7:r.scene===2?1-(1-fraction)**3:fraction);
  const travelled=r.scene===0?1-(1-f)**3:r.scene===2?1-(1-f)**4:f;
  const segmentName=r.scene===2&&label==='驶向太阳系'&&r.km*(1-travelled)<120*AU?'进入太阳系':label;
- return {p,q,fx,worm,f,ship,label:segmentName,i,elapsedDays,travelled,next:r.parts[i+1]?.label||'抵达目的地'};
+ const drive=worm&&p.rapid?blend(3.32,4.09,time)*(1-blend(5.01,5.63,time)):0;
+ return {p,q,fx,worm,f,ship,label:segmentName,i,elapsedDays,travelled,time,drive,next:r.parts[i+1]?.label||'抵达目的地'};
 }
 // Schematic circular orbit. Phase zero is the planned encounter, not a measured ephemeris.
 function satellite(r,f){

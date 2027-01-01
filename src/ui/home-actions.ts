@@ -1,3 +1,4 @@
+import { findCommands, preference } from "./settings-search.ts";
 import { owner } from "../core/captain";
 import { loadNavigation } from "../core/navigation";
 import { peekOperations, currentOfficial } from "../core/operations-db";
@@ -125,6 +126,7 @@ export function homeActions() {
       );
   add("solar", "太阳系近景", "Solar System", "Orbit", click("open-solar"), "行星 卫星 试航 solar moons planets");
   add("map", "星图", "Map", "Orbit", click("overview"), "全图 overview");
+  add("home","首页","Home page","House",page("home"),"主页 返回首页 主界面 起始页 home screen");
   add(
     "route",
     "导航",
@@ -182,7 +184,7 @@ export function homeActions() {
     click("wallet-open"),
     "舰长卡 captain",
   );
-  add("lang", "切换语言", "Language", "Translate", click("lang"), "English 中文");
+  add("lang", "切换语言", "Language", "Translate", () => document.dispatchEvent(new Event("astra:language-settings")), "English 中文");
   add("rank", "探索的时光", "Explore log", "Globe", page("rank"), "扫星榜 抵达 足迹 exploration timeline ranks");
   add(
     "settings",
@@ -190,7 +192,7 @@ export function homeActions() {
     "Settings",
     "Settings",
     () => document.dispatchEvent(new Event("astra:settings")),
-    "系统设置 鼠标 光标 动效 齿轮 主题 穿越 theme cursor settings",
+    "系统设置 齿轮 偏好设置 preferences settings",
   );
   add("projection", "切换投影", "Projection", "Orbit", click("projection"));
   if (!node("restore-view").hidden)
@@ -272,6 +274,8 @@ export function homeActions() {
   return items;
 }
 export function runAction(id: string) {
+  const setting=preference(id);
+  if(setting){setting.run();return}
   if (document.querySelector("dialog[open]") && !["orders","saved","lang","settings"].includes(id)) return;
   if (!node("home").classList.contains("on") && ["map","explore","projection","restore","immerse"].includes(id))
     document.querySelector<HTMLButtonElement>('[data-p="home"]')?.click();
@@ -281,19 +285,9 @@ export function runAction(id: string) {
 }
 export function matches(q: string) {
   const key = q.trim().toLowerCase();
-  return homeActions()
-    .filter((a) =>
-      key
-        ? [a.zh, a.en, a.aliases].some((v) => v.toLowerCase().includes(key))
-        : ["orders", "ops", "settings", "fleet", "wallet", "lang"].includes(
-            a.id,
-          ),
-    )
-    .sort(
-      (a, b) =>
-        Number([b.zh, b.en].some((v) => v.toLowerCase() === key)) -
-        Number([a.zh, a.en].some((v) => v.toLowerCase() === key)),
-    );
+  const actions=homeActions();
+  return key?findCommands(q,actions):
+    actions.filter(a=>["home","orders","ops","settings","fleet","wallet","lang"].includes(a.id));
 }
 export const defaults = [
   "map",

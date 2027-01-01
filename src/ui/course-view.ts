@@ -8,6 +8,8 @@ import { owner } from "../core/captain.ts";
 import { loadNavigation } from "../core/navigation.ts";
 import { targetsFor } from "../data/systems.ts";
 import { radiusKm, moonById } from "../data/solar.ts";
+import { getActiveShip } from "./ships.ts";
+import { spriteOf } from "../data/ships.ts";
 
 export type LiveCourse = {
   launch:(path:string[],profile:Profile)=>Promise<string | undefined>;
@@ -35,14 +37,14 @@ export interface FleetGuide {
   clock:()=>number;
   control:(op:"pause"|"resume"|"speed"|"throttle",rate?:number)=>Promise<void>;
 }
-export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide, wormPreview=false) {
+export function openCourse(initial:string[], controller?:LiveCourse, demo=false, fleet?:FleetGuide, wormPreview:boolean|"fold"=false) {
   const account=owner(), origin=initial[0];
   const dialog=document.createElement("dialog");
   dialog.className="course-window";
   dialog.setAttribute("aria-label",fleet?"私舰导航":controller?"正式航行导航":"模拟导航");
   const frame=document.createElement("iframe");
   frame.title=dialog.ariaLabel!;
-  frame.src="/navigation/index.html?course=1"+(demo&&wormPreview?"&wormPreview=1":"");
+  frame.src="/navigation/index.html?course=1"+(demo&&wormPreview?"&wormPreview="+(wormPreview==="fold"?"fold":"1"):"");
   dialog.append(frame);
   document.body.append(dialog);
   const send=(data:object)=>frame.contentWindow?.postMessage(data,location.origin);
@@ -119,6 +121,7 @@ export function openCourse(initial:string[], controller?:LiveCourse, demo=false,
         list.push({id,name:locationName(id),host:id,kind:"sun",radius:0,period:undefined});
       }
       send({type:"course-init",list,drives,official:!!controller,fleet:!!fleet,demo,
+        marker:spriteOf(getActiveShip().id,"idle"),
         captain:commander(loadAccount()),key:profileKey()});
       publish();
       if(finalFrame)send(finalFrame);

@@ -5,4 +5,21 @@ html[data-astra-pointer] body :is(textarea,input:not([type=checkbox],[type=radio
 html[data-astra-pointer] body :is(.opsh,.opsh strong,.opsh span,#island-toggle,#island-toggle *,#map.dragging,canvas[style*="grabbing"]),
 html[data-astra-pointer] body :is(.is-moving,.is-moving *){cursor:var(--pointer-drag)!important}
 html[data-astra-pointer] body :disabled{cursor:not-allowed!important}
-[data-astra-near]{outline:1px solid rgb(160 225 255 / var(--near-edge));outline-offset:1px;box-shadow:inset 0 0 16px rgba(98,193,255,var(--near-fill)),0 0 15px rgba(98,198,255,var(--near-fill))!important}
+/* Gradients are painted in the element's own background, behind its content.
+   No viewport overlay, blending or filtering of text, route ink or stars. */
+html[data-local-light] :is([data-astra-near],[data-lit-surface]){
+ --spot-a:calc(var(--light-alpha) * var(--near-weight));
+ --spot-w:var(--light-radius);
+ --local-spot:radial-gradient(ellipse var(--spot-w) calc(var(--spot-w) * .68) at var(--near-x) var(--near-y),
+   rgb(var(--light-rgb) / var(--spot-a)),
+   rgb(var(--light-rgb) / calc(var(--spot-a) * .54)) var(--light-knee),
+   rgb(var(--light-rgb) / calc(var(--spot-a) * .12)) 80%,transparent);
+}
+html[data-local-light] [data-astra-near]{--spot-w:calc(var(--light-radius) * .84)}
+html[data-local-light] :is([data-astra-near]:not(.ag-slot,:focus-visible),[data-lit-surface]):not([data-prism]){
+ background-image:var(--local-spot)!important;background-origin:border-box;
+}
+html[data-local-light] main section.on .box[data-lit-surface]{
+ background:var(--local-spot) border-box,var(--glass)!important;
+}
+html[data-local-light] [data-astra-near].ag-slot img{filter:drop-shadow(0 0 7px rgb(145 228 255 / var(--spot-a)))}

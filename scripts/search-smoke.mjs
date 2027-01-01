@@ -1,3 +1,4 @@
+import { switchLanguage } from "./settings-smoke.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 
 export async function searchSmoke(page, cdp, session, check) {
@@ -91,11 +92,11 @@ export async function searchSmoke(page, cdp, session, check) {
   await page.click(".route-notice button");
   check("确认后模拟目标为木卫二",await page.eval("document.querySelector('#sub').value==='europa'"));
   await page.click('[data-p="home"]');
-  await page.click("#lang");
+  await page.eval(`(${switchLanguage})("en")`);
   await query("Europa");
   await page.click(".inspect-object");
   await shot("europa-en");
-  await page.click("#lang");
+  await page.eval(`(${switchLanguage})("zh")`);
   await page.load(url);
   await page.waitFor("document.querySelector('#sky')?.dataset.ready==='1'");
   await query("");

@@ -223,14 +223,16 @@ export function initSearchBar(): void {
       row.dataset.command = a.id;
       const launch = button("", () => {
         const run = () => { close(); runAction(a.id); };
-        if (["orders","saved","lang","settings"].includes(a.id)) run();
+        if (["orders","saved","lang","settings"].includes(a.id)||a.id.startsWith("pref-")) run();
         else navigateFromIsland(run);
       }, "inspect-object");
-      launch.append(text("strong", label(a.zh,a.en)), text("small",label(a.en,a.zh)));
+      const group="group" in a?(a.group==="system"?l("设置","Settings"):l("导航设置","Navigation"))+" · ":"";
+      launch.append(text("strong", label(a.zh,a.en)), text("small",group+label(a.en,a.zh)));
       row.append(launch);
       links.append(row);
     }
-    if(!q && !savedOnly && !saved.length)head.after(links);
+    if((!q && !savedOnly && !saved.length)||q&&actions.length&&
+      (actions[0].id.startsWith("pref-")||actions[0].zh===q||actions[0].en.toLowerCase()===q.toLowerCase()&&q.toLowerCase()!=="home"))head.after(links);
     else pane.append(links);
     highlight();
   }
@@ -238,7 +240,7 @@ export function initSearchBar(): void {
     input.focus();input.value="";savedOnly=true;list();
   });
   function refresh() {
-    input.placeholder = l("搜索天体或母港", "Search stars or HOME");
+    input.placeholder = l("搜索天体、功能或设置", "Search stars, tools or settings");
     input.setAttribute("aria-label", input.placeholder);
     dismiss.setAttribute("aria-label", l("关闭搜索", "Close search"));
     if (!pane.hidden) selected ? detail(selected, false) : list();

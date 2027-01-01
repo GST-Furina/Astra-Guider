@@ -57,11 +57,11 @@ img.ag-flight-surface {width:30px;height:30px;background:#173650;border:0;box-sh
 html[data-motion=normal] :is(.pick,.wallet-card,.ship-card,.palettes button,.bridge-link,.bridge-card,#harbor button).ag-lit:not(#stage *) {
   position:relative;
 }
-html[data-motion=normal] :is(.pick,.wallet-card,.ship-card,.palettes button,.bridge-link,.bridge-card,#harbor button).ag-lit:not(#stage *)::after {
+html[data-motion=normal][data-local-light] :is(.pick,.wallet-card,.ship-card,.palettes button,.bridge-link,.bridge-card,#harbor button).ag-lit:not(#stage *)::after {
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   opacity:var(--shine);
-  background:radial-gradient(110px 60px at var(--glint-x) var(--glint-y),#93ddff50,transparent);
-  box-shadow:inset 0 1px 1px #ffffffa0,inset 0 0 0 1px #7dcfff55;
+  mask-image:radial-gradient(var(--light-radius) at var(--glint-x) var(--glint-y),black,transparent);
+  box-shadow:inset 0 0 0 1px rgb(var(--light-rgb) / calc(3 * var(--light-alpha)));
 }
 #orbit-folder .ag-arc {
   position:absolute;inset:-1px;border-radius:inherit;

@@ -49,7 +49,6 @@ export function initMapShell(): void {
     } else wake();
   }
   const titles = [
-    ["[data-action=lang]", "English", "中文"],
 
     ["[data-action=wallet-open]", "钱包", "Wallet"],
     ["#profile-link", "我的", "Profile"],

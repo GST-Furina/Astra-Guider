@@ -41,13 +41,121 @@ dialog#route-weather {width:min(414px,92vw);max-height:min(75vh,650px);margin:au
 #guidance-settings input[type=range] { width:clamp(90px,24vw,145px) }
 #guidance-settings p { margin:12px 0;color:var(--mute);font-size:12px;line-height:1.75 }
 #guidance-settings strong { font-size:18px; }
+#guidance-settings fieldset {margin:12px 0;border:1px solid var(--line);border-radius:14px;min-width:0;padding:8px 12px}
+#guidance-settings fieldset small {color:var(--mute);font:12px/1.45 system-ui}
+#guidance-settings legend {font-size:13px;padding:0 6px}
+#flight-hud .hud-head {flex-wrap:wrap;gap:5px}
+#flight-hud .hud-head button {white-space:nowrap}
+#stage:not([data-pilot-view]) #pilot-play {display:none}
+html:not([data-wall]) body main[data-page=route] #stage[data-pilot-view] {background:#050b19}
+html:not([data-wall]) #stage[data-pilot-view] #sky {visibility:visible;opacity:.83}
+html:not([data-wall]) #stage[data-pilot-view] #dust {visibility:hidden}
+html:not([data-wall]) #stage[data-pilot-view] #system-view {background:#0a12245e}
+html:not([data-wall]) #stage[data-pilot-view] #system-map .sys-orbit {stroke:#afdbff77}
+html:not([data-wall]) #stage[data-pilot-view] #system-map .sys-body:not(.target,.fiction) {fill:#d8edff}
+html:not([data-wall]) #stage[data-pilot-view] :is(#map .map-label,#system-map .sys-label) {fill:#eefbff;stroke:#05112a;stroke-width:3px;paint-order:stroke}
+#system-map .sys-lane {fill:none;pointer-events:none;stroke-linecap:round}
+#system-map .sys-lane path:nth-child(1) {stroke:#4686b9;stroke-width:3;opacity:.5}
+#system-map .sys-lane path:nth-child(2) {stroke:#53bae9;stroke-width:6}
+#system-map .sys-lane path:nth-child(3) {stroke:white;stroke-width:2;stroke-linejoin:round}
+#stage[data-pilot-view] #map .plan.sel.flying path.r:not(.traveled) {stroke-width:8}
+#stage[data-pilot-view] #map #ship-art {filter:drop-shadow(0 0 5px #74daff99)}
+html[data-motion=off] #system-view {transition:none}
+#flight-hud #hud-pilot {color:var(--go);background:var(--tint);border:1px solid var(--line)}
+#stage[data-pilot-view] #pilot-play {background:#a7e7ff;color:#0b2139;font-weight:650;min-width:56px}
+main[data-page=route]:has(#stage[data-pilot-view]) #route-panel,
+#stage[data-pilot-view] :is(#fit,#system-back,.plan.dim,.map-direct,.r.direct) {display:none!important}
+body main[data-page=route] #stage[data-pilot-view] #flight-hud {
+ left:50%;right:auto;bottom:18px;transform:translateX(-50%);width:min(560px,calc(100% - 42px));
+ border-radius:24px;box-sizing:border-box;padding:12px 18px;backdrop-filter:blur(26px) saturate(150%);
+ background:color-mix(in srgb,var(--panel) 83%,transparent);
+ box-shadow:0 10px 28px #00173133,inset 0 1px 1px #eefaff55;
+}
+#stage[data-pilot-view] #flight-hud .hud-row {gap:8px}
+#stage[data-pilot-view] #flight-hud .hud-head {gap:8px}
+#stage[data-pilot-view] #flight-hud .hud-head button {border-radius:18px;padding:6px 12px;transition:scale .2s}
+#stage[data-pilot-view] #flight-hud .hud-head #flight-sky{background:color-mix(in srgb,var(--go) 13%,var(--panel))!important}
+#stage[data-pilot-view] #flight-hud .hud-head button:active {scale:.93}
+#stage[data-pilot-view] #flight-hud .hud-actions {gap:9px;flex-wrap:wrap}
+#stage[data-pilot-view] #flight-hud .hud-body {display:grid;grid-template-columns:1fr 1fr;gap:7px 22px}
+#stage[data-pilot-view] #flight-hud.collapsed .hud-body {display:none}
+#stage[data-pilot-view] :is(#hud-direction,#hud-road,.hud-actions) {grid-column:1/-1}
+#stage[data-pilot-view] #flight-hud .hud-row {justify-content:space-between}
+@media(max-width:780px){
+ body main[data-page=route] #stage[data-pilot-view] #flight-hud{padding:9px 13px;bottom:9px}
+ #stage[data-pilot-view] #flight-hud .hud-head button{padding:5px 8px}
+ #stage[data-pilot-view] #flight-hud .hud-body{gap:4px 12px}
+}
+@media(prefers-reduced-motion:reduce){
+ #stage[data-pilot-view] #flight-hud .hud-head button{transition:none}
+}
 #guidance-settings button { cursor:pointer;color:var(--ink);background:var(--tint);border-radius:13px;padding:7px 12px; }
 #guidance-reset { width:100% }
 #plans .plan-estimate { font-size:12px;line-height:1.5;color:var(--go);font-variant-numeric:tabular-nums }
 #map .plan.sel .r.traveled {stroke:var(--mute);opacity:.34}
 #map .plan.sel .r-progress {stroke:#142542;stroke-width:4;stroke-opacity:.78;pointer-events:none}
 #map .r-flow {stroke:#e8f8ff;stroke-linecap:round;stroke-opacity:.8;stroke-width:2;stroke-dasharray:3 26;pointer-events:none}
-#map .fx-tunnel {pointer-events:none}
+#map .plan.sel.flying .r.fold {stroke:#79e8ff;stroke-dasharray:13 5}
+#map .plan.sel.flying .r.wormhole {stroke:#b083ff;stroke-width:9}
+#map .plan.sel.flying path.r.traveled {opacity:.21}
+#map .fx-fold-line {stroke:#aeffff;stroke-width:5;filter:drop-shadow(0 0 5px #25dffe)}
+#map .plan.sel.flying .lane-arrows {stroke-width:2.2}
+#map .lane-arrows {filter:drop-shadow(0 1px 1px #21275b88)}
+#map .rapid .fx-worm-slide-line {stroke:#251938;stroke-width:9}
+#map .worm-runner {pointer-events:none;filter:drop-shadow(0 0 7px #e4caff)}
+#stage:not([data-pilot-view]) :is(#flight-grip,#flight-sky,#flight-summary),
+#stage #flight-hud:not(.collapsed) #flight-summary,
+#stage[data-pilot-view] #flight-hud.collapsed #hud-camera,
+#stage[data-pilot-view] #flight-hud.collapsed #hud-title{display:none!important}
+body main[data-page=route] #stage[data-pilot-view] #flight-hud.collapsed{width:min(424px,calc(100% - 48px));padding:10px 14px}
+#stage[data-pilot-view] #flight-hud #flight-sky{color:var(--ink);border:1px solid var(--line)}
+#stage[data-pilot-view] #flight-hud.collapsed .hud-head{justify-content:center}
+#stage #flight-summary{display:block;text-align:center;white-space:pre;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--ink);margin-top:6px}
+#stage #flight-hud button#flight-grip{height:18px;width:118px;margin:-9px auto 1px;display:block;cursor:grab;
+ background:none!important;box-shadow:none!important;border:0!important;padding:0;touch-action:none}
+#flight-grip:after{content:"";display:block;width:49px;height:4px;margin:auto;border-radius:4px;background:currentColor;opacity:.53;translate:var(--slide,0px) 0}
+#flight-grip:is(:hover,:active):after{opacity:1;box-shadow:0 0 10px #7ecfff}
+html[data-elastic] #flight-grip:after{transition:translate .14s ease,opacity .2s}
+html[data-elastic] #flight-hud.held-deck #flight-grip:after{width:58px;height:6px}
+#speed-preview:not([hidden]){position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);
+ display:flex;gap:1px;justify-content:center;border-radius:30px;background:#102037ee;color:#e1f6ff;
+ padding:7px;box-shadow:inset 0 1px 2px #cceeff88;pointer-events:none}
+#speed-preview span{padding:7px 6px;border-radius:22px;font-size:12px}
+#speed-preview .chosen{background:#b4eeff;color:#08213d;box-shadow:0 0 14px #7df8ff80}
+body.route-sky :is(#nav,#rail,#route-panel,#flight-hud,#map-legend,#fit,#system-back,.map-toast,#hud-event,#route-weather),
+body.route-sky #stage>:not(#map,#system-view,#sky,#dust,#route-passage){display:none!important}
+@media(max-width:680px){
+ #stage[data-pilot-view] #hud-title{display:none}
+ #stage[data-pilot-view] #flight-hud .hud-head{justify-content:center;gap:5px}
+ #stage[data-pilot-view] #flight-hud .hud-head button{font-size:12px;min-width:0}
+}
+#stage[data-pilot-view] .map-toast{bottom:auto;top:12%;max-width:70%;pointer-events:none}
+#stage .engine-idle .ship-tail{opacity:.17!important}
+#stage .flight-light{overflow:hidden;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-motion=off]) #stage .engine-idle .ship-tail{animation:engine-rest 3s ease-in-out infinite alternate}
+ @keyframes engine-rest{from{filter:brightness(.7)}to{filter:brightness(1.4)}}
+}
+#map .crossing-mouth {pointer-events:none;filter:drop-shadow(0 0 8px #a67aff)}
+#map .rapid .fx-worm-slide-streaks {stroke:#cbadff;stroke-width:5;stroke-dasharray:21 4}
+#map .route-ink:has(.plan.flying) :is(.map-direct,.r.direct) {display:none}
+#map .plan.sel.flying path.r {transition:stroke .65s ease,stroke-width .22s,opacity .25s}
+#map .plan.sel.flying path.r.cruise:not(.on-leg,.traveled){opacity:.65;stroke-width:4}
+#map .plan.sel.flying path.r.cruise.on-leg{filter:drop-shadow(0 1px 2px #0427476e)}
+#map .plan.sel .r-progress{stroke:var(--bg);stroke-opacity:.72;stroke-width:7;fill:none}
+#stage[data-pilot-view] #map .plan.sel .r-progress{stroke:#152942;stroke-opacity:.88;stroke-width:8}
+#map .r-flow{stroke-opacity:.45;stroke-width:1.5;fill:none}
+#stage :is(#map,#system-map) .nav-forecast{
+ fill:none;stroke:#f0ffff;stroke-width:3.3;stroke-linejoin:round;stroke-linecap:round;
+ stroke-dasharray:7 7;pointer-events:none;filter:drop-shadow(0 0 3px #1382b6);
+}
+#stage :is(#map,#system-map) .nav-prediction{stroke:#f7ffff;stroke-width:2;fill:#226d95;pointer-events:none;filter:drop-shadow(0 0 4px #42edff)}
+#hud-turn{grid-column:1/-1;color:var(--go);font-weight:600;font-size:13px}
+#system-map .sys-texture {pointer-events:none}
+#system-map .sys-moon-track{stroke-dasharray:3 4;opacity:.76;pointer-events:none}
+#stage:has(#system-view:not([hidden])) #map{visibility:hidden}
+#stage #system-view.entering {transition:none;opacity:1}
+html[data-motion=off] #map .plan.sel.flying path.r{transition:none}
 @media(max-width:780px) {
   main[data-page="route"] #stage #flight-hud {top:auto;bottom:12px;left:auto;right:10px;width:calc(55vw - 92px);padding:8px}
   #flight-hud .hud-head {gap:4px}

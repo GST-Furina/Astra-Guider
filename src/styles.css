@@ -153,12 +153,6 @@ aside.shut .b:not(#more) {
   margin-top: auto;
 }
 
-#lang i {
-  height: 22px;
-  background: currentColor;
-  mask: url(/atlas/Translate.svg) center / contain no-repeat;
-}
-
 nav i svg,
 aside .b svg {
   width: 22px;
@@ -2687,9 +2681,8 @@ main[data-page="home"]:not(.ag-route-return) #map-legend {
   }
 }
 
-/* 系内视图固定适配，没有跟随镜头可切 */
 #flight-hud.system .hud-follow {
-  display: none;
+  display: flex;
 }
 
 /* === 折跃/虫洞的 SVG 小图标（图例、方案卡、航段行共用） === */

@@ -1,4 +1,6 @@
 /* The island is in the top layer. Only the star remains on a pure map. */
+dialog .found-setting{border-radius:14px;box-shadow:0 0 0 5px #5bbfff33,0 0 21px #8fdfff47;background:#6fc8ff29;scroll-margin-block:85px}
+dialog .found-setting:focus-visible{outline:2px solid var(--go);outline-offset:4px}
 #global-island :is(#island-toggle,#island-brand,#island-context){touch-action:none;user-select:none}
 #global-island[data-dragged] {transition:none}
 #global-island[data-dragged].above :is(#island-flight,#orders-pop){top:auto;bottom:calc(100% + 6px)}
@@ -51,7 +53,7 @@ html[data-motion=off] #astra-cog *{animation:none;transition:none}
 body:has(#astra-preferences[open]) #global-island #astra-cog{display:none}
 #astra-preferences :is(select,button){color:var(--ink);border:var(--edge);border-radius:15px;padding:7px 12px;background:var(--tint);max-width:65%;font-size:13px}
 #astra-preferences select option{background:var(--panel)}
-#astra-preferences button:hover{filter:brightness(1.15)}
+#astra-preferences button:hover{border-color:var(--go)}
 #astra-preferences :is(.surface-actions,details[open]:has(#pointer-file)){display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
 #astra-preferences input[type=checkbox]{width:18px;height:18px;accent-color:var(--go)}
 #astra-preferences summary{width:100%;color:var(--go)}

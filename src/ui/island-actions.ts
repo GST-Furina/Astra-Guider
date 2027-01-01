@@ -2,7 +2,7 @@
 // that needs another workspace goes through this boundary.
 export function navigateFromIsland(run: () => void) {
   if (!document.querySelector("dialog[open]")) {
-    if (document.body.classList.contains("locked")) document.dispatchEvent(new Event("astra:unlock"));
+    if (document.body.matches(".locked,.route-sky")) document.dispatchEvent(new Event("astra:unlock"));
     run();
     return;
   }
@@ -10,6 +10,7 @@ export function navigateFromIsland(run: () => void) {
 }
 
 export type FlightStrip = {
+  notice?:{title:string;action?:()=>void};
   key:string; title:string; speed:string; eta:string; progress:number; paused:boolean;
   locate:()=>void; toggle?:(paused:boolean)=>void;
 };

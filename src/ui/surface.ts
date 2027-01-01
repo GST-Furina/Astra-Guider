@@ -1,7 +1,8 @@
 import { readStored, writeStored } from "../core/store";
-import { wormSelector } from "./route-navigation";
+import { foldSelector, wormSelector } from "./route-navigation";
 import { openCourse } from "./course-view";
-import { isEnglish } from "./lang";
+import { applyLang, isEnglish, onLangChange } from "./lang";
+import { glassSettings } from "./prism";
 import { pointerSettings, wirePointers } from "./pointers";
 import "./surface.css";
 
@@ -22,7 +23,8 @@ export function initSurface(root:HTMLElement,compact:(value:boolean)=>void) {
   const exit=document.createElement("button");
   exit.type="button";exit.id="pure-exit";
   exit.onclick=()=>{
-    if(document.body.classList.contains("locked"))document.dispatchEvent(new Event("astra:unlock"));
+    if(document.body.classList.contains("route-sky"))document.body.classList.remove("route-sky");
+    else if(document.body.classList.contains("locked"))document.dispatchEvent(new Event("astra:unlock"));
     else frame?.getElementById("restore")?.click();
   };
   root.append(exit);
@@ -41,20 +43,29 @@ export function initSurface(root:HTMLElement,compact:(value:boolean)=>void) {
   dialog.id="astra-preferences";document.body.append(dialog);
   const homeBox=document.getElementById("unit")!.closest<HTMLElement>(".box")!;
   const placeholder=document.createComment("settings");
-  dialog.onclose=()=>{if(placeholder.parentNode)placeholder.replaceWith(homeBox)};
+  dialog.onclose=()=>{if(!dialog.open&&placeholder.parentNode)placeholder.replaceWith(homeBox)};
   function button(label:string,action:()=>void){
     const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=action;return b
   }
-  function settings(){
-    if(dialog.open||pure)return;
+  function settings(refresh=false){
+    if(document.body.classList.contains("route-sky")){document.body.classList.remove("route-sky");syncPure()}
+    if((dialog.open&&!refresh)||pure)return;
     const header=document.createElement("header");
     const title=document.createElement("strong");
     title.textContent=text("Astra 设置","Astra settings");
     const close=button("×",()=>dialog.close());close.ariaLabel=text("关闭","Close");
     header.append(title,close);
     const nav=document.createElement("section");
+    const language=document.createElement("label"),lang=document.createElement("select");
+    lang.id="settings-language";
+    lang.add(new Option("简体中文","zh"));lang.add(new Option("English","en"));
+    lang.value=isEnglish()?"en":"zh";
+    lang.onchange=()=>applyLang(lang.value==="zh"?"zh":"en");
+    language.append("语言 / Language",lang);nav.append(language);
     const worm=document.createElement("label");worm.append(text("虫洞穿越","Wormhole"),wormSelector());
+    const fold=document.createElement("label");fold.append(text("舰载跃迁","Ship jump"),foldSelector());
     const hot=document.createElement("label"),check=document.createElement("input");
+    check.id="corner-cog";
     check.type="checkbox";check.checked=!gear.hidden;
     check.onchange=()=>{gear.hidden=!check.checked;writeStored("hide-gear",gear.hidden?"yes":"no")};
     hot.append(text("左下角呼出齿轮","Corner shortcut"),check);
@@ -63,18 +74,30 @@ export function initSurface(root:HTMLElement,compact:(value:boolean)=>void) {
       openCourse(["earth","europa"],undefined,true,undefined,true);
     });
     preview.disabled=!!document.querySelector(".course-window[open]");
+    preview.id="preview-worm";
+    const jump=button(text("试播跃迁","Preview jump"),()=>{
+      dialog.close();openCourse(["proxima","earth"],undefined,true,undefined,"fold");
+    });
+    jump.disabled=preview.disabled;jump.id="preview-fold";
     const controls=document.createElement("div");controls.className="surface-actions";
-    controls.append(preview,button(text("镜头与导航","Navigation"),()=>document.getElementById("route-settings")?.click()),
+    controls.append(preview,jump,button(text("镜头与导航","Navigation"),()=>document.getElementById("route-settings")?.click()),
       button(text("复位灵动岛","Reset island"),()=>{
         anchor=undefined;writeStored("island-position","");layout();
       }));
-    nav.append(worm,hot,controls);
-    homeBox.replaceWith(placeholder);
-    dialog.replaceChildren(header,nav,pointerSettings(),homeBox);
-    dialog.showModal();
+    controls.lastElementChild!.id="reset-island";
+    nav.append(worm,fold,hot,controls);
+    if(!placeholder.parentNode)homeBox.replaceWith(placeholder);
+    dialog.replaceChildren(header,nav,glassSettings(),pointerSettings(),homeBox);
+    if(!dialog.open)dialog.showModal();
+    if(refresh)lang.focus();
   }
-  gear.onclick=settings;
-  document.addEventListener("astra:settings",settings);
+  gear.onclick=()=>settings();
+  document.addEventListener("astra:settings",()=>settings());
+  document.addEventListener("astra:language-settings",()=>{settings();dialog.querySelector<HTMLElement>("#settings-language")?.focus()});
+  onLangChange(()=>{
+    gear.title=gear.ariaLabel=text("系统设置","Settings");
+    if(dialog.open)settings(true);
+  });
 
   function layout(){
     if(!anchor){
@@ -90,7 +113,7 @@ export function initSurface(root:HTMLElement,compact:(value:boolean)=>void) {
     root.classList.toggle("toward-left",left+w>innerWidth-180);
   }
   function syncPure(){
-    const next=document.body.classList.contains("locked")||!!frame?.body.classList.contains("immersive");
+    const next=document.body.matches(".locked,.route-sky")||!!frame?.body.classList.contains("immersive");
     if(next===pure)return;
     pure=next;root.toggleAttribute("data-pure",pure);
     if(pure){

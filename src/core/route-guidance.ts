@@ -69,12 +69,32 @@ export function rankCorridors(plans:RoutePlan[], priority:Priority, duration:(p:
   return plans.map(p=>({p,n:score(p)})).sort((a,b)=>a.n-b.n).map(e=>e.p);
 }
 
-export interface PlaySettings { pace:Pace; effects:Playback; rate:number; wormView?:"original"|"rapid"; cruiseSpeed?:number }
+export interface PlaySettings { pace:Pace; effects:Playback; rate:number; wormView?:"original"|"rapid"; foldView?:"original"|"rapid"; cruiseSpeed?:number }
 // Charts with a selected transit style retain the short map crossing when
 // cinematics are skipped. A plain playback budget without a view can still skip entirely.
 export const mapTransit=(prefs:PlaySettings)=>prefs.wormView==="rapid"||
   (prefs.wormView==="original"&&prefs.effects==="skip");
-export function playbackDurations(flight:Flight, prefs:PlaySettings, system = false) {
+export const mapFold=(p:PlaySettings)=>p.foldView==="rapid"||p.foldView==="original"&&p.effects==="skip";
+// Map playback seconds to the existing simulation phases, leaving the order
+// clock, distance, handoff and location of a hidden exit untouched.
+export const expressSeconds={
+  "worm-approach":.84,"worm-entry":3.25,"worm-switch":.92,"worm-exit":.62,"worm-settle":.18,
+  "fold-decel":.23,"fold-charge":.72,"fold-vanish":.36,"fold-appear":.47,"fold-settle":.14,
+  cruise:0,
+};
+type Mark={sim:number,real:number};
+type Budget=number[] & {marks?:Map<number,Mark[]>};
+function remap(marks:Mark[],value:number,key:"sim"|"real"){
+  const other=key==="sim"?"real":"sim";
+  let a=marks[0];
+  for(let i=1;i<marks.length;i++){
+    const b=marks[i];
+    if(value<=b[key])return a[other]+(b[other]-a[other])*(value-a[key])/(b[key]-a[key]);
+    a=b;
+  }
+  return a[other];
+}
+export function playbackDurations(flight:Flight, prefs:PlaySettings, system = false):Budget {
   const idx=prefs.pace==="quick"?0:prefs.pace==="immersive"?2:1;
   const rate=rates.includes(prefs.rate)?prefs.rate:1;
   const cruise=flight.legs.reduce((d,l)=>d+(l.type==="cruise"?l.distanceLy:0),0);
@@ -88,12 +108,19 @@ export function playbackDurations(flight:Flight, prefs:PlaySettings, system = fa
   // exclusively on the visible prefix (the hidden destination is never read).
   if(flight.legs.some(l=>l.type!=="cruise"))span*=.45;
   if(system)span=flight.duration*[.7,1.9,4][idx];
-  return flight.legs.map(l=>{
+  const marks=new Map<number,Mark[]>();
+  const seconds:Budget=flight.legs.map(l=>{
     if(l.type==="cruise")return Math.max(.8,span*l.distanceLy/(cruise||1))/rate/(prefs.cruiseSpeed||1);
-    if(l.type==="wormhole" && mapTransit(prefs)){
-      // Keep the actual sweep readable at any playback rate; no change to the trip clock.
-      const transit=l.phases.find(p=>p.phase==="worm-switch");
-      if(transit?.duration)return l.duration*.43/transit.duration;
+    if(l.type==="wormhole"?mapTransit(prefs):mapFold(prefs)){
+      const points=[{sim:0,real:0}];
+      let real=0;
+      for(const p of l.phases){
+        if(p.duration<=1e-9)continue;
+        real+=expressSeconds[p.phase];
+        points.push({sim:p.start+p.duration,real});
+      }
+      marks.set(l.index,points);
+      return real;
     }
     if(prefs.effects==="skip")return 0;
     const gate=l.type==="wormhole" && l.wormholeKind!=="natural";
@@ -101,20 +128,31 @@ export function playbackDurations(flight:Flight, prefs:PlaySettings, system = fa
     const minimum=l.type==="fold"?1.5:gate?2:3;
     return prefs.effects==="full"?nominal/Math.min(1,rate):Math.max(minimum,nominal/rate);
   });
+  if(marks.size)seconds.marks=marks;
+  return seconds;
 }
-export function playbackLeft(state:FlightState, seconds:number[], until=Infinity) {
+function played(leg:Flight["legs"][number],seconds:Budget,time:number){
+  const sim=clamp(time-leg.start,0,leg.duration);
+  const marks=seconds.marks?.get(leg.index);
+  return marks?remap(marks,sim,"sim"):seconds[leg.index]*sim/leg.duration;
+}
+export function playbackLeft(state:FlightState, seconds:Budget, until=Infinity) {
   if (state.arrived) return 0;
   return state.flight.legs.reduce((total,leg,i)=>i>=until?total:
-    total+seconds[i]*clamp(1-(state.t-leg.start)/leg.duration,0,1),0);
+    total+seconds[i]-played(leg,seconds,state.t),0);
 }
-export function playFor(state:FlightState, seconds:number[], elapsed:number):FlightState {
+export function playFor(state:FlightState, seconds:Budget, elapsed:number):FlightState {
   if(state.arrived||!(elapsed>0)||!Number.isFinite(elapsed))return state;
   const {flight}=state;
   for (const leg of flight.legs) {
     if(leg.start+leg.duration<=state.t)continue;
-    const start=clamp((state.t-leg.start)/leg.duration,0,1);
-    const left=seconds[leg.index]*(1-start);
-    if(elapsed<left-1e-10)return {flight,arrived:false,t:leg.start+leg.duration*(start+elapsed/seconds[leg.index])};
+    const start=played(leg,seconds,state.t);
+    const left=seconds[leg.index]-start;
+    if(elapsed<left-1e-10){
+      const marks=seconds.marks?.get(leg.index);
+      const sim=marks?remap(marks,start+elapsed,"real"):leg.duration*(start+elapsed)/seconds[leg.index];
+      return {flight,arrived:false,t:leg.start+sim};
+    }
     elapsed-=left;
   }
   return {flight,t:flight.duration,arrived:true};

@@ -20,6 +20,7 @@ function icon(key){return '<i><svg viewBox="0 0 24 24" stroke="currentColor" str
 for(const i of document.querySelectorAll('[data-i]'))i.outerHTML=icon(i.dataset.i);
 const pref='astra-step15-preview-v1';
 const defaults={auto:true,tiltLock:false,angle:35,anchor:65,labels:true,orbits:false,rings:false,gravity:false,traffic:false,effects:!reduce,show:'flow',policy:'smart',notice:'ask',pace:1,cinema:1,bias:1,locked:2.4,quality:"auto",units:"auto",cap:60};
+Object.assign(defaults,{marker:'astra',markerSize:100,plume:'ice'});
 let saved={};try{saved=JSON.parse(localStorage.getItem(pref))||{}}catch{}
 const cfg={...defaults,...saved};
 const state={scene:0,active:false,paused:true,preview:false,routes:[],r:null,rate:1,t:0,mode:0,lastMode:1,collapsed:false,immersive:false,cfg,bias:cfg.bias,lock:cfg.locked,seen:false,returnTo:null};
@@ -57,6 +58,7 @@ function option(key,title,values,min,max){
 function preferences(){
  const items=[option('auto','智能缩放'),option('tiltLock','锁定倾角'),option('angle','巡航倾角',null,0,65),option('anchor','舰位高低',null,45,78)];
  items.push(...flightTools.wormOptions());
+ items.push(...flightTools.markerOptions());
  if(!mission.fleet)items.push(...traffic.settings());
  if(!s.active)items.push(option('pace','航行节奏',paceNames),option('cinema','动画时长',['简短','标准','沉浸']));
  items.push(option('quality','画面质量',{auto:'自适应',low:'低',medium:'中',high:'高',ultra:'极高'}),option('cap','帧率上限',{30:'30',60:'60',90:'90',120:'120'}),option('units','距离单位',{auto:'自动',km:'公里',au:'天文单位',ly:'光年'}));
@@ -104,12 +106,14 @@ function selectRoute(j){
 }
 function changeMode(i){
  refresh();
+ const restoring=i>0&&i<4&&(s.mode===4||s.mode===0||s.orbit);
+ s.orbit=null;s.peek=null;s.restoreTime=restoring&&!reduce?.58:0;
  if(i>0&&i!==4)s.lastMode=i;
  if(i===4&&s.returnTo){s.returnTo=null;$('event').hidden=true}
  if(i===4&&!s.active&&s.mode===0)cam.tilt=0;
  s.mode=i;$('viewName').textContent=viewModes[i];$('resume').hidden=!(s.active&&i===4);
  $('locate').style.color=[1,2,3].includes(i)?'#6af6e1':'';
- if(!cfg.auto&&i>0&&i<4){s.lock=cfg.locked*fit().z;cam.z=s.lock}
+ if(!cfg.auto&&i>0&&i<4){s.lock=cfg.locked*fit().z}
  if(i!==4)s.zoomTarget=undefined;
 }
 function changeLayout(){
@@ -124,6 +128,7 @@ function start(preview=false){
  traffic.resetDemo();
  if(s.scene===4 && !preview && mission.official)return mission.confirmStart();
  s.active=true;s.preview=preview;s.t=0;s.paused=preview;s.seen=false;s.returnTo=null;if(s.scene!==4)s.rate=1;s.lastMode=1;
+ s.entrySeed=Math.floor(Math.random()*1000000);
  $('ticks').innerHTML=s.r.parts.slice(1).map(p=>'<i style="left:'+p.t/s.r.total*100+'%"></i>').join('');
  changeLayout();changeMode(preview?0:1);closeMenu();sync();last=performance.now()
 }
@@ -166,7 +171,7 @@ function hud(){
  const after=frame(r,Math.min(t+.005,r.total));
  const speed=Math.max(0,(after.travelled-f.travelled)*r.km/Math.max(1e-8,(after.elapsedDays-f.elapsedDays)*86400));
  setText('speedTitle',f.fx?'等效航速':'模拟航速');
- const actual=speed*flightTools.factor();
+ const actual=f.drive?f.drive*24*299792.458:speed*flightTools.factor();
  setText('speed',finished?'0 km/s':actual>29979?(actual/299792.458).toFixed(3)+' c':actual.toFixed(1)+' km/s');
  setText('elapsed',clockText(Math.floor(t))+' / '+clockText(r.total));setText('rate',s.rate+'×');
  $('seek').value=Math.round(10000*t/r.total);$('seek').style.setProperty('--prog',t/r.total*100+'%');
@@ -223,7 +228,7 @@ function zoom(scale,x=W/2,y=H/2){
  if(s.mode===0)changeMode(4);
  if(s.mode===4){zoomAt(x,y,scale);return}
  if(cfg.auto){s.bias=cfg.bias=clamp(s.bias*scale,.005,18)}
- else{s.lock=clamp(s.lock*scale,fit().z*.05,160);cam.z=s.lock;cfg.locked=s.lock/fit().z}
+ else{s.lock=clamp(s.lock*scale,fit().z*.05,160);cfg.locked=s.lock/fit().z}
  persist();
 }
 function pickBody(b){
@@ -248,7 +253,18 @@ canvas.onpointerdown=e=>{closeMenu();canvas.setPointerCapture(e.pointerId);ancho
 canvas.onpointermove=e=>{
  if(!anchor)return;
  if(!anchor.drag&&Math.hypot(e.clientX-anchor.x,e.clientY-anchor.y)<4)return;
- if(!anchor.drag){changeMode(4);anchor.drag=true;canvas.style.cursor='grabbing'}
+ if(!anchor.drag){anchor.drag=true;canvas.style.cursor='grabbing'}
+ const dx=e.clientX-anchor.x,dy=e.clientY-anchor.y;
+ if(s.active&&s.mode>0&&s.mode<4){
+  if(anchor.rotate){
+   s.orbit={a:wrap(anchor.a+dx*.006),tilt:clamp(anchor.tilt-dy*.005,0,56*rad)};
+   cam.a=s.orbit.a;cam.tilt=s.orbit.tilt;return;
+  }
+  if(Math.hypot(dx,dy)<clamp(Math.min(W,H)*.115,44,112)){
+   s.peek={x:dx,y:dy};return;
+  }
+ }
+ if(s.mode!==4)changeMode(4);
  if(anchor.rotate){
   cam.a=wrap(anchor.a+(e.clientX-anchor.x)*.006);
   cam.tilt=clamp(anchor.tilt-(e.clientY-anchor.y)*.005,0,56*rad);
@@ -256,8 +272,9 @@ canvas.onpointermove=e=>{
  }
  const p=world(e.clientX,e.clientY);cam.cx+=anchor.p.x-p.x;cam.cy+=anchor.p.y-p.y
 };
-canvas.onpointerup=e=>{if(anchor&&!anchor.drag&&!anchor.rotate)tap(e.clientX,e.clientY);anchor=null;canvas.style.cursor='grab'};
-canvas.onpointercancel=()=>anchor=null;
+function releaseCamera(){s.peek=null;anchor=null;canvas.style.cursor='grab';refresh()}
+canvas.onpointerup=e=>{if(anchor&&!anchor.drag&&!anchor.rotate)tap(e.clientX,e.clientY);releaseCamera()};
+canvas.onpointercancel=canvas.onlostpointercapture=releaseCamera;
 $('switch').onclick=$('endpoints').onclick=sceneMenu;
 $('settings').onclick=$('prefs').onclick=preferences;
 $('layers').onclick=()=>menu('layers','星图图层',[option('labels','天体名称'),option('orbits','近轨参考线与卫星交会'),option('rings','相对距离环'),option('gravity','引力范围示意'),option('traffic','模拟交通'),note('辅助环按本图尺度绘制，仅供导航示意。')]);

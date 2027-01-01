@@ -2147,6 +2147,14 @@ export function initOperations(legacy: () => void) {
       else navigateFromIsland(run);
     };
     return {key,title:(vessel?.name??"")+" · "+(f.leg+1)+"/"+(trip.stops.length+1)+" "+loc(trip.to),
+      notice:f.state==="reroute"?{title:t("已到改航点 · 舰长确认","Reroute ready · Captain review"),
+        action:async()=>{
+          if(!panel.open&&!inLab)await show(false,13);
+          if(!panel.open||busy||!!lab!==inLab||state.owner!==s.owner||
+            !s.jobs.some(j=>j.id===trip.id&&j.start===trip.start&&phase(j,clock())==="reroute"))return;
+          tab=13;focusJob=trip.id;render();
+          panel.querySelector<HTMLElement>('[data-op="applyReroute"][data-val="'+trip.id+'"]')?.focus();
+        }}:undefined,
       speed:canPlay?speedLabel+" · "+(trip.speed??1)+"×":
         f.state==="arrival"?t("待结算","Pending"):t("待确认","Review"),
       eta:durationLabel(f.left),paused:!f.playing,progress:f.progress,locate:()=>act(false),

@@ -1,3 +1,5 @@
+import { switchLanguage } from "./settings-smoke.mjs";
+
 export async function smokeCaptain(page) {
   await page.eval("localStorage.clear()");
   await page.reload();
@@ -145,7 +147,7 @@ export async function smokeCaptain(page) {
     const at=Date.now();
     localStorage.setItem("astra:orders",JSON.stringify({history:[{id:"test",fromId:"sun",toId:"sirius",createdAt:at,updatedAt:at,status:"arrived"}]}));
     for(const lang of ["zh","en"]){
-      if(lang==="en")click("#lang");
+      if(lang==="en")(${switchLanguage})("en");
       click("#qualification details summary");
       for(const kind of ["all","payment","subscription"]){
         enter("#qualification details select",kind);
@@ -154,7 +156,7 @@ export async function smokeCaptain(page) {
         if(kind==="all")check(text.includes(lang==="zh"?"太阳 → 天狼星 · 已抵达":"Sun → Sirius · Arrived")&&text.includes(new Date(at).toLocaleString(lang==="zh"?"zh-CN":"en-US")),"voyage locale "+lang);
       }
     }
-    click("#lang");
+    (${switchLanguage})("zh");
     return "signed, masked, verified, funded, precision, failures, cancellation, stale, networks, duplicate clicks, FX, reissue, subscription grouping, zh/en";
   })()`);
   await page.reload();

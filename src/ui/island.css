@@ -231,6 +231,21 @@ html[data-theme=light] #global-island .island-mark {filter:drop-shadow(0 1px 1px
 @media (max-width:440px) {
   #global-island[data-compact] #searchbar #island-context {display:none}
 }
+#global-island #island-notice:not([hidden]){
+ position:absolute;pointer-events:auto;left:50%;transform:translateX(-50%);top:calc(100% + 8px);
+ display:flex;align-items:center;white-space:nowrap;max-width:min(300px,90vw);border-radius:26px;
+ color:#fff4dc;background:linear-gradient(125deg,#402539ee,#141e34ee);backdrop-filter:blur(16px);
+ box-shadow:inset 0 1px 2px #ffd89c99,0 4px 18px #02081930;padding:5px 8px;
+}
+#global-island #island-notice button{color:inherit;font-size:13px;background:none;box-shadow:none;border:none;padding:6px;overflow:hidden;text-overflow:ellipsis}
+#global-island #island-notice button:first-child:before{content:"✦ ";color:#ffbf72}
+#global-island #island-notice button:last-child{font-size:18px;padding:0 6px}
+#global-island:not([data-compact]):has(#island-flight:not([hidden])) #island-notice{top:calc(100% + 82px)}
+#global-island.above #island-notice:not([hidden]){top:auto;bottom:calc(100% + 10px)}
+#global-island.above:not([data-compact]):has(#island-flight:not([hidden])) #island-notice{bottom:calc(100% + 82px)}
+#global-island.toward-left #island-notice:not([hidden]){left:auto;right:0;transform:none}
+#global-island[data-pure] #island-notice,#global-island:has(.expanded,#orders-pop:not([hidden]),#island-leave:not([hidden])) #island-notice{display:none!important}
+@media(max-width:780px){#global-island[data-compact][data-view=route] #island-notice{left:auto;right:0;transform:none;top:calc(100% + 50px)}}
 #global-island #island-flight {
   position:absolute; left:0; right:0; top:calc(100% + 6px);
   display:flex; align-items:center; gap:6px; padding:10px 12px 12px 16px;

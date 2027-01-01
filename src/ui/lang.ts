@@ -39,34 +39,18 @@ function applyToDom(): void {
 }
 
 /** 应用语言并持久化；初始化与点击共用。 */
-function applyLang(next: Lang): void {
+export function applyLang(next: Lang): void {
   current = next;
   applyToDom();
 
   // 屏幕阅读器与浏览器依赖 html[lang]，跟界面语言保持一致
   document.documentElement.lang = current === "en" ? "en" : "zh-CN";
 
-  const label = document.querySelector<HTMLElement>("#lang span");
-  if (label) label.textContent = current === "en" ? "中文" : "EN";
-
-  const button = document.querySelector<HTMLButtonElement>("#lang");
-  if (button) {
-    button.title = current === "en" ? "Switch to Chinese" : "切换至英文";
-    button.setAttribute("aria-label", button.title);
-  }
   writeStored(LANG_KEY, current);
   listeners.forEach((listener) => listener());
 }
 
-/** 绑定语言按钮，并恢复上次选择的语言。 */
+/** 初次加载时恢复上次选择，无需等待设置窗口挂载。 */
 export function initLang(): void {
-  const button = document.querySelector<HTMLButtonElement>("#lang");
-  if (!button) return;
-
-  button.addEventListener("click", () => {
-    applyLang(current === "en" ? "zh" : "en");
-  });
-
-  // 首次进入也走同一条路径，保证 html[lang]、按钮文案与页面一致。
   applyLang(current);
 }

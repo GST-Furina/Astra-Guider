@@ -19,6 +19,7 @@ import { owner } from "../core/captain";
 import { closePop } from "./voyage";
 import { onLangChange } from "./lang";
 import { motion, spring } from "./home-motion";
+import { elastic } from "./prism";
 import "./home.css";
 import "./surfaces.css";
 
@@ -46,7 +47,7 @@ const groups: Record<string, string[]> = {
     "lab",
   ],
   explore: ["explore", "saved", "rank", "projection"],
-  me: ["me", "wallet", "settings", "lang", "resetDock"],
+  me: ["me", "wallet", "settings", "resetDock"],
 };
 
 function button(text: string, fn: () => void) {
@@ -438,6 +439,8 @@ export function initHome() {
     minimizeOrders.setAttribute("aria-label", minimizeOrders.title);
     closeMenu();
     dock.replaceChildren();
+    const lens=document.createElement("i");
+    lens.className="dock-lens";lens.ariaHidden="true";dock.append(lens);
     const actions = homeActions(),
       lookup = (id: string) => actions.find((a) => a.id === id);
     let pins = layout()
@@ -615,8 +618,9 @@ export function initHome() {
             x == null || motion.reduce || !box.width
               ? 10
               : (box.left + box.width / 2 - x) / box.width;
-        grow(1 + 0.13 * Math.exp(-d * d * 0.76));
-        shift(Math.min(6, box.width * 0.09) * d * Math.exp(-d * d * 0.42));
+        const strength=elastic();
+        grow(1 + strength*.16 * Math.exp(-d * d * 0.96));
+        shift(strength*Math.min(6, box.width * 0.09) * d * Math.exp(-d * d * 0.42));
       };
     });
     for (const id of [minimized, hiddenOrders ? "orders" : ""]) {
@@ -641,8 +645,61 @@ export function initHome() {
       dock.append(b);
     }
     update();
-    dock.onpointermove = (e) => waves.forEach((w) => w(e.clientX));
-    dock.onpointerleave = () => waves.forEach((w) => w());
+    let dragging:{id:number;x:number;y:number;anchor:HTMLButtonElement;slide:boolean}|null=null;
+    let center=0,stretch=0,press=0,visible=0;
+    const paint=()=>{
+      lens.style.opacity=String(Math.min(1,Math.max(0,visible)));
+      lens.style.transform="translateX(calc("+center+"px - 50%)) scale("+(1+stretch-press*.06)+","+(1-press*.12)+")";
+    };
+    const track=spring(0,(x,v)=>{center=x;stretch=Math.min(.19,Math.abs(v)/4200)*elastic();paint()});
+    const amount=spring(0,x=>{press=x*elastic();paint()});
+    const fade=spring(0,x=>{visible=x;paint()});
+    const over=(x:number,y:number)=>{
+      const target=document.elementFromPoint(x,y)?.closest<HTMLButtonElement>(".ag-slot");
+      return target?.parentElement===dock?target:null;
+    };
+    const point=(e:PointerEvent)=>{
+      const b=over(e.clientX,e.clientY);
+      waves.forEach(w=>w(b?e.clientX:undefined));
+      if(!b){fade(0,0,!elastic());return}
+      const box=b.getBoundingClientRect(),mid=box.x+box.width/2;
+      const target=mid-dock.getBoundingClientRect().left+(e.clientX-mid)*.14*elastic();
+      lens.style.width=box.width+"px";
+      track(target,0,!elastic());fade(1,0,!elastic());
+    };
+    dock.onpointerdown=e=>{
+      const anchor=over(e.clientX,e.clientY);
+      if(!anchor||!e.isPrimary||e.button!==0||e.shiftKey)return;
+      dragging={id:e.pointerId,x:e.clientX,y:e.clientY,anchor,slide:false};
+      point(e);amount(1,0,!elastic());
+    };
+    dock.onpointermove=e=>{
+      if(dragging&&dragging.id===e.pointerId&&!dragging.slide){
+        const dx=Math.abs(e.clientX-dragging.x),dy=Math.abs(e.clientY-dragging.y);
+        if(dx>3&&dx>dy){
+          clearTimeout(hold);dragging.slide=true;
+          dragging.anchor.draggable=false;dock.setPointerCapture(e.pointerId);
+        }
+      }
+      if(source<0)point(e);
+    };
+    const release=()=>{
+      if(dragging)dragging.anchor.draggable=true;
+      dragging=null;amount(0,0,!elastic());fade(0,0,!elastic());waves.forEach(w=>w());
+    };
+    dock.onpointerleave=()=>{if(!dragging?.slide)release()};
+    dock.onpointercancel=dock.onlostpointercapture=release;
+    dock.ondragstart=release;
+    dock.onpointerup=e=>{
+      const select=dragging?.slide&&dragging.id===e.pointerId&&menu.hidden;
+      release();
+      if(select)over(e.clientX,e.clientY)?.click();
+    };
+    dock.ondragover=e=>{
+      const b=over(e.clientX,e.clientY);
+      if(b){lens.style.width=b.offsetWidth+"px";track(b.offsetLeft+b.offsetWidth/2,0,!elastic());fade(1,0,!elastic())}
+    };
+    dock.ondragend=release;
   }
   dock.onkeydown = (event) => {
     const buttons = Array.from(dock.querySelectorAll("button"));

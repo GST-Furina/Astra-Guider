@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id),canvas=$('sky'),ctx=canvas.getContext('2d',{alpha:false});
 let W=0,H=0,dpr=1,stars,hitBodies=[],hitRoutes=[],sprites={},images={};
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement?.dataset.motion==='off'||
+ (typeof window!=='undefined'&&window.frameElement?.ownerDocument?.documentElement?.dataset.motion==='off');
 const cam={cx:480,cy:330,x:0,y:0,z:1,a:0,tilt:0};
 let moving=null;
 const viewModes=['全程概览','2.5D 跟随','正向跟随','固定方向跟随','自由浏览'];
@@ -170,18 +171,22 @@ function quality(){
 function moveCamera(f,dt,snap){
  const g=goal(f);
  if(g===cam)return false;
+ if(state.mode&&state.orbit&&!g.passage){g.a=state.orbit.a;g.tilt=state.orbit.tilt}
+ if(state.peek){g.x+=state.peek.x;g.y+=state.peek.y}
+ if(state.restoreTime>0)state.restoreTime=Math.max(0,state.restoreTime-dt);
  if(snap||reduce&&state.mode===0)Object.assign(cam,g);
  else{
-  const m=1-Math.exp(-dt*5.6),delta=wrap(g.a-cam.a);
-  cam.a=state.mode===2?g.a:wrap(cam.a+clamp(delta*m,-dt*PI/3,dt*PI/3));
-  cam.tilt=state.mode===2?0:mix(cam.tilt,g.tilt,m);
+  const m=1-Math.exp(-dt*(state.restoreTime>0?10:6.8)),delta=wrap(g.a-cam.a);
+  const limit=dt*PI/3*(state.rate>5?.66:1);
+  cam.a=state.mode===2||state.orbit?g.a:wrap(cam.a+clamp(delta*m,-limit,limit));
+  cam.tilt=state.mode===2||state.orbit?g.tilt:mix(cam.tilt,g.tilt,m);
   if(!state.mode||!state.cfg.auto||Math.abs(Math.log(g.z/cam.z))>.085||state.t>=state.r.total||state.scene===2&&f.f>.7)state.zoomTarget=g.z;
   const target=state.zoomTarget||g.z;
   const response=state.mode&&state.cfg.auto?1-Math.exp(-dt*(target<cam.z?8.2:4.6)):m;
   cam.z=Math.exp(mix(Math.log(cam.z),Math.log(target),response));
-  for(const k of ['x','y','cx','cy'])cam[k]=mix(cam[k],g[k],m);
+  for(const k of ['x','y','cx','cy'])cam[k]=mix(cam[k],g[k],state.peek&&(k==='x'||k==='y')?1:m);
   // Cap ship lag even when a single frame spans multiple bends.
-  if(state.mode&&!g.passage){
+  if(state.mode&&!g.passage&&!(state.restoreTime>0)){
    const d=dist({x:cam.cx,y:cam.cy},f.ship)*cam.z,n=Math.min(1,Math.min(H,W)*.037/(d||1));
    cam.cx=mix(f.ship.x,cam.cx,n);cam.cy=mix(f.ship.y,cam.cy,n);
   }
@@ -241,25 +246,14 @@ function decor(){
  if(state.cfg.rings)for(let i=1;i<=5;i++)ellipse(state.frame.ship,i*95,i*95,0,'#65ead369',true);
 }
 function portal(x,y,r,t){
- ctx.save();ctx.translate(x,y);ctx.rotate(-.25);
- halo(0,0,r*2.35,'#916bffae');
- const g=ctx.createLinearGradient(-r,0,r,0);g.addColorStop(0,'#749eff');g.addColorStop(.52,'#fff7fb');g.addColorStop(1,'#fe9865');
- ctx.strokeStyle=g;
- for(let k=0;k<17;k++){
-  ctx.globalAlpha=.14+.035*k;ctx.lineWidth=Math.max(.6,r*(.007+.004*(k%3)));ctx.beginPath();ctx.ellipse(0,0,r*(1.85-k*.045),r*(.20+k*.011),0,0,TAU);ctx.stroke()
- }
- ctx.globalAlpha=1;circle(0,0,r*.78,'#02030a');
- ctx.shadowColor='#ffc593';ctx.shadowBlur=r*.18;
- ctx.strokeStyle=g;ctx.lineWidth=r*.045;ctx.beginPath();ctx.arc(0,0,r*.79,0,TAU);ctx.stroke();
- ctx.shadowBlur=0;
- for(let i=0;i<7;i++){
-  ctx.globalAlpha=.18+i*.09;ctx.beginPath();ctx.lineWidth=r*.018;
-  ctx.ellipse(0,0,r*(1.74-i*.12),r*(.08+i*.017),0,0,PI);ctx.stroke()
- }
- ctx.globalAlpha=.65;ctx.rotate(t*.3);ctx.drawImage(images.portal,-r*.67,-r*.67,r*1.34,r*1.34);ctx.restore();
+ AstraVoyage.portal(ctx,images.portal,x,y,r,t);
 }
 function planet(b){
- const p=project(b),x=p.x,y=p.y,r=Math.max(3,b.r*p.z);
+ const p=project(b),x=p.x,y=p.y;
+ const stellar=b.kind==='sun'||b.kind==='red';
+ const detail=stellar?blend(1.9,4.6,cam.z/fit().z):1;
+ const light=stellar?AstraVoyage.star(b.id==='ab'?'alfcent':b.id):null;
+ const r=stellar?mix(5.5*light[0],clamp(b.r*p.z,6,Math.max(W,H)*1.6),detail):Math.max(3,b.r*p.z);
  if(x+r<-16||x-r>W+16||y+r<-16||y-r>H+16)return;
  hitBodies.push({...b,x,y,r});
  if(b.kind==='portal'){portal(x,y,r,time);return}
@@ -274,8 +268,20 @@ function planet(b){
   }
   circle(0,0,r*.31,'#6effee');ctx.restore();return
  }
- const star=b.kind==='sun'||b.kind==='red',earth=b.kind==='earth',j=b.id==='jupiter';
- if(r<2*W)halo(x,y,r*(star?2.9:1.55),star?'#ff7429d5':earth?'#2297ffa4':j?'#ffa07457':'#bddef446');
+ const star=stellar,earth=b.kind==='earth',j=b.id==='jupiter';
+ if(stellar&&detail<1){
+  ctx.save();ctx.globalAlpha=light[1]*(1-detail);
+  const scene=scenes[state.scene];
+  if(b.id===scene.from||b.id===scene.to){
+   const tip=project(state.r.at(b.id===scene.from?0:1));
+   path([{x,y},tip],light[2]+'ac',1.5,[2,5]);
+  }
+  halo(x,y,Math.max(23,r*3),light[2]+'a8');
+  circle(x,y,r,light[2]);circle(x,y,r*.56,'#fff6e2');ctx.restore();
+  if(!detail)return;
+ }
+ ctx.save();ctx.globalAlpha=detail;
+ if(r<2*W)halo(x,y,r*(star?2.9:1.55),star?light[2]+'a6':earth?'#2297ffa4':j?'#ffa07457':'#bddef446');
  ctx.save();ctx.translate(x,y);ctx.rotate((j?.126:earth?-.24:b.kind==='europa'?-.65:.09)+cam.a);
  const ring=front=>{
   ctx.save();ctx.rotate(-.36);ctx.scale(1,.3);
@@ -292,7 +298,7 @@ function planet(b){
   g.addColorStop(0,earth?'#85deff':'#fce5c9');g.addColorStop(.8,'#627daa10');
   circle(0,0,r,g,true);
  }
- ctx.restore();
+ ctx.restore();ctx.restore();
 }
 function textAt(x,y,str,color,size=13,align='center'){
  ctx.save();ctx.font='600 '+size+'px "Segoe UI","Microsoft YaHei UI",sans-serif';ctx.textAlign=align;ctx.textBaseline='middle';
@@ -375,6 +381,16 @@ function drawLine(r,selected,f){
  }
  if(passed.length)path(passed,'#07152bd9',9);
  if(selected){
+  if(s.active&&!f.fx&&!flightTools.away&&s.t<r.total){
+   const t=advance(r,s.t,2,s.rate*flightTools.factor(),s.cfg.policy);
+   const ahead=frame(r,Math.min(t,f.p.until)),u=Math.min(f.p.end,ahead.f);
+   const line=Array.from({length:17},(_,i)=>project(r.at(mix(f.f,u,i/16))));
+   const dest=line.at(-1);
+   if(dist(line[0],dest)>32){
+    path(line,'#e2fbffcf',2.5,[6,6]);
+    circle(dest.x,dest.y,5,'#174365');circle(dest.x,dest.y,5,'#ecffff',true);
+   }
+  }
   const gap=clamp(66-10*Math.log2(Math.max(.1,cam.z)),32,88);
   let mark=reduce?gap/2:(gap/2+flowOffset)%gap;
   for(let i=1;i<pr.length;i++){
@@ -399,15 +415,16 @@ function drawShip(f){
  const p=project(f.ship);
  const a=screenBearing(f.ship,project)+PI/2,occ=hitBodies.some(b=>b.kind!=='portal'&&b.kind!=='port'&&dist(b,p)<b.r);
  const zoom=narrowPlan()?.64:state.active&&state.mode!==0?1.35:1;
- const fade=f.fx&&!f.p.rapid?1-blend(.1,.23,f.q)+blend(.77,.9,f.q):1;
+ const fade=f.fx&&!f.p.rapid?1-blend(.1,.23,f.q)+blend(.77,.9,f.q):
+   f.fx&&f.p.rapid&&!f.worm&&!reduce?1-blend(.76,.95,f.time)+blend(1.31,1.66,f.time):1;
  if(fade===0)return;
- ctx.save();ctx.translate(p.x,p.y);ctx.rotate(a);ctx.scale(zoom*fade,zoom*fade);
+ ctx.save();ctx.translate(p.x,p.y);ctx.rotate(a);const size=flightTools.beaconScale*zoom*fade;ctx.scale(size,size);
  if(!state.active||state.mode===0){circle(0,0,21,'#0f4667ce');circle(0,0,21,'#6df2f6b0',true)}
  if(occ){circle(0,0,21,'#051a30a0');circle(0,0,23,'#aafaff',true);ctx.globalAlpha=.82}
  if(state.active&&state.t<state.r.total&&state.cfg.effects){
-  const throttle=reduce?.5:blend(0,.12,f.f)*(1-blend(.78,1,f.f));
+  const throttle=state.paused?.05:reduce?.5:f.fx&&f.p.rapid?f.drive*1.65:blend(0,.12,f.f)*(1-blend(.78,1,f.f));
   const plume=17+throttle*(49+3*Math.cos(time*19));
-  const trail=ctx.createLinearGradient(0,14,0,plume);trail.addColorStop(0,'#c9faff');trail.addColorStop(.3,'#48eeffd9');trail.addColorStop(1,'#5a62ff00');
+  const trail=ctx.createLinearGradient(0,14,0,plume),color=flightTools.plumeColor;trail.addColorStop(0,'#f0ffff');trail.addColorStop(.3,color+'d9');trail.addColorStop(1,color+'00');
   ctx.fillStyle=trail;ctx.beginPath();ctx.moveTo(-4,13);ctx.lineTo(0,plume);ctx.lineTo(4,13);ctx.fill();
   if(!reduce&&f.f>.78){
    const brake=Math.sin(PI*blend(.78,1,f.f));
@@ -417,7 +434,7 @@ function drawShip(f){
    }
   }
  }
- ctx.shadowColor='#70edff';ctx.shadowBlur=7*quality();ctx.drawImage(images.ship,-17,-22,34,42);ctx.restore();
+ ctx.shadowColor=flightTools.plumeColor;ctx.shadowBlur=6*quality();flightTools.drawMarker(ctx,images.ship);ctx.restore();
 }
 // The capture gate closes around the actual orbit-entry point, rather
 // than the moving planet sprite. A paused frame has no independent timer.
@@ -449,39 +466,7 @@ function special(f){
  }
  if((state.cfg.show!=='map'||f.p.audition)&&!reduce){
   const k=state.cfg.show==='theater'?1:opacity;
-  ctx.fillStyle=f.worm?'#070412ee':'#071930bd';ctx.fillRect(0,0,W,H);
-  const z=Math.min(W,H)*.215*k;
-  halo(x,y,z*3.8,f.worm?'#6942b8ac':'#247fabc0');
-  const rnd=random(216);
-  for(let j=0;j<340*quality();j++){
-   const a=TAU*rnd(),l=(rnd()+v*(1.3+rnd()))%1,d=z*.56+l*l*W*.71;
-   const pt=off=>({x:x+Math.cos(a+off*.026)*d*(1+.19*off),y:y+Math.sin(a+off*.025)*d*(1+.19*off)});
-   path([pt(0),pt(1)],j%4?'#8fcaff96':'#ffd2a1ba',.28+1.55*l)
-  }
-  if(f.worm){
-   // A curved field of light bends toward the photon ring at entry.
-   const size=z*(.84+.48*Math.sin(v*PI));
-   ctx.save();ctx.translate(x,y);ctx.rotate(v*.8);
-   for(let j=0;j<36*quality();j++){
-   const a=j*2.39996+v*PI*2,base=size*(.87+rnd()*.34);
-    ctx.beginPath();ctx.arc(0,0,base,a,a+.12+rnd()*.85);
-    ctx.strokeStyle=j%3?'#d5baff9e':'#9874ffbe';ctx.lineWidth=.6+rnd()*1.5;ctx.stroke();
-   }
-   ctx.restore();portal(x,y,size,v*11);
-  }else{
-   // Perspective rings converge toward a single exit point.
-   ctx.save();ctx.translate(x,y);ctx.rotate(v*.7);
-   for(let i=0;i<12;i++){
-    const d=(v*2.2+i/12)%1, radius=z*(.08+d*d*2.4);
-    ctx.globalAlpha=opacity*Math.sin(PI*d);
-    circle(0,0,radius,i%2?'#bba6ff':'#89f4ff',true);
-    for(let j=0;j<8;j++){
-     const a=j*TAU/8;
-     path([{x:Math.cos(a)*radius,y:Math.sin(a)*radius},{x:Math.cos(a)*radius*1.25,y:Math.sin(a)*radius*1.25}],'#ccdeff8c',1.4);
-    }
-   }
-   ctx.restore();
-  }
+  AstraVoyage.passage(ctx,images.portal,W,H,x,y,Math.min(W,H)*.215*k,v,f.worm,quality(),opacity);
  }
  ctx.globalAlpha=.32*Math.max(0,1-Math.min(Math.abs(v-.23),Math.abs(v-.77))/.064);
  if(!reduce)halo(x,y,W*.65,f.worm?'#d6bdff':'#ccfcff');
@@ -540,15 +525,19 @@ function draw(f,dt,snap=false){
  }
  labels();traffic.paint(f);flightTools.paint();
  if(!flightTools.away)docking(f);
- if(f.p.rapid&&state.cfg.effects&&!reduce){
-  const points=Array.from({length:13},(_,k)=>project(state.r.at(mix(Math.max(f.p.from,f.f-.19),f.f,k/12))));
-  for(let i=1;i<points.length;i++){
-   const pair=[points[i-1],points[i]];
-   path(pair,'#a060ff82',i*1.65);path(pair,'#ead6ff',i*.5)
+ if(state.active&&!flightTools.away&&state.cfg.effects&&!reduce){
+  if(f.p.rapid){
+   const at=u=>project(state.r.at(mix(f.p.from,f.p.end,u)));
+   const o={a:at(0),b:at(1),key:state.r.lane,at,seed:state.entrySeed||0,quality:quality()};
+   const sections=f.worm?[[.84,4.09,'entry'],[4.09,5.01,'switch'],[5.01,5.63,'exit']]:
+     [[.23,.95,'charge'],[.95,1.31,'vanish'],[1.31,1.78,'appear']];
+   for(const [start,end,phase] of sections)if(f.time>=start&&f.time<end){
+    (f.worm?AstraTransit.bridge:AstraTransit.jump)(ctx,{...o,phase,t:(f.time-start)/(end-start)});
+   }
+  }else if(!f.fx&&state.mode!==0&&state.mode!==4){
+   const force=Math.min(1,.28+.12*state.rate*flightTools.factor())*blend(0,.1,f.f)*(1-blend(.84,1,f.f));
+   AstraTransit.dust(ctx,W,H,screenBearing(f.ship,project),f.f*2200,force,quality());
   }
-  const start=project(state.r.at(f.p.from)),end=project(state.r.at(f.p.end));
-  const x=mix(start.x,end.x,f.q),y=mix(start.y,end.y,f.q);
-  halo(x,y,56,'#b67dff7f')
  }
  drawShip(f);special(f);
  $('needle').style.transform='rotate('+cam.a+'rad)';

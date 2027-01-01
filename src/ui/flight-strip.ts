@@ -14,7 +14,16 @@ function fromChart(doc:Document|null|undefined): FlightStrip|undefined {
   const key="map:"+text("sector")+":"+text("startName")+":"+text("endName");
   const paused=pause.dataset.name==="play";
   const done=pause.hidden||pause.dataset.name==="replay";
+  const warning=doc.querySelector<HTMLButtonElement>("#lane-advice:not([hidden])");
+  const forecast=doc.querySelector<HTMLButtonElement>("#forecast[data-level='2']");
+  const pilot=doc.body.dataset.helm;
+  const review=warning&&!warning.disabled?warning:forecast;
+  const incident=warning?.disabled?text("lane-advice"):review?.textContent&&
+    (pilot==="passenger"?tr("前方路况 · 查看预报","Traffic · Report"):
+      pilot==="captain"?tr("高风险航段 · 舰长处置","Risk · Captain review"):
+      (warning?text("lane-advice"):tr("高风险航段 · 查看预报","Risk · Forecast")));
   return {key,title:text("status")+" · "+text("now"),speed:text("speed"),eta:text("eta"),
+    notice:!done&&incident?{title:incident,action:review?()=>review.click():undefined}:undefined,
     progress:Number(seek.value)/10000,paused,
     toggle:done?undefined:(expected)=>{if(paused===expected)pause.click()},
     locate:()=>{doc.getElementById("locate")?.click();doc.defaultView?.focus()}};
@@ -32,6 +41,17 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
   const play=strip.querySelector<HTMLButtonElement>("#island-play")!;
   const locate=strip.querySelector<HTMLButtonElement>("#island-locate")!;
   root.append(strip);
+  const notice=document.createElement("div"),message=document.createElement("button"),dismiss=document.createElement("button");
+  notice.id="island-notice";notice.hidden=true;notice.setAttribute("role","status");
+  dismiss.textContent="×";notice.append(message,dismiss);root.append(notice);
+  let dismissed="",current="";
+  dismiss.onclick=()=>{dismissed=current;notice.hidden=true};
+  message.onclick=()=>{
+    const live=read();
+    if(live?.notice&&current===live.key+"|"+live.notice.title){
+      dismiss.click();live.notice.action?.();
+    }
+  };
   let last:FlightStrip|undefined;
   function read(chart=root.closest("dialog.course-window")){
     if(chart)return fromChart(chart.querySelector("iframe")?.contentDocument);
@@ -49,6 +69,15 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
     if(document.hidden)return;
     const chart=root.closest("dialog.course-window");
     const now=read(chart);
+    current=now?.notice?now.key+"|"+now.notice.title:"";
+    if(!current)dismissed="";
+    const show=!!current&&dismissed!==current;
+    if(notice.hidden===show)notice.hidden=!show;
+    if(now?.notice&&show){
+      dismiss.ariaLabel=tr("收起路况提示","Dismiss traffic");
+      write(message,now.notice.title);
+      message.disabled=!now.notice.action;
+    }
     last=now;
     if(strip.hidden===!!now)strip.hidden=!now;
     const compact=root.hasAttribute("data-compact");
@@ -85,7 +114,7 @@ export function initFlightStrip(root:HTMLElement,collapse:()=>void) {
   };
   for(const type of ["visibilitychange","astra:orders","astra:home-data","astra:page","astra:simulation"])
     document.addEventListener(type,refresh);
-  new MutationObserver(refresh).observe(root,{attributes:true,attributeFilter:["data-compact","data-view"]});
+  new MutationObserver(refresh).observe(root,{attributes:true,attributeFilter:["data-compact","data-view","data-pure"]});
   window.addEventListener("storage",refresh);
   window.addEventListener("focus",refresh);
   onLangChange(refresh);

@@ -540,7 +540,7 @@ async function smokeSearchbar(page) {
   eq(
     "占位文字（中文）",
     await page.eval("document.querySelector('#route-search').placeholder"),
-    "搜索天体或母港",
+    "搜索天体、功能或设置",
   );
 }
 
@@ -688,6 +688,83 @@ async function smokeBackground(page, requests) {
 }
 
 // 用真实 RAF 记录同一回调中的四处文案，避免轮询错过切换边界。
+async function smokeIslandSettings(page) {
+  const result = await page.eval(`(async () => {
+    const el = id => document.getElementById(id);
+    const input = el("route-search");
+    const choose = word => {
+      window.dispatchEvent(new KeyboardEvent("keydown",{key:"k",ctrlKey:true}));
+      input.value=word;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      el("atlas-results").querySelector(".atlas-row .inspect-object")?.click();
+    };
+    const checks=[];
+    for(const [q,id] of [["壁纸模糊","blur"],["玻璃 靠近范围","glass-radius"],["smart zoom","guidance-auto"],["鼠标","pointer-normal"],
+      ["局部光亮","glass-reflection"],["光斑颜色","glass-lightColor"],["光亮半径","glass-lightRadius"]]){
+      choose(q);
+      const dialog=document.querySelector("dialog[open]");
+      checks.push(document.activeElement===el(id)&&el(id).getClientRects().length>0);
+      dialog?.close();
+      await new Promise(requestAnimationFrame);
+    }
+    choose("光亮强度");
+    const field=el("glass-lightStrength"),radius=el("glass-radius");
+    const set=(item,value)=>{item.value=value;for(const event of ["input","change"])item.dispatchEvent(new Event(event))};
+    const original=radius.value;
+    set(radius,"55");set(field,"0");set(el("glass-lightColor"),"#ff00dd");
+    const disabled=!document.documentElement.hasAttribute("data-local-light");
+    el("glass-light-reset").click();
+    const reset=field.value==="60"&&el("glass-lightColor").value==="#78d1ff"&&radius.value==="55";
+    set(radius,original);
+    el("astra-preferences").close();
+    document.querySelector('[data-p="route"]').click();
+    await new Promise(r=>setTimeout(r,450));
+    choose("首页");
+    await new Promise(r=>setTimeout(r,450));
+    return {checks,disabled,reset,home:document.querySelector("main").dataset.page};
+  })()`);
+  truthy("灵动岛按中英文和组合词定位已展开的设置项", result.checks.every(Boolean), JSON.stringify(result));
+  truthy("局部光亮能关闭并单独恢复默认，保留原有按钮靠近范围", result.disabled&&result.reset,JSON.stringify(result));
+  eq("灵动岛搜索首页可直接返回", result.home,"home");
+}
+
+async function smokeSystemHandoff(page) {
+  await page.click('[data-p="route"]');
+  try {
+    const result = await page.eval(`(async () => {
+      const el = id => document.getElementById(id);
+      function select(id, value) {
+        el(id).value = value;
+        el(id).dispatchEvent(new Event("change", {bubbles:true}));
+      }
+      const oldRate = el("hud-rate").value;
+      select("from","proxima");
+      select("to","sun");
+      select("sub","europa");
+      el("call").click();
+      el("go").click();
+      el("hud-pilot").click();
+      select("hud-rate","10");
+      const start = performance.now();
+      while (el("system-view").hidden && performance.now() - start < 20000)
+        await new Promise(requestAnimationFrame);
+      select("hud-rate","5");
+      const eta = el("hud-eta").textContent;
+      const distance = parseFloat(el("hud-remain").textContent);
+      const single = !el("system-view").hidden && el("sys-ship").getBoundingClientRect().width > 0 &&
+        getComputedStyle(el("map")).visibility === "hidden";
+      await new Promise(resolve=>setTimeout(resolve,1050));
+      select("hud-rate",oldRate);
+      return {eta, distance, single};
+    })()`);
+    truthy("星际转入系内只显示一艘星舰", result.single);
+    truthy("转场中调速保留系内剩余时间与距离", result.distance > 0 && /[1-9]/.test(result.eta));
+  } finally {
+    await page.click("#stop");
+    await page.click('[data-p="home"]');
+  }
+}
+
 async function smokeRift(page) {
   await page.click('[data-p="route"]');
   for (const from of ["luytens", "sun"]) {
@@ -775,8 +852,26 @@ async function smokeWormholePulse(page, cdp, sessionId) {
   try {
     await page.click("#call");
     await page.click("#go");
+    const views = await page.eval(`(() => {
+      const el = id => document.getElementById(id);
+      const snapshot = () => [el("hud-phase").textContent, el("hud-eta").textContent, el("hud-remain").textContent];
+      const sprite = () => el("ship-art").getAttribute("href");
+      el("go").click();
+      const before = snapshot(), active = sprite();
+      el("hud-pilot").click();
+      const pilot = sprite(), visible = el("pilot-play").getClientRects().length > 0;
+      el("hud-pilot").click();
+      const restored = sprite(), after = snapshot();
+      el("go").click();
+      return { active, pilot, visible, restored, before, after };
+    })()`);
+    truthy("路线使用星舰库贴图", views.active?.startsWith("/ships/"));
+    truthy("2.5D 导航显示控制栏和默认银翼", views.visible && views.pilot === "/atlas/voyager.svg");
+    eq("返回路线恢复原舰", views.restored, views.active);
+    eq("暂停时切换视图不改变航程", JSON.stringify(views.after), JSON.stringify(views.before));
     await checkPulse(false);
     await page.click("#stop");
+    truthy("停止后清空穿越画面", await page.eval("document.getElementById('route-passage').hidden"));
     await sleep(250);
 
     await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
@@ -943,7 +1038,9 @@ async function main() {
     await smokeSearchbar(page);
     await smokeOrders(page);
     await smokeBackground(page, requests);
+    await smokeIslandSettings(page);
     await smokeWormholePulse(page, cdp, sessionId);
+    await smokeSystemHandoff(page);
     await smokeRift(page);
     const { smokeCaptain } = await import("./captain-smoke.mjs");
     truthy("舰长卡、支付和记录回归", await smokeCaptain(page));

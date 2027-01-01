@@ -7,7 +7,7 @@ test("灵动岛在首页空闲、暂停和后台不轮询，恢复后只有一�
   const pending=new Map<number,number>();
   let seq=0,compact=false,observe=()=>{},clicks=0;
   const page=Object.assign(new EventTarget(),{
-    hidden:false,createElement:()=>({querySelector:(selector:string)=>selector==="#island-play"?play:{}})
+    hidden:false,createElement:()=>({setAttribute(){},append(){},querySelector:(selector:string)=>selector==="#island-play"?play:{}})
   });
   const play={onclick:()=>{}};
   const root={dataset:{view:"home"},closest:()=>null,append(){},hasAttribute:()=>compact};

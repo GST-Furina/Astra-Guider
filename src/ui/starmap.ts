@@ -1,16 +1,22 @@
 import { trafficMap } from "./traffic-map.ts";
+import { crossingCamera, crossingPose, ease } from "../core/flight-scene.ts";
+import {atAnchor,interpolateView,restoreDuration,releaseDistance,response,approachScale,arrowRange,cueForTurn,shortTurn} from "../core/flight-camera.ts";
+import { createPassage, starLight } from "./flight-scene.ts";
+import { inPilotView, markerGeometry, markerLength, pilotKey, plumeColor } from "./pilot-view.ts";
 import { conditions } from "../core/traffic.ts";
-import { aimCamera, mapTransit } from "../core/route-guidance.ts";
+import { aimCamera, mapFold, mapTransit } from "../core/route-guidance.ts";
+import { lightPass, attitude, flightVisuals } from "./express.ts";
 import { guidance, saveGuidance } from "./route-navigation.ts";
 import { orbitalView } from "./orbital-view.ts";
+import {arrivalBridge,systemDetail,type Handoff} from "./system-detail.ts";
 import { radiusKm } from "../data/solar.ts";
 import { buildHeadingLegs, facingLeg, headingOf, type HeadingLeg } from "../core/heading.ts";
 import { schematicPoints } from "../core/atlas.ts";
 import { loadNavigation, rememberView } from "../core/navigation.ts";
 /* 全屏星图：首页与路线页共用同一个实例。
    世界坐标（光年）由 core/camera 换算成屏幕坐标，缩放/拖动只改相机，不动几何。
-   星点、文字、星舰都是固定像素尺寸，不随缩放变大。
-   这里不跑定时器或 requestAnimationFrame 循环：每次交互重画一次。 */
+   远景星点随缩放微调，系内视图单独绘制光球。文字与舰体按屏幕像素绘制。
+   航行时共享航程时钟，暂停操作只在相机缓动期间重画。 */
 
 import {
   fitPoints,
@@ -158,6 +164,8 @@ export interface StarMapHooks {
 }
 
 export interface StarMapHandle {
+  nextTurn(leg:number):ReturnType<typeof cueForTurn>|undefined;
+  handoff():Handoff|null;
   focusObject(starId: string | null): void;
   /** 更新全部方案（selected 高亮）、三维直线距离与需要常显标签的星，随后重画 */
   setPlans(plans: SceneSegment[][], selected: number, directDistanceLy: number, labels: Iterable<string>): void;
@@ -203,6 +211,7 @@ interface StarNode {
   screen: Vec2;
   circle: SVGCircleElement;
   glow: SVGCircleElement;
+  weight: number;
   label: SVGTextElement;
   labelWidth: number;
   labelLeft?: boolean;
@@ -231,8 +240,8 @@ function overlap(a: Box, b: Box): boolean {
 }
 
 /** 贴图在屏幕上的尺寸与偏移：让 sprite.anchor 那个像素正好落在原点。 */
-function geometryOf(sprite: ShipSprite) {
-  const scale = shipLength / Math.max(sprite.hullLen, 1);
+function geometryOf(sprite: ShipSprite, length:number) {
+  const scale = length / Math.max(sprite.hullLen, 1);
   const width = sprite.w * scale;
   const height = sprite.h * scale;
   return {
@@ -243,8 +252,9 @@ function geometryOf(sprite: ShipSprite) {
   };
 }
 
-function applySprite(art: SVGImageElement, sprite: ShipSprite): void {
-  const geometry = geometryOf(sprite);
+function applySprite(art: SVGImageElement, source: ShipSprite): void {
+  const {sprite,length}=markerGeometry(source);
+  const geometry = geometryOf(sprite,length||shipLength);
   art.setAttribute("href", sprite.url);
   art.setAttributeNS(XLINK_NS, "xlink:href", sprite.url);
   art.setAttribute("x", geometry.x.toFixed(2));
@@ -320,6 +330,7 @@ export function initStarMap(
   let suppressPointer = false;
 
   svg.replaceChildren();
+  const passage=createPassage(svg);
 
   const pinLayer = svgEl("g");
   const routeLayer = svgEl("g");
@@ -377,7 +388,7 @@ export function initStarMap(
 
   // 折跃与虫洞各一套尾焰配色；换色只改 fill，不重建节点
   const tailPalette: [string, string, string][] = [
-    ["fold", "#ffe6c4", "#d56e0c"],
+    ["fold", "#defdff", "#36cdef"],
     ["worm", "#f2e0ff", "#9334e6"],
   ];
   const extraTail: SVGRadialGradientElement[] = [];
@@ -401,7 +412,7 @@ export function initStarMap(
 
   // 护盾：边缘柔和的淡色圆，不透明度峰值交给 CSS
   const shieldPalette: [string, string][] = [
-    ["fold", "#f6ae2d"],
+    ["fold", "#66edff"],
     ["worm", "#c58af9"],
   ];
   const shieldGradients: SVGRadialGradientElement[] = [];
@@ -453,12 +464,21 @@ export function initStarMap(
   const slideStreaks = svgEl("path");
   slideStreaks.setAttribute("class", "fx-worm-slide-streaks");
   slideLayer.append(slideLine, slideStreaks);
+  const mouths=[0,1].map(side=>{
+    const g=svgEl("g"),disc=svgEl("circle"),ring=svgEl("ellipse"),texture=svgEl("image");
+    disc.setAttribute("r","17");
+    disc.style.fill="#090817";disc.style.stroke=side?"#f6c1ff":"#aaa1ff";
+    disc.style.strokeWidth="1.5";
+    texture.setAttribute("href","/wormhole/natural.png");
+    texture.setAttribute("x","-15");texture.setAttribute("y","-15");
+    texture.setAttribute("width","30");texture.setAttribute("height","30");
+    ring.setAttribute("rx","28");ring.setAttribute("ry","5");
+    ring.style.fill="none";ring.style.stroke=side?"#ffb9a4":"#abbfff";ring.style.strokeWidth="1.4";
+    g.append(disc,texture,ring);g.setAttribute("class","crossing-mouth");slideLayer.append(g);
+    return g;
+  });
   const flyThrough=svgEl("g"),tail=svgEl("path"),craft=svgEl("image");
-  craft.setAttribute("href","/atlas/voyager.svg");
-  craft.setAttribute("x","-16");craft.setAttribute("y","-20");
-  craft.setAttribute("width","32");craft.setAttribute("height","40");
-  tail.setAttribute("d","M-5 11 L0 84 L5 11 Z");
-  tail.setAttribute("fill","#d1b6ff");
+  tail.setAttribute("fill","url(#ship-tail-worm)");
   flyThrough.append(tail,craft);
   flyThrough.setAttribute("class","worm-runner");
   slideLayer.append(flyThrough);
@@ -504,7 +524,8 @@ export function initStarMap(
     camera=panBy(camera,(view.w-side)/2-center.x,view.h/2+(side?0:50)-center.y);
     closeOverlays();render();saveCamera();
   });
-  svg.append(defs, roadLayer, pinLayer, routeLayer, wormLayer, slideLayer, foldLayer, starLayer, unknownLayer, flashLayer, effectLayer, shipGroup);
+  svg.append(defs, roadLayer, pinLayer, routeLayer, wormLayer, foldLayer, starLayer, unknownLayer, flashLayer, effectLayer, slideLayer, shipGroup);
+  const lightsFX=lightPass(svg,slideLayer),bank=attitude(shipBody,shipArt,shipTail);
 
   // 飞行动画状态：转场光环、白闪、出口提示与跟随开关
   let flightFrame: FlightFrame | null = null;
@@ -520,23 +541,40 @@ export function initStarMap(
     });
   }
   let following = true;
+  let orbit:{angle:number;tilt:number}|null=null;
+  let nudge={x:0,y:0},lastPose=0,settle=0;
+  let recovery:{from:Camera;start:number;duration:number}|null=null;
+  let anchor:Vec2|null=null;
+  function clearGesture(){
+    cancelAnimationFrame(settle);settle=0;orbit=null;recovery=null;
+    nudge={x:0,y:0};anchor=null;
+  }
+  function animateInput(ms=640){
+    cancelAnimationFrame(settle);
+    const stop=performance.now()+ms;
+    function apply(now:number){
+      const frame=flightFrame;
+      if(!following||!frame||!fxRun.open||page!=="route"||frame.arrived||document.hidden)return;
+      const world=shipWorldOf(frame);
+      if(world&&now-lastPose>23&&frame.phase!=="worm-switch"){
+        camera=guide(frame,world,Math.min(.04,(now-lastPose)*.001));
+        lastPose=now;render();
+      }
+      if(now<stop)settle=requestAnimationFrame(apply);
+    }
+    settle=requestAnimationFrame(apply);
+  }
   let returnView:Camera|null = null;
   let projectedCourse:FlightFrame|undefined;
   let nextRelayout = 0;
   const futureLine = svgEl("path");
+  const forecast = svgEl("path"),futurePoint=svgEl("circle");
+  forecast.setAttribute("class","nav-forecast");
+  futurePoint.setAttribute("class","nav-prediction");
+  futurePoint.setAttribute("r","5");
   const pastLine = svgEl("path");
   futureLine.setAttribute("class","r-flow");
   pastLine.setAttribute("class","r-progress");
-  const tunnel = svgEl("g");
-  tunnel.setAttribute("class","fx-tunnel");
-  const tunnelPaths = ["#bfeaff","#83b1ff","#e9bdff"].map(color=>{
-    const lines=svgEl("path");
-    lines.setAttribute("fill","none");
-    lines.setAttribute("stroke",color);
-    tunnel.append(lines);
-    return lines;
-  });
-  slideLayer.append(tunnel);
   let toastKey = "";
   let flightLabel: string | null = null;
   let tailLevel = 0;
@@ -566,8 +604,8 @@ export function initStarMap(
   toast.hidden = true;
   stage.append(toast);
 
-  // Reuse three radial paints instead of compositing a filter stack per star.
-  for (const [i, color] of ["#bedbff", "#fed4ad", "#ffdb93"].entries()) {
+  const hues=[...new Set(stars.map(s=>starLight(s.id)[2]))];
+  for (const [i, color] of hues.entries()) {
     const gradient = svgEl("radialGradient");
     gradient.id = "starlight-" + i;
     for (const [offset, opacity] of [[0, .98], [.12, .64], [.23, .27], [.52, .09], [1, 0]]) {
@@ -579,19 +617,20 @@ export function initStarMap(
     }
     defs.append(gradient);
   }
-  const nodes: StarNode[] = stars.map((star, index) => {
+  const nodes: StarNode[] = stars.map(star => {
     const world = worldPoints.get(star.id) ?? { x: 0, y: 0 };
     const circle = svgEl("circle");
     const label = svgEl("text");
     label.setAttribute("class", "map-label");
-    circle.setAttribute("r", star.id === "sun" ? "6.5" : "3.5");
+    const [weight,power,color]=starLight(star.id);
+    circle.style.fill=color;
     circle.dataset.star = star.id;
     const glow = svgEl("circle");
     glow.setAttribute("class", "star-glow");
-    glow.setAttribute("r", star.id === "sun" ? "41" : "29");
-    glow.style.fill = "url(#starlight-" + (star.id === "sun" ? 2 : index % 3 === 1 ? 1 : 0) + ")";
+    glow.setAttribute("opacity",String(power));
+    glow.style.fill = "url(#starlight-" + hues.indexOf(color) + ")";
     starLayer.append(glow, circle, label);
-    return { star, world, screen: { x: 0, y: 0 }, circle, glow, label, labelWidth: 0 };
+    return { star, weight, world, screen: { x: 0, y: 0 }, circle, glow, label, labelWidth: 0 };
   });
 
   // —— 卡片与右键菜单，挂在 stage 上，和 SVG 同级 ——
@@ -631,6 +670,7 @@ export function initStarMap(
     }
 
     svg.setAttribute("viewBox", `0 0 ${view.w} ${view.h}`);
+    reframe();
     render();
   }
 
@@ -650,6 +690,8 @@ export function initStarMap(
     menu.hidden = true;
 
     const mapPage = next === "home" || next === "route";
+    if(next!=="route"){passage.clear();lightsFX.clear()}
+    for(const layer of [slideLayer,foldLayer,flashLayer,effectLayer])layer.style.visibility=next==="route"?"":"hidden";
     routeLayer.style.display = next === "route" ? "" : "none";
     shipGroup.style.display = next === "route" ? "" : "none";
     pinLayer.style.display = mapPage ? "" : "none";
@@ -813,7 +855,11 @@ export function initStarMap(
 
       const p1 = worldToScreen(camera, view, a);
       const p2 = worldToScreen(camera, view, b);
-      const d = segment.type === "wormhole"
+      // Spread only unselected, matching lanes. Never alter the selected path
+      // or the world coordinates from which the ship's position is derived.
+      const shares=!selected&&!flying&&segment.type==="cruise"&&plans.some((legs,i)=>
+        (i===selectedPlan||i<index)&&legs.some(l=>l.from===segment.from&&l.to===segment.to));
+      const d = segment.type === "wormhole"||shares
         ? arcPath(p1, p2, index + legIndex)
         : `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
 
@@ -822,6 +868,7 @@ export function initStarMap(
       path.setAttribute("d", d);
       const traveled=selected && flightFrame && legIndex<flightFrame.legIndex;
       path.setAttribute("class", "r "+segment.type+(traveled?" traveled":""));
+      path.classList.toggle("on-leg",!!(selected&&flying&&legIndex===flightFrame?.legIndex));
       if(selected&&!traveled&&segment.type==="cruise"&&segment.distanceLy!==undefined&&flying){
         const road=conditions({...segment,distanceLy:segment.distanceLy,type:"cruise"},stamp);
         path.dataset.risk=String(road.level);
@@ -829,16 +876,21 @@ export function initStarMap(
       if(selected&&!traveled){
         const dx=p2.x-p1.x,dy=p2.y-p1.y,len=Math.hypot(dx,dy)||1;
         const bend=segment.type==="wormhole"?Math.min(70,12+len*.08)*((index+legIndex)%2===0?1:-1):0;
-        const gap=clamp(66-8*Math.log2(camera.scale/fitCamera.scale),36,82);
-        const offset=flying&&!reducedMotion()&&flightFrame?.legIndex===legIndex?(flightFrame.legT*260)%gap:0;
-        const count=Math.min(120,Math.floor(len/gap));
-        for(let k=0;k<count;k++){
-          const u=((k+.5)/count+offset/len)%1;
-          if(Math.min(u,1-u)*len<16 || (flightFrame?.legIndex===legIndex&&flying&&u<flightFrame.pathT))continue;
+        const onLeg=flying&&flightFrame?.legIndex===legIndex;
+        const speed=onLeg?Math.min(1,(flightFrame?.speedLyPerSec??0)*(guidance.cruiseSpeed||1)*.7):0;
+        const gap=clamp(68-7*Math.log2(camera.scale/fitCamera.scale)-speed*9,34,82);
+        const offset=onLeg&&!reducedMotion()&&flightFrame?(flightFrame.pathT*len*.42)%gap:0;
+        const range=arrowRange(p1,p2,view,Math.abs(bend)+22);
+        const progress=flightFrame?.phase==="worm-switch"&&mapTransit(guidance)?ease(flightFrame.phaseT):flightFrame?.pathT??0;
+        const start=Math.max(16,(range?.lo??1)*len,onLeg?progress*len+markerLength(shipLength)*.62:0);
+        const finish=Math.min(len-16,(range?.hi??0)*len);
+        for(let n=offset+gap*(.5+Math.ceil((start-offset)/gap-.5));n<=finish;n+=gap){
+          const u=n/len;
           const x=p1.x+dx*u-dy/len*2*bend*u*(1-u),y=p1.y+dy*u+dx/len*2*bend*u*(1-u);
           if(x<0||y<0||x>view.w||y>view.h)continue;
           const a=Math.atan2(dy,dx)+Math.atan2(2*bend*(1-2*u),len);
-          const c=Math.cos(a)*3,s=Math.sin(a)*3;
+          const size=onLeg?3.3+speed*.9:2.8;
+          const c=Math.cos(a)*size,s=Math.sin(a)*size;
           marks.push("M"+(x-c+s)+" "+(y-s-c)+"L"+(x+c)+" "+(y+s)+" "+(x-c-s)+" "+(y-s+c));
         }
       }
@@ -969,7 +1021,11 @@ export function initStarMap(
 
     track = points.length >= 2 ? buildTrack(points) : null;
 
+    const stellarSize=4.5+2.8*ease(Math.log2(currentZoom())/5);
     for (const node of nodes) {
+      const r=stellarSize*node.weight;
+      node.circle.setAttribute("r",r.toFixed(2));
+      node.glow.setAttribute("r",(r*6.8).toFixed(1));
       node.glow.setAttribute("cx", node.screen.x.toFixed(2));
       node.glow.setAttribute("cy", node.screen.y.toFixed(2));
       node.circle.setAttribute("cx", node.screen.x.toFixed(2));
@@ -982,6 +1038,19 @@ export function initStarMap(
 
     if (relayout || (schematic && page === "home")) layoutLabels(forced);
     else positionLabels();
+    const pose=page==="route"&&flightFrame?.visible?shipWorldOf(flightFrame):null;
+    const marker=pose?worldToScreen(camera,view,pose):null;
+    const pad=markerLength(shipLength)*.65+8;
+    for(const node of nodes){
+      const dx=marker?Math.abs(marker.x-node.screen.x):Infinity;
+      const dy=marker?Math.abs(marker.y-node.screen.y):Infinity;
+      const portal=(flightFrame?.type==="wormhole"&&mapTransit(guidance)||flightFrame?.type==="fold"&&mapFold(guidance))&&fxRun.open&&
+        (node.star.id===flightFrame.from||node.star.id===flightFrame.to);
+      const shift=portal?(node.screen.y<100?-52:57):
+        dy<pad&&dx<pad+node.labelWidth?pad*(1-ease((dx-12)/Math.max(pad,node.labelWidth)))*(1-ease(dy/pad)):0;
+      if(Math.abs(shift)>1)node.label.setAttribute("transform","translate(0 "+(-shift).toFixed(1)+")");
+      else node.label.removeAttribute("transform");
+    }
     placeShip();
     positionCard();
   }
@@ -1242,7 +1311,7 @@ export function initStarMap(
 
   /** 光环、尾焰的几何随舰身大小重算；尾焰在舰体下层，不遮住贴图。 */
   function applyShipDecor(): void {
-    const length = shipLength;
+    const length = markerLength(shipLength);
     const aura = length * 0.62;
     shipAura.setAttribute("rx", aura.toFixed(2));
     shipAura.setAttribute("ry", (aura * 0.78).toFixed(2));
@@ -1252,6 +1321,7 @@ export function initStarMap(
     const half = length * 0.13;
     shipTail.setAttribute(
       "d",
+      inPilotView?`M ${-half} ${length*.31} Q 0 ${length*.5} ${half} ${length*.31} L0 ${length*1.95} Z`:
       `M ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)}`
       + ` Q 0 ${(length * 0.82).toFixed(2)} ${half.toFixed(2)} ${(length * 0.34).toFixed(2)}`
       + ` Q 0 ${(length * 1.18).toFixed(2)} ${(-half).toFixed(2)} ${(length * 0.34).toFixed(2)} Z`,
@@ -1270,19 +1340,25 @@ export function initStarMap(
   }
 
   function syncArt(): void {
-    const key = `${currentShip.id}:${shipState}`;
+    const key = `${currentShip.id}:${shipState}:${pilotKey()}`;
     if (key === artKey) return;
 
     const sprite = spriteOf(currentShip.id, shipState);
     applySprite(shipArt, sprite);
+    applySprite(craft,sprite);
+    applyShipDecor();
+    tailCool.setAttribute("stop-color",plumeColor());
+    tail.setAttribute("d",`M-6 8 L0 ${markerLength(shipLength)*2.4} L6 8 Z`);
     artKey = key;
   }
 
   const reducedMotion = (): boolean =>
-    typeof window.matchMedia === "function"
+    document.documentElement.dataset.motion==="off" || typeof window.matchMedia === "function"
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function stopFollowing(): void {
+    clearGesture();
+    passage.clear();
     returnView=null;
     if (!following) return;
     following = false;
@@ -1300,6 +1376,7 @@ export function initStarMap(
 
   function placeFlightShip(): void {
     if (!flightFrame || page !== "route") {
+      lightsFX.clear();
       shipGroup.style.display = "none";
       return;
     }
@@ -1315,27 +1392,69 @@ export function initStarMap(
     const direction = headingLegs[face];
     flightHeading = headingOf(direction,flightHeading);
     const placed = worldToScreen(camera, view, world);
+    const sweep=flightFrame.type==="wormhole"&&mapTransit(guidance);
+    const rapidFold=flightFrame.type==="fold"&&mapFold(guidance);
+    const quiet=reducedMotion();
+    const origin=worldPoints.get(flightFrame.from),dest=worldPoints.get(flightFrame.to);
+    if(origin&&dest&&fxRun.open&&!quiet){
+      const a=worldToScreen(camera,view,origin),b=transitEnd(a,dest,flightFrame);
+      const phase=flightFrame.phase;
+      if(sweep&&(phase==="worm-entry"||phase==="worm-switch"||phase==="worm-exit")){
+        lightsFX.draw(view,flightFrame,"gate",a,b,selectedPlan+flightFrame.legIndex);
+        if(phase==="worm-entry"){
+          const heading=crossingPose(a,b,selectedPlan+flightFrame.legIndex,0).angle*180/Math.PI+90;
+          flightHeading+=shortTurn((heading-flightHeading)*Math.PI/180)*180/Math.PI*ease(flightFrame.phaseT*3);
+        }
+      }else if(rapidFold&&(phase==="fold-charge"||phase==="fold-vanish"||phase==="fold-appear")){
+        lightsFX.draw(view,flightFrame,"fold",a,b,0);
+      }else if(phase==="cruise"&&following){
+        lightsFX.draw(view,flightFrame,"dust",a,b,0,Math.min(1,tailLevel*(.33+.12*guidance.rate)));
+      }else lightsFX.clear();
+    }else lightsFX.clear();
+    bank(flightHeading,flightFrame,tailLevel,quiet);
+    const fullSize=sweep&&flightFrame.phase!=="worm-switch";
     shipGroup.style.display = flightFrame.visible ? "" : "none";
     syncArt();
     applyFoldStretch(flightFrame);
-    shipGroup.setAttribute("opacity", flightFrame.opacity.toFixed(2));
+    shipGroup.setAttribute("opacity", fullSize?"1":flightFrame.opacity.toFixed(2));
     shipGroup.setAttribute(
       "transform",
-      `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${flightFrame.scale.toFixed(3)})`,
+      `translate(${placed.x.toFixed(2)} ${placed.y.toFixed(2)}) rotate(${flightHeading.toFixed(2)}) scale(${fullSize?1:flightFrame.scale.toFixed(3)})`,
     );
 
+    forecast.removeAttribute("d");futurePoint.style.display="none";
     if(flightFrame.type==="cruise" && fxRun.open){
       const start=worldPoints.get(flightFrame.from),end=worldPoints.get(flightFrame.to);
       const group=routeNodes?.plans[selectedPlan]?.group;
       if(start&&end&&group){
-        if(pastLine.parentNode!==group)group.append(pastLine,futureLine);
+        if(pastLine.parentNode!==group)group.append(pastLine,futureLine,forecast,futurePoint);
         const a=worldToScreen(camera,view,start),b=worldToScreen(camera,view,end);
         pastLine.setAttribute("d","M "+a.x+" "+a.y+" L "+placed.x+" "+placed.y);
         futureLine.setAttribute("d","M "+placed.x+" "+placed.y+" L "+b.x+" "+b.y);
         futureLine.setAttribute("stroke-dashoffset",reducedMotion()?"0":String(-flightFrame.legT*365));
+        const look=projectedCourse;
+        if(look&&!unknownExitId&&look.legIndex>=flightFrame.legIndex){
+          let path="M "+placed.x+" "+placed.y;
+          let marker=placed;
+          for(let i=flightFrame.legIndex;i<=look.legIndex;i++){
+            const leg=plans[selectedPlan]?.[i];
+            if(!leg||leg.type!=="cruise")break;
+            const next=i===look.legIndex?shipWorldOf(look):worldPoints.get(leg.to);
+            if(!next)break;
+            marker=worldToScreen(camera,view,next);
+            path+=" L "+marker.x+" "+marker.y;
+          }
+          if(Math.hypot(marker.x-placed.x,marker.y-placed.y)>markerLength(shipLength)*.7){
+            forecast.setAttribute("d",path);
+            futurePoint.setAttribute("cx",String(marker.x));futurePoint.setAttribute("cy",String(marker.y));
+            futurePoint.style.display="";
+          }
+        }
       }
     } else { pastLine.remove();futureLine.remove(); }
     placeFoldLine(flightFrame);
+    passage.draw(flightFrame,view,visibleBounds,fxRun.open&&following&&!reducedMotion()&&
+      (flightFrame.type==="fold"?!rapidFold:!mapTransit(guidance)));
     paintSlideFx(flightFrame);
     paintWormFlash(flightFrame);
     updateEffects();
@@ -1820,10 +1939,15 @@ export function initStarMap(
   // —— 尺寸：viewBox 跟随元素实际像素，窗口变化不重置相机 ——
   const observer = new ResizeObserver(() => syncView());
   observer.observe(svg);
-  const panel = document.querySelector("#route-panel");
-  if (panel) new ResizeObserver(() => {
-    if (page === "route") render();
-  }).observe(panel);
+  function reframe(){
+    if(page!=="route"||!fxRun.open||!following||!flightFrame||flightFrame.arrived)return;
+    const world=shipWorldOf(flightFrame);
+    if(world&&!(flightFrame.phase==="worm-switch"&&!mapTransit(guidance)))camera=guide(flightFrame,world,0);
+  }
+  const occlusion=new ResizeObserver(()=>{
+    if(page==="route"){reframe();render()}
+  });
+  for(const box of document.querySelectorAll("#route-panel,#flight-hud"))occlusion.observe(box);
   syncView();
 
   const restore = document.querySelector<HTMLButtonElement>("#restore-view")!;
@@ -1914,8 +2038,11 @@ export function initStarMap(
       else guidance.zoom=clamp(guidance.zoom*factor,.05,160);
       saveGuidance();
       const ship=shipWorldOf(flightFrame);
-      camera=zoomAt(camera,view,ship?worldToScreen(camera,view,ship):localPoint(event),factor,limits);
-      render();
+      recovery=null;
+      if(reducedMotion()||!ship||flightFrame.phase==="worm-switch"){
+        camera=zoomAt(camera,view,ship?worldToScreen(camera,view,ship):localPoint(event),factor,limits);
+        render();
+      }else animateInput(880);
       return;
     }
     stopFollowing();
@@ -1956,12 +2083,24 @@ export function initStarMap(
       pending.dragged = true;
       suppressPointer = true;
       menu.hidden = true;
-      stopFollowing();
+      recovery=null;
+      if(page!=="route"||!fxRun.open||!flightFrame||flightFrame.arrived)stopFollowing();
     }
 
     if (!pending.dragged) return;
 
-    camera = pending.rotate ? turnCamera(camera, dx, dy) : panBy(camera, dx, dy);
+    const focus=following&&flightFrame?shipWorldOf(flightFrame):null;
+    if(focus&&pending.rotate){
+      const rotated=turnCamera(camera,dx,dy);
+      orbit={angle:rotated.angle??0,tilt:rotated.tilt??0};
+      camera=atAnchor(rotated,view,focus,worldToScreen(camera,view,focus));
+    }else{
+      if(focus){
+        nudge.x+=dx;nudge.y+=dy;
+        if(Math.hypot(nudge.x,nudge.y)>releaseDistance(view))stopFollowing();
+      }
+      camera = pending.rotate ? turnCamera(camera, dx, dy) : panBy(camera, dx, dy);
+    }
     blockContext = pending.rotate;
     fitted = true;
     pending.x = point.x;
@@ -1978,7 +2117,8 @@ export function initStarMap(
 
     if (svg.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
 
-    if (dragged) saveCamera();
+    if(dragged&&following)animateInput();
+    else if(dragged)saveCamera();
     if (dragged || suppressPointer || event.button === 2) {
       suppressPointer = false;
       return;
@@ -2015,6 +2155,7 @@ export function initStarMap(
   svg.addEventListener("pointerup", finishPointer);
   svg.addEventListener("pointercancel", () => {
     pending = null;
+    if(following)animateInput();
     suppressPointer = false;
     svg.classList.remove("dragging");
   });
@@ -2090,8 +2231,15 @@ export function initStarMap(
   }
 
   /** 穿越阶段：沿入口→出口这条直线高亮航线，并叠几条平行拉丝表现速度。 */
+  // A blind rift ends in a local swirl until the exit is revealed. Its bearing
+  // and distance are independent of the destination and hidden flight legs.
+  function transitEnd(a:Vec2,dest:Vec2,frame:FlightFrame){
+    if(frame.from!==frame.to||!unknownExitId||!mapTransit(guidance))return worldToScreen(camera,view,dest);
+    const bounds=visibleBounds();
+    return {x:(bounds.left+bounds.right)*.5,y:a.y>(bounds.top+bounds.bottom)/2?bounds.top+58:bounds.bottom-58};
+  }
   function paintSlideFx(frame: FlightFrame): void {
-    const on = frame.type === "wormhole" && frame.phase === "worm-switch";
+    const on = fxRun.open && frame.type === "wormhole" && frame.phase === "worm-switch";
     const a = on ? worldPoints.get(frame.from) : null;
     const b = on ? worldPoints.get(frame.to) : null;
     if (!a || !b) {
@@ -2099,24 +2247,32 @@ export function initStarMap(
       return;
     }
     const pa = worldToScreen(camera, view, a);
-    const pb = worldToScreen(camera, view, b);
+    const pb = transitEnd(pa,b,frame);
     const dx = pb.x - pa.x;
     const dy = pb.y - pa.y;
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length;
     const ny = dx / length;
-    const rapid=mapTransit(guidance)&&frame.from!==frame.to;
+    const rapid=mapTransit(guidance);
     slideLayer.classList.toggle("rapid",rapid);
+    for(const [i,g] of mouths.entries()){
+      const p=i?pb:pa;
+      g.style.display=rapid&&reducedMotion()?"":"none";
+      if(rapid&&reducedMotion()){
+        const rotation=reducedMotion()?0:(frame.phaseT-.5)*32;
+        g.setAttribute("transform",`translate(${p.x} ${p.y}) rotate(${i?rotation-18:-rotation+14})`);
+      }
+    }
     const path=arcPath(pa,pb,selectedPlan+frame.legIndex);
     slideLine.setAttribute("d",rapid?path:`M ${pa.x} ${pa.y} L ${pb.x} ${pb.y}`);
     flyThrough.style.display=rapid&&!reducedMotion()?"":"none";
+    slideLine.style.display=rapid&&!reducedMotion()?"none":"";
     if(rapid&&!reducedMotion()){
-      const u=frame.phaseT**2*(3-2*frame.phaseT);
-      const bend=Math.min(70,12+length*.08)*((selectedPlan+frame.legIndex)%2===0?1:-1);
-      const x=pa.x+dx*u+nx*2*bend*u*(1-u), y=pa.y+dy*u+ny*2*bend*u*(1-u);
-      const angle=(Math.atan2(dy,dx)+Math.atan2(2*bend*(1-2*u),length))*180/Math.PI+90;
-      flyThrough.setAttribute("transform","translate("+x+" "+y+") rotate("+angle+")");
-      tail.setAttribute("opacity",String(Math.sin(Math.PI*u)*.85));
+      const u=ease(frame.phaseT);
+      const {x,y,angle}=crossingPose(pa,pb,selectedPlan+frame.legIndex,u);
+      flyThrough.setAttribute("transform","translate("+x+" "+y+") rotate("+(angle*180/Math.PI+90)+") scale("+(1+.20*Math.sin(Math.PI*u))+")");
+      tail.setAttribute("opacity",String(Math.sin(Math.PI*u)*.94));
+      slideStreaks.style.display="none";slideLayer.style.display="";return;
     }
     const strands: string[] = [];
     for (const offset of [-12, -6, 6, 12]) {
@@ -2131,29 +2287,6 @@ export function initStarMap(
     slideStreaks.setAttribute("d",rapid?path:strands.join(" "));
     slideStreaks.style.strokeDashoffset=String(-frame.phaseT*245);
     slideStreaks.style.display = reducedMotion() ? "none" : "";
-    // Screen-space streaks are derived from phaseT, never a second clock.
-    // They converge on the available viewport even for an unrevealed rift.
-    const showTunnel=!mapTransit(guidance)&&following&&!reducedMotion();
-    tunnel.style.display=showTunnel?"":"none";
-    if(showTunnel){
-      const {left,right,top,bottom}=visibleBounds();
-      const t=frame.phaseT, x=(left+right)*.5,y=(top+bottom)*.5;
-      const radius=Math.hypot(right-left,bottom-top)*.66;
-      tunnel.setAttribute("opacity",String(.78*Math.sin(Math.PI*t)));
-      for(let k=0;k<tunnelPaths.length;k++){
-        const strokes:string[]=[];
-        for(let n=0;n<18;n++){
-          const id=n*3+k, angle=id*2.399963+Math.sin(t*Math.PI*.5)*.52;
-          const depth=(t*(.9+k*.4)+id*.618)%1;
-          const r=radius*(.025+depth**3),far=r*(1.22+depth*.25);
-          const dx=Math.cos(angle),dy=Math.sin(angle);
-          const curve=Math.sin(t*Math.PI)*r*.16;
-          strokes.push("M"+(x+dx*r).toFixed(1)+" "+(y+dy*r).toFixed(1)+" Q"+(x+dx*r*1.18-dy*curve).toFixed(1)+" "+(y+dy*r*1.18+dx*curve).toFixed(1)+" "+(x+dx*far).toFixed(1)+" "+(y+dy*far).toFixed(1));
-        }
-        tunnelPaths[k].setAttribute("d",strokes.join(" "));
-        tunnelPaths[k].setAttribute("stroke-width",String(.7+k*.42));
-      }
-    }
     slideLayer.style.display = "";
   }
 
@@ -2166,7 +2299,7 @@ export function initStarMap(
       : exit
         ? worldPoints.get(frame.to)
         : null;
-    if (frame.type !== "wormhole" || !world || reducedMotion()) {
+    if (frame.type !== "wormhole" || !world || reducedMotion() || mapTransit(guidance)) {
       if (flashLayer.style.display !== "none") flashLayer.style.display = "none";
       return;
     }
@@ -2187,11 +2320,12 @@ export function initStarMap(
     const panel=document.getElementById("route-panel")!;
     const hud=document.getElementById("flight-hud")!;
     const bounds=panel.getBoundingClientRect();
-    const left=panel.classList.contains("folded")?78:Math.min(view.w-124,Math.max(76,bounds.right+12));
-    const right=view.w-(view.w>780?75:12);
+    const left=inPilotView||panel.classList.contains("folded")?78:Math.min(view.w-124,Math.max(76,bounds.right+12));
+    const right=view.w-(view.w>780||inPilotView?75:12);
     const box=hud.getBoundingClientRect();
-    const bottom=box.width&&box.top>view.h*.35?box.top-14:view.h-28;
-    return {left,right,top:72,bottom:Math.max(158,bottom)};
+    const bottom=box.width&&box.top>100?box.top-14:view.h-28;
+    const top=view.w<=780&&!inPilotView?112:72;
+    return {left,right,top,bottom:Math.max(top+80,bottom)};
   }
   function guide(frame:FlightFrame,world:Vec2,dt:number) {
     const start=worldPoints.get(frame.from)??world;
@@ -2216,12 +2350,53 @@ export function initStarMap(
     const turnRoom=imminent?1+.48*(1-alignment):1;
     const windowSize=frame.type==="cruise"?Math.max(.04,segment*(.11-.087*arriving),reach*1.9)*turnRoom:Math.max(.08,segment*.09);
     const ahead=frame.type==="cruise"&&Math.hypot(dx,dy)<windowSize&&!imminent?{x:dx,y:dy}:upcoming;
-    return aimCamera(camera,view,visibleBounds(),limits,fitCamera.scale,world,course,ahead,
-      windowSize,dt,guidance,arriving,reducedMotion());
+    const bounds=visibleBounds();
+    const soft=!reducedMotion();
+    const highRate=clamp((guidance.rate-2)/8,0,1);
+    const speed=clamp(reach/Math.max(.01,segment)*12,0,1);
+    const input={...guidance,anchor:clamp(guidance.anchor+(soft?(speed*6-arriving*9):0),40,78)};
+    const sec=soft?dt*(1-highRate*.38):dt;
+    let guided=aimCamera(camera,view,bounds,limits,fitCamera.scale,world,course,ahead,
+      windowSize,sec,input,arriving,!soft);
+    const goal=worldToScreen(guided,view,world);
+    if(!input.auto&&soft&&dt>0){
+      guided.scale=camera.scale*Math.exp(Math.log(guided.scale/camera.scale)*response(dt,15));
+    }
+    if(orbit)Object.assign(guided,orbit);
+    if(!pending?.dragged){
+      const decay=soft?1-response(dt,13):0;
+      nudge.x*=decay;nudge.y*=decay;
+    }
+    if(soft&&anchor&&dt>0){
+      const delta=response(dt,7);
+      goal.x=clamp(anchor.x+(goal.x-anchor.x)*delta,bounds.left+24,bounds.right-24);
+      goal.y=clamp(anchor.y+(goal.y-anchor.y)*delta,bounds.top+24,bounds.bottom-24);
+    }
+    anchor=goal;
+    guided=atAnchor(guided,view,world,{x:goal.x+nudge.x,y:goal.y+nudge.y});
+    if(recovery){
+      const progress=(performance.now()-recovery.start)/recovery.duration;
+      guided=interpolateView(recovery.from,guided,view,world,progress);
+      if(progress>=1)recovery=null;
+    }
+    if(guidance.auto&&frame.from!==frame.to&&((frame.type==="wormhole"&&mapTransit(guidance))||
+      (frame.type==="fold"&&mapFold(guidance)))){
+      const amount=frame.phase==="worm-entry"?Math.min(1,frame.phaseT*3.7):frame.phase==="fold-charge"?frame.phaseT:
+        frame.phase==="worm-switch"||frame.phase==="fold-vanish"?1:
+        frame.phase==="worm-exit"||frame.phase==="fold-appear"?1-frame.phaseT:0;
+      const shot=crossingCamera(guided,view,bounds,limits,start,end,amount);
+      if(soft&&flightVisuals.shake&&(frame.phase==="worm-exit"||frame.phase==="fold-appear")){
+        const shake=.85*Math.sin(frame.phaseT*26)*amount**3;
+        return panBy(shot,shake,shake*.65);
+      }
+      return shot;
+    }
+    return guided;
   }
 
   function placeFlight(frame: FlightFrame, dtSec = 0, lookAhead?:FlightFrame): void {
-    projectedCourse=lookAhead;
+    lastPose=performance.now();
+    projectedCourse=lookAhead??(flightFrame?.overall===frame.overall?projectedCourse:undefined);
     const previous = flightFrame ? `${flightFrame.legIndex}:${flightFrame.phase}` : "";
     // 只在「新的一帧换段/换阶段」时解除静默：停止后残留的一次 tick 会重放同一帧，
     // 不能让那次重放把图标重新点亮
@@ -2235,10 +2410,14 @@ export function initStarMap(
     if (!inSwitch) slide = null;
 
     let moved = false;
+    const before=camera;
     if (following && world) {
       if (inSwitch) {
         // 穿越：镜头沿航线滑到出口，结束后 followEase 从这里接手，不会再跳一次
-        moved = slideCamera(frame);
+        if(mapTransit(guidance)&&frame.from!==frame.to&&guidance.auto){
+          camera=crossingCamera(camera,view,visibleBounds(),limits,worldPoints.get(frame.from)!,world,1);
+          moved=true;
+        }else moved = slideCamera(frame);
       } else {
         if(dtSec>0 || frame.arrived){
           camera=guide(frame,world,dtSec);
@@ -2247,6 +2426,11 @@ export function initStarMap(
       }
     }
 
+    if(moved&&previous===frame.legIndex+":"+frame.phase&&frame.type==="wormhole"&&mapTransit(guidance)&&
+      Math.hypot(before.cx-camera.cx,before.cy-camera.cy)*camera.scale<.03&&
+      Math.abs(camera.scale/before.scale-1)<.00002&&before.angle===camera.angle&&before.tilt===camera.tilt){
+      camera=before;moved=false;
+    }
     if (moved) {
       const now=performance.now();
       const relayout=previous !== `${frame.legIndex}:${frame.phase}` || now>=nextRelayout;
@@ -2255,7 +2439,8 @@ export function initStarMap(
     }
     else {
       if (previous !== `${frame.legIndex}:${frame.phase}`) paintWormholes();
-      placeFlightShip();
+      if(fxRun.open&&!following)paintRoute(false);
+      else placeFlightShip();
     }
 
     if (frame.type === "wormhole" && frame.phase === "worm-exit" && flightLabel !== frame.to) {
@@ -2267,10 +2452,14 @@ export function initStarMap(
   }
 
   function resetFlightFx(): void {
+    clearGesture();
+    passage.clear();
+    foldLine.style.display="none";
     effectLayer.replaceChildren();
     returnView=null;
     pastLine.remove();
     futureLine.remove();
+    forecast.remove();futurePoint.remove();projectedCourse=undefined;
     toast.hidden = true;
     toastKey = "";
     if (toastTimer !== null) window.clearTimeout(toastTimer);
@@ -2285,6 +2474,7 @@ export function initStarMap(
     pulseKey = "";
     // 关轮：此后任何残留帧都不再渲染特效；新一轮由 startFlightFx 打开
     fxRun = endFxRun(fxRun);
+    lightsFX.clear();
     paintWormholes();
     // 镜头滑动与局部闪光都挂在阶段上，阶段没了就一起收走，不留残影
     slide = null;
@@ -2301,6 +2491,7 @@ export function initStarMap(
   /** 起飞：换一轮特效。resetFlightFx 之后必须调一次，否则本轮不渲染任何图标绽开。 */
   function startFlightFx(): void {
     fxRun = beginFxRun(fxRun);
+    lightsFX.start();
   }
 
   /** 暂停后继续：同一轮重新打开（已经亮过的图标不重复点亮）。 */
@@ -2322,12 +2513,19 @@ export function initStarMap(
   }
 
   function setFollow(on: boolean): void {
+    const restore=!following||!!orbit;
+    clearGesture();
     returnView=null;
     following = on;
     hooks.onFollowChange?.(on);
+    if(!on)passage.clear();
     if (!on || !flightFrame) return;
     const world = shipWorldOf(flightFrame);
     if (world) {
+      if(restore&&!reducedMotion()&&fxRun.open&&flightFrame.phase==="cruise"){
+        recovery={from:{...camera},start:performance.now(),duration:restoreDuration(camera,view,world)};
+        animateInput(1080);
+      }
       camera = guide(flightFrame,world,0);
       render();
     }
@@ -2381,6 +2579,7 @@ export function initStarMap(
 
   function setShipFx(fx: { tail: number; tailColor: TailColor; shield: ShieldKind }): void {
     tailLevel = clamp(Number.isFinite(fx.tail) ? fx.tail : 0, 0, 1);
+    shipBody.classList.toggle("engine-idle",tailLevel===0&&fxRun.open&&flightFrame?.type==="cruise"&&!flightFrame.arrived);
     shipTail.style.opacity = tailLevel.toFixed(3);
     if (fx.tailColor !== tailColor) {
       tailColor = fx.tailColor;
@@ -2424,7 +2623,19 @@ export function initStarMap(
     closeOverlays();
   }
 
-  return { currentZoom,watchTransfer,finishWatching,focusObject, setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
+  function handoff(){
+    const world=flightFrame&&shipWorldOf(flightFrame);
+    if(!world||!following)return null;
+    const p=worldToScreen(camera,view,world);
+    return {...p,angle:flightHeading};
+  }
+  function nextTurn(index:number){
+    const now=plans[selectedPlan]?.[index],next=plans[selectedPlan]?.[index+1];
+    if(unknownExitId||now?.type!=="cruise"||next?.type!=="cruise")return;
+    const a=worldPoints.get(now.from),b=worldPoints.get(now.to),c=worldPoints.get(next.to);
+    if(a&&b&&c)return cueForTurn(worldToScreen(camera,view,a),worldToScreen(camera,view,b),worldToScreen(camera,view,c));
+  }
+  return { handoff,nextTurn,currentZoom,watchTransfer,finishWatching,focusObject, setPlans, place, placeFlight, clearFlight, resetFlightFx, startFlightFx, resumeFlightFx, fitRoute, setFollow, follows, setShip, setShipSize, setShipFx, setWormholes, setUnknownExit, refresh };
 }
 
 /* —— 恒星系视图：星图上方叠的一层 SVG ——
@@ -2445,13 +2656,16 @@ export interface SystemShowOptions {
 }
 
 export interface SystemMapHandle {
+  bridge(from:Handoff,duration:number):void;
+  follow(on:boolean):void;
+  setShip(ship:Ship):void;
   locate(): void;
   /** 算布局与出发点，返回目标到恒星的 AU；不落笔、不出图 */
   setup(starId: string, options: SystemShowOptions): number;
   show(fade: boolean): void;
   hide(): void;
   clear(): void;
-  frame(frame: FlightFrame, tail: number): void;
+  frame(frame: FlightFrame, tail: number,forecastT?:number): void;
   setShipSize(px: number): void;
   refresh(): void;
   distanceAu(): number;
@@ -2497,7 +2711,7 @@ function headingBetween(from: Vec2, to: Vec2): number {
   return (Math.atan2(dx, -dy) * 180) / Math.PI;
 }
 
-export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
+export function initSystemMap(svg: SVGSVGElement,onTrack:(tracking:boolean)=>void): SystemMapHandle {
   const overlay = svg.parentElement;
   const orbitLayer = svgEl("g");
   const bodyLayer = svgEl("g");
@@ -2514,7 +2728,34 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   shipArt.setAttribute("id", "sys-ship-art");
   shipGroup.style.display = "none";
   shipGroup.append(shipAura, shipTail, shipArt);
-  svg.append(systemDefs(), orbitLayer, bodyLayer, shipGroup);
+  const defs=systemDefs();
+  const detail=systemDetail(defs);
+  const lane=svgEl("g"),arrived=svgEl("path"),ahead=svgEl("path"),chevrons=svgEl("path");
+  lane.setAttribute("class","sys-lane");
+  const projected=svgEl("path"),beacon=svgEl("circle");
+  let projectedT=0;
+  projected.setAttribute("class","nav-forecast");beacon.setAttribute("class","nav-prediction");
+  beacon.setAttribute("r","5");lane.append(arrived,ahead,chevrons,projected,beacon);
+  svg.append(defs, orbitLayer, lane, bodyLayer, shipGroup);
+  const localFX=lightPass(svg,shipGroup),localBank=attitude(shipGroup,shipArt,shipTail);
+  const corona=svgEl("radialGradient"),photosphere=svgEl("radialGradient");
+  corona.id="sys-corona";photosphere.id="sys-photosphere";
+  photosphere.setAttribute("cx","42%");photosphere.setAttribute("cy","40%");
+  photosphere.setAttribute("r","63%");
+  defs.append(corona,photosphere);
+  function lights(id:string){
+    const color=starLight(id)[2];
+    function stops(g:SVGRadialGradientElement,colors:string[]){
+      g.replaceChildren(...colors.map((paint,i)=>{
+        const stop=svgEl("stop");
+        stop.setAttribute("offset",String(i/(colors.length-1)));
+        stop.setAttribute("stop-color",paint);
+        return stop;
+      }));
+    }
+    stops(corona,[color+"ec",color+"85",color+"25",color+"00"]);
+    stops(photosphere,["#fffdf4",color,color,id==="sun"?"#fa772f":color,"#fffdfc"]);
+  }
 
   let options: SystemShowOptions | null = null;
   let starId = "";
@@ -2526,14 +2767,54 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   let tailLevel = 0;
   let lastFrame: FlightFrame | null = null;
   let tracking = false;
+  let magnification=1,scaleBase=1,manualZoom=1,drawScale=1;
+  let pauseBridge:(()=>void)|undefined;
+  let look={x:0,y:0},last={x:0,y:0,angle:0},settling=0;
+  const quiet=()=>document.documentElement.dataset.motion==="off";
+  function follow(on:boolean){
+    tracking=on;onTrack(on);
+    if(!on){cancelAnimationFrame(settling);return}
+    look={x:0,y:0};
+    placeShip(lastFrame);
+  }
+  function easeBack(){
+    cancelAnimationFrame(settling);
+    let before=performance.now();
+    function step(now:number){
+      if(!tracking||!options||overlay?.hidden)return;
+      const mix=quiet()?1:response((now-before)/1000,15);
+      before=now;
+      look.x*=1-mix;look.y*=1-mix;
+      magnification+=(manualZoom-magnification)*mix;
+      const done=Math.abs(look.x)+Math.abs(look.y)+Math.abs(manualZoom-magnification)*120<.1;
+      if(done){look={x:0,y:0};magnification=manualZoom}
+      placeShip(lastFrame);
+      if(!done)settling=requestAnimationFrame(step);
+    }
+    settling=requestAnimationFrame(step);
+  }
   let sceneOrigin = { x:0, y:0 };
   const plane = orbitalView(svg, () => {
-    tracking = false;
+    if(tracking)follow(false);
     drawScene();
     placeShip(lastFrame);
   }, () => {
-    tracking = false;
+    follow(false);
     if (relayout()) { drawScene(); placeShip(lastFrame); }
+  }, (kind,dx,dy)=>{
+    if(!tracking||!lastFrame)return false;
+    pauseBridge?.();
+    cancelAnimationFrame(settling);
+    if(kind==="release"){easeBack();return true}
+    if(kind==="wheel"){
+      manualZoom=clamp(manualZoom*Math.exp(-dx*.0018),.22,18);easeBack();return true;
+    }
+    if(kind==="orbit"){plane.turn(dx,dy);drawScene()}
+    else{
+      look.x+=dx;look.y+=dy;
+      if(Math.hypot(look.x,look.y)>releaseDistance({w:svg.clientWidth,h:svg.clientHeight}))return false;
+    }
+    placeShip(lastFrame);return true;
   });
 
   /** 让系内图避开展开的航线面板，保留真实的 SVG 尺寸。 */
@@ -2555,7 +2836,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   const labelOf = (body: SystemTarget): string => targetLabel(body, isEnglish());
 
   function applyDecor(): void {
-    const length = shipLength;
+    const length = markerLength(shipLength);
     const aura = length * 0.62;
     shipAura.setAttribute("rx", aura.toFixed(2));
     shipAura.setAttribute("ry", (aura * 0.78).toFixed(2));
@@ -2574,9 +2855,11 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
 
   function syncArt(): void {
     if (!options) return;
-    const key = `${options.ship.id}:active`;
+    const key = `${options.ship.id}:active:${pilotKey()}`;
     if (key === artKey) return;
     applySprite(shipArt, spriteOf(options.ship.id, "active"));
+    applyDecor();
+    defs.querySelector("#sys-tail-grad stop:last-child")?.setAttribute("stop-color",plumeColor());
     artKey = key;
   }
 
@@ -2585,6 +2868,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
 
     const project = plane.projection();
     const scale = plane.scale;
+    drawScale=scale;
     sceneOrigin = project(layout.center);
     const {x:cx, y:cy} = sceneOrigin;
     orbitLayer.removeAttribute("transform");
@@ -2601,16 +2885,23 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     star.setAttribute("cy", String(cy));
     const starRadius = clamp(13*Math.sqrt(scale),4,80);
     star.setAttribute("r", String(starRadius));
+    star.style.fill="url(#sys-photosphere)";
+    const glow=svgEl("circle");
+    glow.style.fill="url(#sys-corona)";
+    glow.setAttribute("cx",String(cx));glow.setAttribute("cy",String(cy));
+    glow.setAttribute("r",String(starRadius*3.15));
     const starLabel = svgEl("text");
     starLabel.setAttribute("class", "sys-label star");
     starLabel.setAttribute("x", String(cx));
     starLabel.setAttribute("y", String(cy+starRadius+15));
     starLabel.textContent = options.starName;
-    orbitLayer.replaceChildren(orbitPath,star,starLabel);
+    orbitLayer.replaceChildren(orbitPath,glow,star,...detail(starId,star,starRadius),starLabel);
 
     const nodes: SVGElement[] = [];
     const targets = new Map(options.bodies.map(t=>[t.id,t]));
-    const occupied: {x:number;y:number;half:number}[] = [];
+    const occupied = [{x:cx,y:cy+starRadius+15,half:options.starName.length*6}];
+    const discs = [{x:cx,y:cy,size:Math.max(starRadius,markerLength(shipLength)*.55)}];
+    const labels: {title:string;x:number;y:number;size:number;isTarget:boolean}[] = [];
     const targetId = options.targetId;
     const bodies = [...layout.bodies].sort((a,b)=>Number(b.id===targetId)-Number(a.id===targetId));
     for (const body of bodies) {
@@ -2622,7 +2913,8 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
       if (moon && !isTarget && scale<6 && (km??Infinity)<1000) continue;
       const {x,y} = project(body);
       const r = km ? (moon ? Math.max(1.2,2.4*Math.sqrt(km/2600)) : 4.5*(km/6371)**.39) : 4;
-      const size = clamp(r*Math.sqrt(scale),isTarget?4:1.6,64);
+      const detailLevel=isTarget?ease((scale-1)/3):0;
+      const size = clamp(r*Math.sqrt(scale)*(1+.45*detailLevel),isTarget?4+9*detailLevel:1.6,64);
       const dot = svgEl("circle");
       const classes = ["sys-body", body.kind];
       if (body.fictional) classes.push("fiction");
@@ -2632,16 +2924,39 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
       dot.setAttribute("cx", String(x));
       dot.setAttribute("cy", String(y));
       dot.setAttribute("r", String(size));
-      nodes.push(dot);
+      if(moon&&body.parentId&&(isTarget||scale>2.5)&&size>2.5){
+        const parent=layout.bodies.find(p=>p.id===body.parentId);
+        if(parent){
+          const center=project(parent),ring=svgEl("ellipse");
+          const radius=Math.hypot(x-center.x,(y-center.y)/plane.flatten);
+          ring.setAttribute("cx",String(center.x));ring.setAttribute("cy",String(center.y));
+          ring.setAttribute("rx",String(radius));ring.setAttribute("ry",String(radius*plane.flatten));
+          ring.setAttribute("class","sys-orbit sys-moon-track");orbitLayer.append(ring);
+        }
+      }
+      nodes.push(dot,...detail(body.id,dot,size));
+      discs.push({x,y,size});
 
       if (!isTarget && (!body.labelVisible && scale<2 || moon && scale<1.6)) continue;
-      const title = labelOf(target), half = title.length*5.5;
-      const ly = y+size+14;
-      if (!isTarget && occupied.some(p=>Math.abs(p.x-x)<half+p.half+4 && Math.abs(p.y-ly)<16)) continue;
-      occupied.push({x,y:ly,half});
+      labels.push({title:labelOf(target),x,y,size,isTarget});
+    }
+    // Give the destination first choice, even when a moon projects onto its planet.
+    const start=project(entry),end=project(spot);
+    for(const {title,x,y,size,isTarget} of labels){
+      const half=title.length*(isTarget?6.5:5.5);
+      const side=size+half+7;
+      const slots=[[x,y+size+16],[x,y-size-16],[x-side,y],[x+side,y],
+        [x-half,y-size-16],[x+half,y-size-16],[x-half,y+size+16],[x+half,y+size+16]];
+      const free=slots.find(([lx,ly])=>
+        !arrowRange({x:start.x-lx+half,y:start.y-ly+11},{x:end.x-lx+half,y:end.y-ly+11},{w:2*half,h:22},3)&&
+        !occupied.some(p=>Math.abs(p.x-lx)<half+p.half+4&&Math.abs(p.y-ly)<17)&&
+        !discs.some(p=>Math.abs(p.x-lx)<half+p.size+3&&Math.abs(p.y-ly)<p.size+9));
+      if(!free&&!isTarget)continue;
+      const [lx,ly]=free??slots[0];
+      occupied.push({x:lx,y:ly,half});
       const label = svgEl("text");
       label.setAttribute("class", isTarget ? "sys-label on" : "sys-label");
-      label.setAttribute("x", String(x));
+      label.setAttribute("x", String(lx));
       label.setAttribute("y", String(ly));
       label.textContent = title;
       nodes.push(label);
@@ -2652,6 +2967,7 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   function placeShip(frame: FlightFrame | null): void {
     lastFrame = frame;
     if (!frame || !options) {
+      lane.style.display="none";
       shipGroup.style.display = "none";
       return;
     }
@@ -2659,15 +2975,54 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     const x = entry.x + (spot.x - entry.x) * t;
     const y = entry.y + (spot.y - entry.y) * t;
     if (tracking && svg.clientWidth && layout) {
-      plane.center({x,y},panelInset(svg.getBoundingClientRect())/2);
+      const rect=svg.getBoundingClientRect(),inset=panelInset(rect);
+      const hud=document.getElementById("flight-hud")?.getBoundingClientRect();
+      const bottom=hud?.height&&hud.top>180?hud.top-rect.top:rect.height-18;
+      const span=Math.min(rect.width-inset,bottom-56);
+      const length=Math.hypot(spot.x-entry.x,spot.y-entry.y);
+      scaleBase=guidance.auto&&!quiet()?approachScale(t,length,span):1;
+      const scale=clamp(scaleBase*magnification,.15,48);
+      const ahead=quiet()?0:Math.min(.16*(1-t),span*.18/Math.max(1,length*scale));
+      plane.center({x:x+(spot.x-entry.x)*ahead,y:y+(spot.y-entry.y)*ahead},
+        inset/2+look.x,scale,(bottom+56-rect.height)/2+look.y);
+      if(Math.abs(Math.log(scale/drawScale))>.035||frame.arrived&&scale!==drawScale)drawScene();
       const center = plane.projection()(layout.center);
-      const shift = "translate("+(center.x-sceneOrigin.x)+" "+(center.y-sceneOrigin.y)+")";
+      const ratio=scale/drawScale;
+      const shift = "translate("+(center.x-sceneOrigin.x*ratio)+" "+(center.y-sceneOrigin.y*ratio)+") scale("+ratio+")";
       orbitLayer.setAttribute("transform",shift);
       bodyLayer.setAttribute("transform",shift);
     }
     const project = plane.projection();
     const marker = project({x,y});
-    const bearing = headingBetween(project(entry),project(spot));
+    const a=project(entry),b=project(spot);
+    const bearing = headingBetween(a,b);
+    localBank(bearing,frame,tailLevel,quiet());
+    if(tracking&&!quiet())localFX.draw({w:svg.clientWidth,h:svg.clientHeight},frame,"dust",a,b,0,Math.min(1,tailLevel*(.32+.1*guidance.rate)));
+    else localFX.clear();
+    last={x:marker.x,y:marker.y,angle:bearing};
+    lane.style.display="";
+    arrived.setAttribute("d",`M ${a.x} ${a.y} L ${marker.x} ${marker.y}`);
+    ahead.setAttribute("d",`M ${marker.x} ${marker.y} L ${b.x} ${b.y}`);
+    const distance=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    const predicted=projectedT>t&&(projectedT-t)*distance>markerLength(shipLength)*.72;
+    projected.style.display=beacon.style.display=predicted?"":"none";
+    if(predicted){
+      const tx=a.x+(b.x-a.x)*projectedT,ty=a.y+(b.y-a.y)*projectedT;
+      projected.setAttribute("d","M "+marker.x+" "+marker.y+" L "+tx+" "+ty);
+      beacon.setAttribute("cx",String(tx));beacon.setAttribute("cy",String(ty));
+    }
+    const ux=(b.x-a.x)/distance,uy=(b.y-a.y)/distance;
+    const gap=clamp(44-6*Math.log2(plane.scale),30,75);
+    const phase=document.documentElement.dataset.motion==="off"?0:frame.pathT*distance*.58;
+    const marks:string[]=[];
+    const floor=t*distance+markerLength(shipLength)*.7;
+    const width=svg.clientWidth,height=svg.clientHeight;
+    for(let n=phase+Math.ceil((floor-phase)/gap)*gap;n<distance-13;n+=gap){
+      const x=a.x+n*ux,y=a.y+n*uy;
+      if(x<0||y<0||x>width||y>height)continue;
+      marks.push(`M ${x-3*ux+3*uy} ${y-3*uy-3*ux} l ${6*ux-3*uy} ${6*uy+3*ux} l ${-6*ux-3*uy} ${-6*uy+3*ux}`);
+    }
+    chevrons.setAttribute("d",marks.join(" "));
     shipGroup.style.display = frame.visible ? "" : "none";
     shipGroup.setAttribute("opacity", frame.opacity.toFixed(2));
     shipGroup.setAttribute(
@@ -2699,6 +3054,8 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   }
 
   function setup(nextStarId: string, next: SystemShowOptions): number {
+    cancelAnimationFrame(settling);pauseBridge?.();manualZoom=magnification=1;look={x:0,y:0};
+    lights(nextStarId);
     tracking = false;
     starId = nextStarId;
     options = next;
@@ -2729,6 +3086,8 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   }
 
   function hide(): void {
+    localFX.clear();
+    pauseBridge?.();cancelAnimationFrame(settling);tracking=false;
     if (overlay) {
       overlay.hidden = true;
       overlay.classList.remove("entering");
@@ -2736,7 +3095,11 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
   }
 
   function clear(): void {
+    pauseBridge?.();tracking=false;cancelAnimationFrame(settling);
+    localFX.clear();
     lastFrame = null;
+    projectedT=0;
+    lane.style.display="none";
     tailLevel = 0;
     shipGroup.style.display = "none";
     shipTail.style.opacity = "0";
@@ -2747,11 +3110,32 @@ export function initSystemMap(svg: SVGSVGElement): SystemMapHandle {
     show,
     hide,
     clear,
-    locate() { tracking = true; placeShip(lastFrame); },
+    follow,
+    bridge(from,duration){
+      if(!layout||quiet())return;
+      pauseBridge?.();
+      const origin=plane.projection()(layout.center);
+      pauseBridge=arrivalBridge(from,last,[orbitLayer,bodyLayer,lane],shipGroup,origin,duration);
+    },
+    locate() {
+      const before={...last};
+      const prior=plane.scale;
+      follow(true);
+      if(!quiet()&&lastFrame&&!lastFrame.arrived){
+        look={x:before.x-last.x,y:before.y-last.y};magnification=prior/scaleBase;
+        placeShip(lastFrame);easeBack();
+      }
+    },
+    setShip(ship) {
+      if(!options)return;
+      options={...options,ship};
+      syncArt();
+    },
     distanceAu: () => au,
     entryPoint: () => (layout ? { ...entry } : null),
     targetPoint: () => (layout ? { ...spot } : null),
-    frame(frame: FlightFrame, tail: number): void {
+    frame(frame: FlightFrame, tail: number,forecastT?:number): void {
+      projectedT=forecastT??(frame.pathT===lastFrame?.pathT?projectedT:0);
       tailLevel = clamp(Number.isFinite(tail) ? tail : 0, 0, 1);
       shipTail.style.opacity = tailLevel.toFixed(3);
       placeShip(frame);

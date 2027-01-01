@@ -4,7 +4,8 @@
 import { conditions, interval, trafficLabel, trafficReport } from "../core/traffic.ts";
 import { navigateFromIsland, flightSource } from "./island-actions.ts";
 import { setupNavigation, guidance, saveGuidance } from "./route-navigation.ts";
-import { addCorridors, comparison, playFor, playbackDurations, playbackLeft, rankCorridors, rates } from "../core/route-guidance.ts";
+import { inPilotView, setPilotView } from "./pilot-view.ts";
+import { addCorridors, comparison, mapFold, mapTransit, playFor, playbackDurations, playbackLeft, rankCorridors, rates } from "../core/route-guidance.ts";
 import { moonById } from "../data/solar.ts";
 import { stopEditor } from "./stops.ts";
 import { belongsHere } from "../core/orders.ts";
@@ -373,7 +374,7 @@ function systemDistanceAu(): number {
 }
 
 function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function"
+  return document.documentElement.dataset.motion==="off" || typeof window.matchMedia === "function"
     && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -416,7 +417,7 @@ function prepareSystemView(fade: boolean): number {
   ui?.hud.classList.add("system");
 
   // 正在飞就不要把星舰拽回出发点（换语言会重走这里）
-  const now = frameNow();
+  const now = flightActive()?frameNow():null;
   const rest = now ?? frameOf(initialState(buildSystemFlight(sysAu > 0 ? sysAu : 0.001, 1)));
   sysView.frame(rest, 0);
   return sysAu;
@@ -440,6 +441,7 @@ function beginSystemFlight(): void {
   const frame = frameOf(fstate);
   sysView.frame(frame, 0);
   showHud(frame);
+  sysView.follow(follow||inPilotView);
   // The user may have switched pages during the system transition.
   if (document.hidden || currentPage() !== "route") {
     pauseFlight();
@@ -459,11 +461,16 @@ function startSystemTransition(): void {
 
   sysLegs = (current() ? segmentsOf(current()!).length : 1) + 1;
   const reduced = prefersReducedMotion();
+  const handoff=map?.handoff();
   prepareSystemView(!reduced);
 
   // 过渡一开始就换成系内帧，和淡入的视图同时出现；
   // 否则这 900ms 里 HUD 还挂着星际帧，主按钮还显示「开始」
   showHud(frameOf(initialState(buildSystemFlight(sysAu > 0 ? sysAu : 0.001, 1))));
+  if(sysView&&handoff&&!reduced){
+    sysView.follow(true);
+    sysView.bridge(handoff,SYSTEM_SWITCH_MS);
+  }
 
   if (reduced) {
     beginSystemFlight();
@@ -576,6 +583,11 @@ function updateShipFx(frame: FlightFrame): void {
 }
 
 function hideHud(): void {
+  if(inPilotView){
+    setPilotView(false);
+    map?.refresh();
+    sysView?.setShip(getActiveShip());
+  }
   if (ui) ui.hud.hidden = true;
   if(navigation)navigation.alert.hidden=true;
   watching=noticeLeg=-1;
@@ -586,6 +598,11 @@ let hudLastKey = "";
 
 function renderHud(frame: FlightFrame, force = false): void {
   if (!ui || !flight) return;
+  // During handoff the completed interstellar state is still retained. Rate and
+  // language changes must repaint the incoming leg, just like the first frame.
+  if (sysTimer !== null && mode === "system" && frame.arrived) {
+    frame = previewFrame() ?? frame;
+  }
   const hiddenForHud = mode === "star" && adventureReveal !== null && !adventureReveal.revealed
     && adventureReveal.plan === current();
   const key = `${mode}:${frame.phase}:${frame.legIndex}:${frame.arrived}:${hiddenForHud ? "hidden" : "known"}`;
@@ -595,17 +612,29 @@ function renderHud(frame: FlightFrame, force = false): void {
   hudLastAt = now;
   hudLastKey = key;
   if(navigation&&fstate) {
-    const secs=playbackDurations(flight,guidance,mode==="system");
+    const tint=mode==="system"?"system":frame.type;
+    if(ui.hud.dataset.passage!==tint)ui.hud.dataset.passage=tint;
+    const secs=flightBudget(flight);
     const active=flight.legs[frame.legIndex];
-    const eta=playbackLeft(fstate,secs)+(mode==="star"&&!hiddenForHud?systemSeconds():0);
+    const entering=mode==="system"&&fstate.arrived&&!frame.arrived;
+    const eta=entering?systemSeconds():playbackLeft(fstate,secs)+(mode==="star"&&!hiddenForHud?systemSeconds():0);
     navigation.eta.textContent=(isEnglish()?"Wait ":"剩余 ")+waitText(eta);
     const target=systemTarget();
     const dest=mode==="system"&&target?(isEnglish()?target.nameEn:target.nameZh)
       :active?nameOf(active.to):nameOf(toId);
     const upcoming=flight.legs[frame.legIndex+1];
-    const next=upcoming&&!hiddenForHud?" → "+nameOf(upcoming.to):"";
+    const next=mode==="star"&&upcoming&&!hiddenForHud?" → "+nameOf(upcoming.to):"";
     navigation.cue.textContent=(hiddenForHud?(isEnglish()?"Rift · ":"游隙 · "):"")+dest+next;
     navigation.cue.title=navigation.cue.textContent;
+    const toTurn=secs[frame.legIndex]*(1-frame.legT);
+    const turn=mode==="star"&&!hiddenForHud&&upcoming&&toTurn<=6?map?.nextTurn(frame.legIndex):undefined;
+    const directions=isEnglish()?{left:"Turn left",right:"Turn right",reverse:"Reverse",ahead:"Continue"}:
+      {left:"左转",right:"右转",reverse:"调头",ahead:"直行"};
+    navigation.turn.hidden=!turn;
+    if(turn){
+      const arrow={left:"↰",right:"↱",reverse:"↶",ahead:"↑"}[turn];
+      navigation.turn.textContent=arrow+" "+(isEnglish()?directions[turn]+" in "+waitText(toTurn):waitText(toTurn)+" 后"+directions[turn])+" · "+nameOf(upcoming.to);
+    }
     const road=navigation.road;
     road.hidden=mode!=="star"||hiddenForHud||!active||frame.arrived;
     if(!road.hidden){
@@ -636,6 +665,19 @@ function renderHud(frame: FlightFrame, force = false): void {
   // 低于 1c 时多留一位小数，否则等待放行的显示下限 0.02c 会被四舍五入成 0.0c
   const speedC = hudSpeedC(frame)*(frame.type==="cruise"?guidance.cruiseSpeed||1:1);
   ui.hudSpeed.textContent = `${speedC < 1 ? speedC.toFixed(2) : speedC.toFixed(1)} c`;
+  if(!frame.arrived&&frame.type==="wormhole"&&mapTransit(guidance)){
+    const sec=frame.phaseT*3.25;
+    const power=frame.phase==="worm-switch"?1:frame.phase==="worm-entry"?Math.max(0,(sec-2.48)/.77):
+      frame.phase==="worm-exit"?1-frame.phaseT:0;
+    if(frame.phase==="worm-entry")ui.hudPhase.textContent=sec<.83?t({zh:"引力捕获",en:"Capture"}):
+      sec<2.48?t({zh:"航道点亮",en:"Lane ignition"}):t({zh:"原地加速",en:"Spooling up"});
+    ui.hudSpeed.textContent=(24*power*power*(3-2*power)).toFixed(2)+" c"+(isEnglish()?" · visual":" · 示意");
+  }else if(!frame.arrived&&frame.type==="fold"&&mapFold(guidance)){
+    if(frame.phase==="fold-charge")ui.hudPhase.textContent=t({zh:"空间压缩",en:"Compression"});
+    if(frame.phase==="fold-vanish")ui.hudPhase.textContent=t({zh:"快速跃迁",en:"Jump"});
+    if(frame.phase==="fold-appear")ui.hudPhase.textContent=t({zh:"远端重现",en:"Reentry"});
+    ui.hudSpeed.textContent=frame.phase==="fold-vanish"?"—":t({zh:"跃迁驱动",en:"Jump drive"});
+  }
   ui.hudRemain.textContent = remainingText(frame, hiddenForHud);
   const legType = frame.type === "fold" ? "fold" : frame.type === "wormhole" ? "wormhole" : null;
   const legNote = legType === "fold"
@@ -703,7 +745,7 @@ export function place(): void {
 
   if (!map) return;
 
-  map.clearFlight();
+  if(!fstate)map.clearFlight();
   if (!frame) return;
 
   map.setShip(getActiveShip(), frame.type === "cruise" ? "idle" : "active");
@@ -1298,7 +1340,7 @@ function refreshStops(): void {
 function setGoLabel(): void {
   if (!ui) return;
   const state = goButtonState(raf !== null, flightActive(), sysTimer !== null);
-  ui.go.textContent = state.key === "pause"
+  ui.go.textContent = sysTimer!==null?(isEnglish()?"Approach":"进近中"):state.key === "pause"
     ? (isEnglish() ? "Pause" : "暂停")
     : state.key === "resume"
       ? (isEnglish() ? "Resume" : "继续")
@@ -1306,6 +1348,10 @@ function setGoLabel(): void {
   refreshStops();
   navigation?.refresh();
   ui.go.disabled = state.disabled || (!!stops.length && !plans.length);
+  if(navigation){
+    navigation.play.textContent=ui.go.textContent;
+    navigation.play.disabled=ui.go.disabled;
+  }
   // 系内过渡的 900ms 里整个方案已经飞完，跳过没有意义，跟着主按钮一起置灰
   if (ui.hudSkip) ui.hudSkip.disabled = sysTimer !== null;
 }
@@ -1808,6 +1854,14 @@ function startLoop(): void {
   document.dispatchEvent(new Event("astra:simulation"));
 }
 
+let budgetCache:{flight:Flight;key:string;times:ReturnType<typeof playbackDurations>}|undefined;
+function flightBudget(flight:Flight){
+  const key=[mode,guidance.pace,guidance.effects,guidance.wormView,guidance.foldView,guidance.rate,guidance.cruiseSpeed].join("/");
+  if(!budgetCache||budgetCache.flight!==flight||key!==budgetCache.key){
+    budgetCache={flight,key,times:playbackDurations(flight,guidance,mode==="system")};
+  }
+  return budgetCache.times;
+}
 function tick(ts: number): void {
   raf = null;
   if (!flight || !fstate) return;
@@ -1821,7 +1875,7 @@ function tick(ts: number): void {
     return;
   }
 
-  const durations=playbackDurations(flight,guidance,mode==="system");
+  const durations=flightBudget(flight);
   fstate = playFor(fstate, durations, dt);
   let frame = frameOf(fstate);
   if (mode === "star" && adventureReveal && !adventureReveal.revealed
@@ -1831,10 +1885,10 @@ function tick(ts: number): void {
   }
   progress = frame.overall;
   peakSpeed = Math.max(peakSpeed, frame.speedLyPerSec);
+  const look=frameOf(playFor(fstate!,durations,2));
   if (mode === "system") {
-    sysView?.frame(frame, tailOf(frame));
+    sysView?.frame(frame, tailOf(frame),look.pathT);
   } else {
-    const look=frameOf(playFor(fstate!,playbackDurations(flight!,guidance),2));
     map?.placeFlight(frame, dt,look);
     updateShipFx(frame);
   }
@@ -1884,6 +1938,7 @@ function beginFlight(): void {
       fstate = null;
       progress = 0;
     }
+    follow=true;
     beginSystemFlight();
     return;
   }
@@ -2276,6 +2331,8 @@ export function initRoute(read:typeof readClearance): void {
         &&(loadAccount().accountNo||"guest")===user&&!simulationBlocked())run();
     });
     return {key,title:(running?t({zh:"模拟",en:"Sim"}):t({zh:"模拟暂停",en:"Paused"}))+" · "+ui.hudLeg.textContent,
+      notice:navigation?.road.dataset.level==="2"&&!navigation.road.hidden?
+        {title:t({zh:"模拟 · 高风险航道，查看路况",en:"Sim · High risk, view traffic"}),action:()=>action(inspectTraffic)}:undefined,
       speed:ui.hudSpeed.textContent??"",eta:navigation?.eta.textContent?.replace(/^(剩余|Wait) /,"")??"—",
       progress:f.overall,paused:!running,locate:()=>action(follow),
       toggle:paused=>action(()=>{if(paused){follow();if(!running)resumeFlight()}else pauseFlight()})};
@@ -2389,9 +2446,27 @@ export function initRoute(read:typeof readClearance): void {
     getActiveShip(),
   );
 
-  sysView = initSystemMap(systemMapEl);
+  sysView = initSystemMap(systemMapEl,on=>{follow=on;hudFollow.checked=on});
+  document.addEventListener("keydown",e=>{
+    if(e.code!=="KeyF"||e.repeat||e.ctrlKey||e.shiftKey||e.metaKey||e.altKey||e.isComposing||
+      currentPage()!=="route"||!flightActive()||document.querySelector("dialog[open]")||
+      (e.target as Element)?.closest?.("input,select,textarea,[contenteditable]"))return;
+    e.preventDefault();
+    if(mode==="system")sysView?.locate();else map?.setFollow(true);
+  });
   navigation=setupNavigation(hud,panel,{
     setRate:setTimeScale, setView:changeView, inspectTraffic,
+    togglePilot:()=>{
+      setPilotView(!inPilotView);
+      setHudCollapsed(false);
+      if(mode==="system"){
+        sysView?.setShip(getActiveShip());
+        sysView?.refresh();
+        if(inPilotView)sysView?.locate();
+      }else if(inPilotView)map?.setFollow(true);
+      else if(map?.follows())map.setFollow(true);
+      else map?.refresh();
+    },
     currentZoom:()=>map?.currentZoom()??3,
     busy:()=>locked()||sysTimer!==null,
     changed:rerank=>{
@@ -2399,7 +2474,11 @@ export function initRoute(read:typeof readClearance): void {
         selected=0;
         restartRoute({keepOrder:true});
       } else {
-        if(fstate)renderHud(frameOf(fstate),true);
+        if(fstate){
+          renderHud(frameOf(fstate),true);
+          if(mode==="system")sysView?.setShip(getActiveShip());
+          else map?.refresh();
+        }
         renderPlans();
       }
     }
@@ -2498,7 +2577,9 @@ export function initRoute(read:typeof readClearance): void {
 
   hudFollow.addEventListener("change", () => {
     follow = hudFollow.checked;
-    map?.setFollow(follow);
+    if(mode==="system"){
+      if(follow)sysView?.locate();else sysView?.follow(false);
+    }else map?.setFollow(follow);
   });
 
   document.addEventListener("visibilitychange", () => {
@@ -2508,6 +2589,10 @@ export function initRoute(read:typeof readClearance): void {
   document.addEventListener("astra:page", (event) => {
     const page = (event as CustomEvent<string>).detail;
     if (page !== "route" && flightActive()) pauseFlight();
+    if(page!=="route"&&inPilotView){
+      setPilotView(false);
+      sysView?.setShip(getActiveShip());
+    }
     if (page === "route" && mode === "system") sysView?.refresh();
   });
 
@@ -2528,6 +2613,7 @@ export function initRoute(read:typeof readClearance): void {
 
   onShipChange(() => {
     if (!map) return;
+    sysView?.setShip(getActiveShip());
     const px = Number(getComputedStyle(document.documentElement).getPropertyValue("--ship-size").replace("px", ""));
     if (Number.isFinite(px) && px > 0) sysView?.setShipSize(px);
     place();

@@ -1,6 +1,9 @@
+import {flightDeck} from "./flight-deck.ts";
+import {flightVisuals} from "./express.ts";
 import { priorities, rates, standardGuidance, type Guidance, type PlaySettings, type Priority } from "../core/route-guidance.ts";
 import { readStored, writeStored } from "../core/store.ts";
 import { isEnglish } from "./lang.ts";
+import { inPilotView, markerSettings, setPilotView } from "./pilot-view.ts";
 
 type Preferences = Guidance & PlaySettings & {
   priority:Priority;
@@ -32,6 +35,19 @@ function loadSettings():Preferences {
   return next;
 }
 export const guidance = loadSettings();
+guidance.foldView=readStored("fold-view")==="rapid"?"rapid":"original";
+function setFoldView(value:string){
+  guidance.foldView=value==="rapid"?"rapid":"original";
+  writeStored("fold-view",guidance.foldView);
+  document.querySelectorAll<HTMLSelectElement>("select[data-fold-view]").forEach(s=>s.value=guidance.foldView!);
+  document.dispatchEvent(new Event("astra:worm-view"));
+}
+export function foldSelector(){
+  const s=document.createElement("select");s.dataset.foldView="";
+  s.add(new Option(tr("快速跃迁 · 冰蓝压缩","Rapid · compression"),"rapid"));
+  s.add(new Option(tr("原版动画 · 空间折跃","Original · fold"),"original"));
+  s.value=guidance.foldView!;s.onchange=()=>setFoldView(s.value);return s;
+}
 guidance.wormView=readStored("worm-view")==="rapid"?"rapid":"original";
 export function setWormView(mode:string) {
   guidance.wormView=mode==="rapid"?"rapid":"original";
@@ -41,6 +57,7 @@ export function setWormView(mode:string) {
 }
 if(typeof window!=="undefined")window.addEventListener("storage",event=>{
   if(event.key==="astra:worm-view")setWormView(event.newValue??"original");
+  if(event.key==="astra:fold-view")setFoldView(event.newValue??"original");
 });
 export function wormSelector(){
   const box=document.createElement("select");
@@ -65,6 +82,7 @@ type Actions={
   currentZoom:()=>number;
   busy:()=>boolean;
   inspectTraffic:()=>void;
+  togglePilot:()=>void;
 };
 export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Actions) {
   void import("./route-navigation.css");
@@ -86,6 +104,13 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   settings.id="route-settings";
   const openHud=create("");
   openHud.id="hud-camera";
+  const pilot=create("");
+  pilot.id="hud-pilot";
+  pilot.onclick=actions.togglePilot;
+  const play=create("");
+  play.id="pilot-play";
+  play.onclick=()=>document.getElementById("go")?.click();
+  hud.querySelector(".hud-head")!.append(pilot,play);
   const traffic=create("");
   traffic.id="route-traffic";
   traffic.onclick=actions.inspectTraffic;
@@ -115,7 +140,10 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
   const road=document.createElement("div");
   road.id="hud-road";
   road.hidden=true;
-  hud.querySelector(".hud-body")!.prepend(next,road);
+  const turn=document.createElement("div");
+  turn.id="hud-turn";turn.hidden=true;
+  hud.querySelector(".hud-body")!.prepend(next,turn,road);
+  const deck=flightDeck(hud,rate,eta,cue);
   const alert=document.createElement("div");
   alert.id="hud-event";
   alert.hidden=true;
@@ -134,17 +162,19 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
     views.value=lastView;
   }
   function localize() {
+    deck();
     sort.ariaLabel=tr("航线排序偏好","Route preference");
     sort.replaceChildren(...priorities.map((v,i)=>new Option(tr(labels[i][0],labels[i][1]),v)));
     traffic.textContent=tr("路况","Traffic");
     settings.textContent=tr("导航设置","Settings");
     openHud.textContent=tr("设置","Settings");
+    setPilotView(inPilotView);
     rate.ariaLabel=tr("播放倍速","Playback speed");
     thrust.ariaLabel=tr("模拟巡航速度","Cruise speed");
     thrust.replaceChildren(new Option(tr("自动航速","Auto speed"),"0"),...[.5,.75,1,1.25,1.5].map(n=>new Option(n*100+"%",String(n))));
     views.ariaLabel=tr("跟随视角","Camera");
     views.replaceChildren(
-      new Option(tr("2.5D 跟随","2.5D"),"oblique"),new Option(tr("正向跟随","Heading"),"heading"),
+      new Option(tr("倾斜跟随","Oblique"),"oblique"),new Option(tr("正向跟随","Heading"),"heading"),
       new Option(tr("固定方向","North up"),"fixed"),new Option(tr("全程概览","Overview"),"overview"),
       new Option(tr("自由浏览","Free"),"free"));
     refresh();
@@ -184,11 +214,20 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
       dialog.append(label(title,box));
     }
     const en=isEnglish();
-    select("style",tr("默认跟随","Follow mode"),styles,en?["2.5D","Heading","North up"]:["2.5D","正向","固定方向"]);
+    select("style",tr("默认跟随","Follow mode"),styles,en?["Oblique","Heading","North up"]:["倾斜","正向","固定方向"]);
     select("pace",tr("航行节奏","Flight pace"),paces,en?["Quick","Standard","Immersive"]:["快速","标准","沉浸"]);
-    select("effects",tr("特殊动画","Transfers"),effects,en?["Smart","Full","Skip · map transit"]:["智能播放","完整播放","跳过动画 · 虫洞快掠"]);
+    select("effects",tr("特殊动画","Transfers"),effects,en?["Smart","Full","Skip · map transit"]:["智能播放","完整播放","跳过长动画 · 星图快掠"]);
     const worm=wormSelector();
     dialog.append(label(tr("虫洞穿越","Wormhole"),worm));
+    dialog.append(label(tr("舰载跃迁","Ship jump"),foldSelector()));
+    const quality=document.createElement("select");quality.id="flight-quality";
+    [tr("自适应","Adaptive"),tr("轻量","Light"),tr("精细","High")].forEach((t,i)=>quality.add(new Option(t,["auto","low","high"][i])));
+    quality.value=flightVisuals.quality;
+    quality.onchange=()=>writeStored("flight-quality",flightVisuals.quality=quality.value);
+    const shake=document.createElement("input");shake.type="checkbox";shake.id="flight-shake";
+    shake.checked=flightVisuals.shake;
+    shake.onchange=()=>{flightVisuals.shake=shake.checked;writeStored("flight-shake",shake.checked?"on":"off")};
+    dialog.append(label(tr("粒子画质","Particle quality"),quality),label(tr("轻微出跃震动","Subtle exit shake"),shake));
     select("notice",tr("自由浏览时","While exploring"),notices,en?["Ask","Auto-watch","Notify","Off"]:["提前询问","自动观看","仅提醒","忽略"]);
     for (const field of ["auto","locked"] as const) {
       const check=document.createElement("input");
@@ -212,21 +251,24 @@ export function setupNavigation(hud:HTMLElement,panel:HTMLElement,actions:Action
       dialog.append(label(field==="tilt"?tr("巡航倾角","Tilt"):tr("舰位高度","Vessel position"),box));
     }
     const message=document.createElement("p");
-    message.textContent=tr("跟随时滚轮调整远近，拖动退出跟随。右键拖动可旋转和俯仰。能耗、费用与风险指数仅供航线比较。","Scroll to adjust follow distance. Drag to explore, right-drag to rotate or tilt. Energy, cost and risk are comparative indices.");
+    message.textContent=tr("轻拖松手回正，拖远自由浏览，按 F 恢复跟随。右键拖动环绕星舰，滚轮调整远近。虚线光标预示约 2 秒后的航迹。","Drag a little to peek, farther to explore. F restores tracking. Right-drag to orbit, scroll to zoom. The dashed marker looks about 2 seconds ahead.");
     const reset=create(tr("恢复默认","Reset defaults"));
     reset.id="guidance-reset";
     reset.onclick=()=>{
       const priority=actions.busy()?guidance.priority:defaults.priority;
       Object.assign(guidance,defaults,{priority});
       setWormView("original");
+      setFoldView("original");
+      flightVisuals.quality="auto";flightVisuals.shake=true;
+      writeStored("flight-quality","auto");writeStored("flight-shake","on");
       saveGuidance();actions.setRate(1); actions.setView(guidance.style);
       actions.changed(!actions.busy());open();
     };
-    dialog.append(message,reset);
+    dialog.append(markerSettings(()=>actions.changed(false)),message,reset);
     if(!dialog.open)dialog.showModal();
   }
   settings.onclick=openHud.onclick=open;
   document.addEventListener("astra:worm-view",()=>actions.changed(false));
   localize();
-  return {localize,refresh,mode,alert,cue,eta,rate,road};
+  return {localize,refresh,mode,alert,cue,eta,rate,road,play,turn};
 }

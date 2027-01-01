@@ -87,6 +87,8 @@
     }
   </style>
     <script src="/navigation/solar-orbit.js"></script>
+    <script src="/navigation/voyage.js"></script>
+    <script src="/navigation/transit.js"></script>
     <script type="module" src="/src/main.ts" defer></script>
   </head>
 
@@ -143,10 +145,6 @@
       <button class="b" data-p="me" type="button">
         <i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20c1-4 4-6 8-6s7 2 8 6" /></svg></i>
         <span data-en="Me">我的</span>
-      </button>
-      <button class="b end" id="lang" type="button">
-        <i aria-hidden="true"></i>
-        <span>EN</span>
       </button>
     </nav>
 
@@ -212,7 +210,6 @@
         </section>
         <button id="brand" type="button">Astra-Guider</button>
         <div id="quick">
-          <button type="button" data-action="lang"><img src="/atlas/Translate.svg" alt=""></button>
           <button id="orders-open" type="button" aria-expanded="false" aria-controls="orders-pop">
             <img src="/atlas/Diamond.svg" alt="">
             <span class="orders-badge" id="orders-badge" hidden></span>

@@ -1,5 +1,7 @@
 import { readStored, writeStored } from "../core/store";
+import { lightPosition } from "../core/prism.ts";
 import { motion } from "./home-motion";
+import { glass, wireGlass } from "./prism";
 import { isEnglish } from "./lang";
 
 type PointerSlot="normal"|"action"|"drag";
@@ -54,39 +56,75 @@ export function wirePointers(doc:Document){
   const style=doc.createElement("link");
   style.rel="stylesheet";style.href="/atlas/pointers.css";doc.head.append(style);
   if(doc===document)update();else apply(doc);
+  wireGlass(doc);
   // Sample only the pointer's immediate neighbourhood. This also avoids
   // lighting controls behind a modal dialog, a clipped list or another page.
-  let lit=new Set<HTMLElement>(),x=0,y=0,pending=0;
+  // Only paint UI backgrounds. Map hit targets, including buttons on the
+  // flight chart, must never become a tint layer over astronomical features.
+  const chart="#map,#system-map,.map-star,.chart-plane,.locator,.bridge-chart,canvas,[data-star]";
+  const surfaces="[data-prism],#glass-sample,main section.on:not(#route) .box:not(.timeline-summary),#ops14 .opsh,#ops14 .opstabs,#ops14 .bay,#harbor header,#harbor footer,#astra-preferences>header";
+  const actions="button:enabled,a,summary,select:enabled,[role=button]";
+  let lit=new Set<HTMLElement>(),panel:HTMLElement|null=null,x=0,y=0,pending=0;
+  function unlight(el:HTMLElement,attribute:string){
+    el.removeAttribute(attribute);
+    for(const prop of ["--near-x","--near-y","--near-weight"])el.style.removeProperty(prop);
+  }
   const clear=()=>{
     cancelAnimationFrame(pending);pending=0;
-    for(const item of lit)item.removeAttribute("data-astra-near");
+    if(panel)unlight(panel,"data-lit-surface");
+    panel=null;
+    for(const item of lit)unlight(item,"data-astra-near");
     lit.clear()
   };
   function paint(){
     pending=0;
+    if(!doc.documentElement.hasAttribute("data-local-light")){clear();return}
+    const hit=doc.elementFromPoint(x,y);
+    if(!hit){clear();return}
+    const surface=hit.closest(chart)?null:hit.closest<HTMLElement>(surfaces);
+    const active=surface&&(surface.id==="glass-sample"||surface.hasAttribute("data-prism")||
+      glass.level&&glass.panels&&!surface.closest("[data-surface]:not([data-prism])"))?surface:null;
     const next=new Set<HTMLElement>();
-    for(const [dx,dy] of [[0,0],[34,0],[-34,0],[0,32],[0,-32],[22,22],[22,-22],[-22,22],[-22,-22]]){
-      const item=doc.elementFromPoint(x+dx,y+dy)?.closest<HTMLElement>("button:enabled,a,summary,select:enabled,[role=button]");
-      if(item&&!item.matches(":focus-visible,[aria-disabled=true]")&&!item.closest("[inert]"))next.add(item);
+    const step=glass.radius*.8;
+    if(nearby)for(const [dx,dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1],[.66,.66],[.66,-.66],[-.66,.66],[-.66,-.66]]){
+      const point=dx||dy?doc.elementFromPoint(x+dx*step,y+dy*step):hit;
+      const item=point?.closest<HTMLElement>(actions);
+      if(item&&item!==active&&!item.matches(":focus-visible,[aria-disabled=true],[data-surface],#astra-cog")&&!item.closest(chart+",[inert]"))next.add(item);
     }
-    const boxes=Array.from(next,item=>[item,item.getBoundingClientRect()] as const);
-    for(const item of lit)if(!next.has(item))item.removeAttribute("data-astra-near");
-    for(const [item,r] of boxes){
-      const d=Math.hypot(Math.max(0,r.left-x,x-r.right),Math.max(0,r.top-y,y-r.bottom));
-      const intensity=Math.max(0,1-d/40)*motion.shine;
-      item.style.setProperty("--near-fill",String(intensity*.24));
-      item.style.setProperty("--near-edge",String(intensity*.52));
-      item.dataset.astraNear="";
+    const measure=(item:HTMLElement)=>{
+      const r=item.getBoundingClientRect();
+      const [px,py]=lightPosition(x,y,r,item.offsetWidth,item.offsetHeight);
+      const distance=Math.hypot(Math.max(0,r.left-x,x-r.right),Math.max(0,r.top-y,y-r.bottom));
+      return {item,px,py,distance};
+    };
+    // Read all layout before writing styles. Keep the center in pointer
+    // coordinates even on a nearby control, with no snap to its corners.
+    const boxes=Array.from(next,measure);
+    if(active)boxes.push(measure(active));
+    if(panel&&panel!==active)unlight(panel,"data-lit-surface");
+    panel=active;
+    for(const item of lit)if(!next.has(item))unlight(item,"data-astra-near");
+    for(const {item,px,py,distance} of boxes){
+      item.style.setProperty("--near-x",px+"px");
+      item.style.setProperty("--near-y",py+"px");
+      item.style.setProperty("--near-weight",String(Math.max(0,1-distance/glass.radius)));
+      item.toggleAttribute(item===panel?"data-lit-surface":"data-astra-near",true);
     }
     lit=next;
   }
   doc.addEventListener("pointermove",e=>{
-    if(!nearby||motion.reduce||motion.quick||e.pointerType!=="mouse"||e.buttons){clear();return}
+    if(!glass.reflection||!glass.lightStrength||motion.reduce||motion.quick||e.pointerType!=="mouse"||e.buttons){clear();return}
     x=e.clientX;y=e.clientY;
     if(!pending)pending=requestAnimationFrame(paint);
   },{passive:true,capture:true});
   doc.addEventListener("pointerleave",clear);
+  doc.addEventListener("pointercancel",clear,true);
+  doc.addEventListener("pointerdown",clear,true);
   doc.addEventListener("scroll",clear,true);
+  doc.addEventListener("astra:page",clear);
+  doc.addEventListener("visibilitychange",clear);
+  doc.addEventListener("toggle",clear,true);
+  doc.defaultView?.addEventListener("resize",clear);
   doc.defaultView?.addEventListener("blur",clear);
 }
 
@@ -102,6 +140,7 @@ export function pointerSettings(){
   const head=document.createElement("strong");
   head.textContent=label("指针与靠近反馈","Pointers and highlights");
   const hover=document.createElement("input");hover.type="checkbox";hover.checked=nearby;
+  hover.id="pointer-near";
   hover.onchange=()=>{nearby=hover.checked;save()};
   const row=(title:string,control:HTMLElement)=>{
     const l=document.createElement("label");l.append(title,control);box.append(l)
@@ -123,6 +162,7 @@ export function pointerSettings(){
   populate();
   const file=document.createElement("input");file.type="file";file.accept=".cur,.ico,.png,.webp,.svg,.gif";file.id="pointer-file";
   const size=document.createElement("select");
+  size.id="pointer-size";
   for(const n of [24,32,48,64,96])size.add(new Option(n+" px",String(n)));
   size.value="32";
   const spot=document.createElement("canvas");

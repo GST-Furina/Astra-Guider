@@ -116,6 +116,7 @@ export function initIsland() {
     if (e.isComposing || e.keyCode === 229) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       if (prompt.hidden) {
+        if(document.body.matches(".locked,.route-sky"))document.dispatchEvent(new Event("astra:unlock"));
         dismiss();
         setCompact(false);
         input.focus({preventScroll:true});

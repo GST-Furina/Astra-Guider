@@ -75,12 +75,44 @@ function liquidRail(bar) {
 liquidRail($('flight').querySelector('.controls'));
 
 const flightTools=(()=>{
+ let library=null;
+ function setLibraryMarker(sprite){
+  if(!sprite?.url?.startsWith('/ships/')||!(sprite.hullLen>0))return;
+  const bitmap=new Image();
+  bitmap.onload=()=>{library={sprite,bitmap};refresh()};
+  bitmap.src=sprite.url;
+ }
+ function markerOptions(){
+  const shapes={astra:'Astra · 银翼',outline:'空心箭头'};
+  if(library)shapes.library='星舰库 · 当前外观';
+  return [
+   option('marker','2.5D 导航舰标',shapes),
+   option('markerSize','舰标大小',{80:'小 · 80%',100:'标准 · 100%',125:'大 · 125%',150:'特大 · 150%'}),
+   option('plume','尾焰与辉光',{ice:'冰蓝',mint:'翡翠',iris:'鸢紫',gold:'琥珀'}),
+   note('仅改变此导航画面。路线页使用星舰库中选定的舰船。')
+  ];
+ }
+ function drawMarker(ctx,defaultIcon){
+  ctx.lineJoin='round';
+  if(cfg.marker==='library'&&library){
+   const {sprite,bitmap}=library;
+   const w=40*sprite.w/sprite.hullLen,h=40*sprite.h/sprite.hullLen;
+   ctx.drawImage(bitmap,-sprite.anchor[0]*w,-sprite.anchor[1]*h,w,h);
+  }else if(cfg.marker==='outline'){
+   ctx.beginPath();ctx.moveTo(0,-21);ctx.lineTo(15,16);ctx.lineTo(0,8);ctx.lineTo(-15,16);ctx.closePath();
+   ctx.fillStyle='#0b1d38de';ctx.fill();ctx.strokeStyle='#f5ffff';ctx.lineWidth=2.6;ctx.stroke();
+  }else ctx.drawImage(defaultIcon,-19,-23,38,46);
+ }
  const wormKey='astra:worm-view';
  let worm='original',manual=0,side=null,picking=false;
  try{if(localStorage.getItem(wormKey)==='rapid')worm='rapid'}catch{}
+ let fold='original';
+ try{if(localStorage.getItem('astra:fold-view')==='rapid')fold='rapid'}catch{}
  function setTransit(){
   for(const r of s.routes)for(const p of r.parts)if(p.type==='worm'){
    p.rapid=worm==='rapid'||(cfg.policy==='skip'&&!p.audition);
+  }else if(p.type==='fold'){
+   p.rapid=fold==='rapid'||(cfg.policy==='skip'&&!p.audition);
   }
  }
  function setWorm(value){
@@ -97,19 +129,29 @@ const flightTools=(()=>{
   }
  }
  window.addEventListener('storage',e=>{if(e.key===wormKey)setWorm(e.newValue)});
+ window.addEventListener('storage',e=>{if(e.key==='astra:fold-view'){fold=e.newValue==='rapid'?'rapid':'original';setTransit();sync();refresh()}});
  function wormOptions(){
   const label=document.createElement('label'),select=document.createElement('select');
   label.className='row';label.textContent='虫洞穿越';
   select.id='worm-view';select.add(new Option('快速掠过 · 星图流光','rapid'));select.add(new Option('原版动画 · 引力环','original'));
   select.value=worm;select.onchange=()=>setWorm(select.value);label.append(select);
   const entries=[label];
-  if(!mission.locked&&(!s.active||s.scene===3)&&s.scene!==4)entries.push(choice('试播虫洞穿越','使用当前穿越方式 · 不创建订单',false,preview));
+  const row=document.createElement('label'),jump=document.createElement('select');
+  row.className='row';row.textContent='舰载跃迁';jump.id='fold-view';
+  jump.add(new Option('快速跃迁 · 冰蓝压缩','rapid'));jump.add(new Option('原版动画 · 空间折跃','original'));jump.value=fold;
+  jump.onchange=()=>{fold=jump.value;try{localStorage.setItem('astra:fold-view',fold)}catch{}setTransit();sync();refresh()};
+  row.append(jump);entries.push(row);
+  if(!mission.locked&&(!s.active||s.scene===3||s.r?.parts.some(p=>p.audition))&&s.scene!==4){
+   entries.push(choice('试播虫洞穿越','使用当前穿越方式 · 不创建订单',false,()=>preview(false)));
+   entries.push(choice('试播舰载跃迁','使用当前跃迁方式 · 不创建订单',false,()=>preview(true)));
+  }
   return entries;
  }
- function preview(){
+ function preview(isFold=false){
   if(mission.locked)return;
-  build(3);start();changeMode(worm==='rapid'?0:1);
-  const part=s.r.parts.find(p=>p.type==='worm');
+  if(isFold)build(2,1);else build(3);
+  start();changeMode((isFold?fold:worm)==='rapid'?0:1);
+  const part=s.r.parts.find(p=>p.type===(isFold?'fold':'worm'));
   part.audition=true;setTransit();
   jump(part.t-1.15);refresh()
  }
@@ -164,9 +206,18 @@ const flightTools=(()=>{
  function paint(){
   if(!side)return;
   const p=project(side.start),q=project(side.target);
-  path([p,q],'#071a30',5);path([p,q],'#88e3ff',2.5,[8,6]);
+  const here=project(s.frame.ship),back=side.dir<0||side.u>=1;
+  path([p,q],'#071a30',6);path([p,q],'#89bce08c',2);
+  if(!back)path([here,q],'#88e3ff',2.5,[8,6]);
+  path([here,p],back?'#66ffe2':'#a2d8f5aa',3,[7,5]);
+  if(dist(here,p)>35){
+   const angle=Math.atan2(p.y-here.y,p.x-here.x);
+   for(let d=32;d<dist(here,p)-12;d+=42)chevron({x:here.x+Math.cos(angle)*d,y:here.y+Math.sin(angle)*d},angle,'#f4ffff',.78);
+   circle(p.x,p.y,7,'#74ffe3',true);
+   textAt(p.x,p.y+23,'归航汇合点','#9effec',12,'center');
+  }
   circle(q.x,q.y,10,'#7beaff',true);circle(q.x,q.y,4,'#d0fbff');
-  textAt(q.x,q.y-20,side.dock?'临时停驻点':'临时坐标','#b7f8ff',13,'center')
+  textAt(q.x,q.y-20-Math.max(0,34-dist(here,q)),side.dock?'临时停驻点':'临时坐标','#b7f8ff',13,'center')
  }
  $('detour').onclick=()=>{
   picking=false;
@@ -204,7 +255,11 @@ const flightTools=(()=>{
   }).concat(note('白色箭头指向前方 · 虚线表示备选或遮挡')))
  const palette=['#68c9ff','#44dfad','#ffcc59','#ff6076','#b58aff','#75ecff'];
  function hudInfo(){
+  const role=mission.pilot?'captain':mission.locked?'passenger':'simulation';
+  if(document.body.dataset.helm!==role)document.body.dataset.helm=role;
   s.thrustFactor=factor();s.offRoute=!!side;
+  const phase=s.frame?.fx?(s.frame.p.type==='fold'?'fold':'wormhole'):'cruise';
+  if($('flight').dataset.passage!==phase)$('flight').dataset.passage=phase;
   $('helm').hidden=$('detour').hidden=!allowed();
   $('helm').disabled=s.t>=s.r.total||s.frame.fx||!!side;
   $('detour').disabled=s.t>=s.r.total||s.frame.fx;
@@ -220,5 +275,8 @@ const flightTools=(()=>{
   setText('speed',s.paused?'0 km/s':'偏航中');setText('eta','—');setText('left','—');
  }
  return {wormOptions,preview,setTransit,setWorm,reset,factor,level,position,pick,toggle,paint,hud:hudInfo,advance:advanceSide,
+  markerOptions,drawMarker,setLibraryMarker,
+  get beaconScale(){return [80,100,125,150].includes(cfg.markerSize)?cfg.markerSize/100:1},
+  get plumeColor(){return ({mint:'#65ffc6',iris:'#be92ff',gold:'#ffc568'})[cfg.plume]||'#67e7ff'},
   get away(){return !!side},get palette(){return palette}};
 })();

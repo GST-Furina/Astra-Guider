@@ -363,6 +363,7 @@ const mission=(()=>{
    if(e.source!==parent||e.origin!==location.origin)return;
    const m=e.data;
    if(m?.type==='course-init'){
+    flightTools.setLibraryMarker(m.marker);
     info=m;places=new Map(m.list.map(p=>[p.id,p]));demo=m.demo;
     if(m.fleet){
      $('toChart').querySelector('b').textContent='‹ 航务';
@@ -382,7 +383,7 @@ const mission=(()=>{
    if(m?.type==='course-plan'){
     plan=m;committing=false;pending=false;document.body.removeAttribute('inert');document.body.classList.remove('connecting');
     if(!demo){closeMenu();render()}
-    else if(new URLSearchParams(location.search).has('wormPreview'))flightTools.preview();
+    else if(new URLSearchParams(location.search).has('wormPreview'))flightTools.preview(new URLSearchParams(location.search).get('wormPreview')==='fold');
    }
    if(m?.type==='course-frame'&&locked()){
     if(plan.fleet){

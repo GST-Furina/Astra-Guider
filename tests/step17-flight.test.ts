@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {execute, fresh, cr, elapsed, playbackRemaining, recoverPlayback} from "../src/core/operations.ts";
-import {buildFlight} from "../src/core/flight.ts";
-import {playbackDurations} from "../src/core/route-guidance.ts";
+import {buildFlight,initialState,frameOf} from "../src/core/flight.ts";
+import {playbackDurations,playFor,playbackLeft} from "../src/core/route-guidance.ts";
 
 function depart(mode:"remote"|"pilot"){
   const a=execute(fresh("pilot",0,3),{op:"issue"},1);
@@ -47,14 +47,18 @@ test("调速验证权限、过期状态和范围，重启还原正确的停航�
  assert.equal(paused.jobs[0].playedMs,300);
  assert.equal(paused.jobs[0].paused,true);
 });
-test("星际航线的快速掠过固定 430ms，原版效果时长不变",()=>{
+test("等待、放行、三闪、原地加速之后用 920ms 快掠，倍率不吞掉动画",()=>{
  const flight=buildFlight([{from:"a",to:"b",type:"wormhole",wormholeKind:"natural",spanLy:6,distanceLy:0,cost:1}],7);
- const leg=flight.legs[0];
- const fraction=leg.phases.find(p=>p.phase==="worm-switch")!.duration/leg.duration;
  for(const rate of [1,100]){
    const prefs={pace:"standard",effects:"smart",rate} as const;
-   const fast=playbackDurations(flight,{...prefs,wormView:"rapid"})[0];
-   assert.ok(Math.abs(fast*fraction-.43)<1e-7);
+   const seconds=playbackDurations(flight,{...prefs,wormView:"rapid"}),fast=seconds[0];
+   const start=initialState(flight);
+   for(const [time,name] of [[.5,"worm-approach"],[4.08,"worm-entry"],[4.1,"worm-switch"],[5,"worm-switch"],[5.02,"worm-exit"]] as const){
+     const state=playFor(start,seconds,time),frame=frameOf(state);
+     assert.equal(frame.phase,name);
+     if(time<4.09)assert.equal(frame.pathT,0);
+     assert.ok(Math.abs(playbackLeft(state,seconds)-(fast-time))<1e-6);
+   }
    assert.equal(playbackDurations(flight,{...prefs,wormView:"original",effects:"skip"})[0],fast);
    assert.deepEqual(playbackDurations(flight,{...prefs,wormView:"original"}),playbackDurations(flight,prefs));
  }
@@ -67,10 +71,11 @@ test("2.5D 穿越准确经过两处入口，倍率和快速掠过不干扰折跃
  assert.equal(duration(p,1,"full"),15);
  p.rapid=true;
  for(const rate of [1,100]){
-   assert.equal(duration(p,rate,"smart"),.56);
-   const mid=advance(r,p.t,.28,rate,"smart");
+   assert.equal(duration(p,rate,"smart"),5.81);
+   const mid=advance(r,p.t,4.55,rate,"smart");
+   assert.equal(frame(r,advance(r,p.t,3.9,rate,"smart")).f,p.from);
    assert.ok(Math.abs(frame(r,mid).f-(p.from+p.end)/2)<1e-7);
-   assert.equal(advance(r,p.t,.56,rate,"smart"),p.until);
+   assert.equal(advance(r,p.t,5.81,rate,"smart"),p.until);
  }
  assert.equal(duration(fold,1,"full"),8);
 })

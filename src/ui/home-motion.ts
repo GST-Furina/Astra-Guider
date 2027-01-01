@@ -26,8 +26,15 @@ export function spring(x: number, paint: (x: number, v: number) => void) {
     } else id = requestAnimationFrame(step);
     paint(x, v);
   }
-  return (to: number, kick = 0) => {
+  return (to: number, kick = 0, immediate = false) => {
     goal = to;
+    if (immediate) {
+      cancelAnimationFrame(id);
+      id = v = 0;
+      x = to;
+      paint(x, 0);
+      return;
+    }
     v += kick;
     if (!id) {
       last = performance.now();

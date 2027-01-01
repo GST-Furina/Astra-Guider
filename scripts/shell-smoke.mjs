@@ -1,3 +1,4 @@
+import { switchLanguage } from "./settings-smoke.mjs";
 import { writeFileSync } from "node:fs";
 
 export async function shellSmoke(page, cdp, session, check) {
@@ -116,7 +117,7 @@ export async function shellSmoke(page, cdp, session, check) {
   await page.click("#plan-link");
   await key("Escape");
   check("退出规划保留镜头", zoomed === await coords());
-  await page.click("#lang");
+  await page.eval(`(${switchLanguage})("en")`);
   await page.click("#overview");
   await shot("english");
   check("小窗英文全图 26 个星名", await visibleNames() === 26);
@@ -131,6 +132,6 @@ export async function shellSmoke(page, cdp, session, check) {
     return times;
   })()`);
   console.log("Route switch to next animation frame (ms)", JSON.stringify(timings));
-  await page.click("#lang");
+  await page.eval(`(${switchLanguage})("zh")`);
   await send("Emulation.setDeviceMetricsOverride", {width:1100,height:720,deviceScaleFactor:1,mobile:false});
 }
