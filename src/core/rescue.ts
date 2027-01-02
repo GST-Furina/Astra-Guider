@@ -3,7 +3,12 @@ import { wear, yardJob } from "./yard.ts";
 export { repairQuote } from "./yard.ts";
 import { nearestPort, portJob } from "./ports.ts";
 import { containment, emergency, gwh, kg6, reserves } from "./energy.ts";
-import { aid, available, cr, cruise, day, distance, type State, type Vessel } from "./operations.ts";
+import type { State, Vessel } from "./operations.ts";
+import { available, cr } from "./operations-balance.ts";
+import { cruise, distance } from "./flight-course.ts";
+import { realDayMs as day } from "./flight-rules.ts";
+
+export const aid = [10, 15, 30, 35, 40, 55, 70, 85, Infinity];
 
 export type Service = "supply" | "tow";
 export type Source = "captain" | "platform" | "starter" | "paid" | "fleet" | "followup";

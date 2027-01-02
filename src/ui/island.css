@@ -29,6 +29,23 @@
   white-space: nowrap;
   font: 600 14px system-ui;
 }
+/* The real input stays visually hidden until typing begins. */
+#global-island:not([data-compact]) .home-top:not(.expanded) #island-brand::after {
+  content:"按 Tab 键入";
+  flex:none;
+  margin-left:auto;
+  padding:2px 6px;
+  border:1px solid var(--line);
+  border-radius:6px;
+  color:var(--mute);
+  font:11px/1.4 system-ui;
+}
+html:lang(en) #global-island:not([data-compact]) .home-top:not(.expanded) #island-brand::after {
+  content:"Tab to type";
+}
+@media(max-width:370px){
+  #global-island #island-brand span {display:none}
+}
 #island-brand span {
   font: 12px system-ui;
   color: var(--mute);

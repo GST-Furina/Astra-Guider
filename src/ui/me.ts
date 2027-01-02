@@ -124,8 +124,7 @@ function refreshAll(): void {
 
 export function initMe(): void {
   watchMembership();
-  refreshAll();
-  onLangChange(refreshAll);
+  onLangChange(() => { if (document.querySelector("#me.on")) refreshAll(); });
   document.addEventListener("astra:page", (event) => {
     if ((event as CustomEvent<string>).detail !== "me") return;
     refreshAll();

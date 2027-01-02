@@ -18,7 +18,7 @@ import { layoutSystem } from "../core/system";
 import { findTarget, targetsFor } from "../data/systems";
 import { isEnglish } from "./lang";
 import { locateSimulation, focusSearchObject } from "./route";
-import { starName } from "./voyage-labels";
+import { starName as objectName } from "./voyage-labels";
 import "./harbor.css";
 
 const l = (zh: string, en: string) => isEnglish() ? en : zh;
@@ -58,8 +58,8 @@ export function initHarbor(): () => void {
   dialog.id = "harbor";
   dialog.innerHTML = `<header><strong></strong><button id="leave-port">×</button></header>
     <div id="home-scene" hidden>
-      <img src="/jupiter-home.png" alt="" draggable="false">
-      <span class="home-beacon">HOME</span><span></span><span></span>
+      <img loading="lazy" src="/jupiter-home.png" alt="" draggable="false">
+      <span class="home-beacon"></span><span></span><span></span>
     </div>
     <svg xmlns="http://www.w3.org/2000/svg">
       <defs><linearGradient id="jove" x2="0" y2="1">
@@ -71,6 +71,7 @@ export function initHarbor(): () => void {
       <div id="divert"><select id="redirect"></select><button id="change-course"></button></div></footer>`;
   document.body.append(dialog);
   const get = (s: string) => dialog.querySelector<HTMLElement>(s)!;
+  const starName = (id:string) => id === HOME ? l("母港", "Home port") : objectName(id);
   const scene = get("#home-scene");
   const sky = scene.querySelector("img")!;
   const [beacon, jupiter, europa] = scene.querySelectorAll("span");
@@ -101,6 +102,7 @@ export function initHarbor(): () => void {
     if (visible) {
       tracking = false;
       get("#track").setAttribute("aria-pressed", "false");
+      beacon.textContent = l("母港", "Home port");
       jupiter.textContent = starName("jupiter");
       europa.textContent = starName("europa");
       layoutScene();

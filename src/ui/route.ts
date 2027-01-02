@@ -323,6 +323,12 @@ function simulationBlocked(): boolean {
   if (simulationId && order?.id !== simulationId) return true;
   return !!order && (order.mode === "official" || !belongsHere(order));
 }
+function showSimulationBlock(): boolean {
+  if (!simulationBlocked()) return false;
+  message = { zh: "请先切回原账户处理当前订单，正式航行可从首页返回星舰。", en: "Finish the active order on its original account. Use My ship for official flights." };
+  renderInfo();
+  return true;
+}
 function commitBook(book: OrderBook): void {
   if (simulationBlocked()) return;
   saveBook(book);
@@ -2524,11 +2530,7 @@ export function initRoute(read:typeof readClearance): void {
   });
 
   call.addEventListener("click", () => {
-    if (simulationBlocked()) {
-      message = { zh: "请先切回原账户处理当前订单，正式航行可从首页返回星舰。", en: "Finish the active order on its original account. Use My ship for official flights." };
-      renderInfo();
-      return;
-    }
+    if (showSimulationBlock()) return;
     message = ROUTE_MESSAGES.shipAssigned;
     commitBook(requestPickup(loadBook(), currentVoyageRoute(), Date.now()));
     renderInfo();
@@ -2536,11 +2538,7 @@ export function initRoute(read:typeof readClearance): void {
 
   // 开始 / 暂停 / 继续
   go.addEventListener("click", () => {
-    if (simulationBlocked()) {
-      message = { zh: "请先切回原账户处理当前订单，正式航行可从首页返回星舰。", en: "Finish the active order on its original account. Use My ship for official flights." };
-      renderInfo();
-      return;
-    }
+    if (showSimulationBlock()) return;
     const action = goAction(raf !== null, flightActive(), sysTimer !== null);
     if (action === "pause") {
       pauseFlight();

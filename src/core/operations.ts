@@ -1,3 +1,6 @@
+import { available, cr, display, scale } from "./operations-balance.ts";
+export { available, cr, display, scale } from "./operations-balance.ts";
+export { aid } from "./rescue.ts";
 import { activeU } from "./access.ts";
 import { planDrive, type DrivePlan, type DriveRequest } from "./operations-drive.ts";
 import { dispatch, pickupLeft, type Pickup } from "./dispatch.ts";
@@ -22,21 +25,7 @@ export { cruise, distance } from "./flight-course.ts";
 export const ranks = ["B", "B+", "A-", "A", "A+", "S", "SS", "SSS", "U"];
 export const limits = [3, 5, 8, 12, 20, 35, 60, 100, Infinity];
 export const parallel = [1, 2, 3, 5, 8, 12, 20, 35, Infinity];
-export const aid = [10, 15, 30, 35, 40, 55, 70, 85, Infinity];
 const prizes = [100, 200, 500, 1000, 2000, 5000, 10000, 30000, 100000];
-export const scale = 10n ** 15n;
-export const cr = (n: number) => BigInt(Math.round(n * 1e9)) * 1000000n;
-export function display(n: bigint, digits = 15) {
-  const v = n < 0n ? -n : n,
-    k = 10n ** BigInt(digits);
-  return (
-    (n < 0n ? "-" : "") +
-    v / k +
-    ("." + String(v % k).padStart(digits, "0"))
-      .replace(/0+$/, "")
-      .replace(/\.$/, "")
-  );
-}
 export const day = realDayMs;
 const month = (now: number) => new Date(now).toISOString().slice(0, 7);
 export const locations = [
@@ -334,9 +323,6 @@ export function fresh(
     jobs: [],
     log: [],
   };
-}
-export function available(s: State) {
-  return s.balance - (s.yardOrders ?? []).reduce((sum,o)=>sum+o.fee,0n) - (s.portOrders ?? []).reduce((sum,o)=>sum+o.price,0n) - s.jobs.reduce((x, j) => x + j.fee + (j.work?.fee??0n), 0n) - (s.rescues ?? []).reduce((x,r) => x+r.hold, 0n);
 }
 // Playback, locator and offline recovery share the same leg boundaries.
 export function legEnds(j: Trip): number[] {

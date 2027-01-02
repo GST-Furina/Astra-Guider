@@ -7,7 +7,7 @@ import { initSurface } from "./surface";
 const byId = (id: string) => document.getElementById(id)!;
 const label = (zh: string, en: string) => isEnglish() ? en : zh;
 
-export function initIsland() {
+export function initIsland(syncDock: (host: HTMLElement, key: string) => void) {
   const root = document.createElement("div");
   root.id = "global-island";
   root.popover = "manual";
@@ -112,9 +112,29 @@ export function initIsland() {
     if (!document.querySelector("dialog[open]")) run();
   };
 
+  let tabOrigin: HTMLElement | null = null;
   function keydown(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && prompt.hidden) {
+      const target = e.target as HTMLElement;
+      if (target !== input && target.closest?.("input,textarea,select,[contenteditable],a:focus-visible,[role=dialog]")) return;
+      if (target !== input && target.closest?.("form, #atlas-results, #orders-pop, #dock-host[data-open]")) return;
+      if (!e.repeat) {
+        if (target === input) {
+          dismiss();
+          input.blur();
+          setCompact(true);
+          if (tabOrigin?.isConnected) tabOrigin.focus({preventScroll:true});
+          tabOrigin = null;
+        } else {
+          tabOrigin = document.activeElement as HTMLElement;
+          document.dispatchEvent(new Event("astra:unlock"));
+          dismiss();
+          setCompact(false);
+          input.focus({preventScroll:true});
+        }
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       if (prompt.hidden) {
         if(document.body.matches(".locked,.route-sky"))document.dispatchEvent(new Event("astra:unlock"));
         dismiss();
@@ -211,6 +231,7 @@ export function initIsland() {
     const page = document.querySelector("main")?.dataset.page ?? "home";
     const key = dialog ? dialog.id || dialog.className : page;
     if (key !== scope) {
+      tabOrigin = null;
       dismiss();
       scope = key;
       root.dataset.view = key;
@@ -222,6 +243,7 @@ export function initIsland() {
       host.append(root);
       if (dialog) content.observe(dialog,{childList:true});
     }
+    syncDock(host,key);
     if (!root.matches(":popover-open")) root.showPopover();
     surface.syncPure();
   }

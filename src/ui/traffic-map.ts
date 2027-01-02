@@ -11,14 +11,15 @@ export function trafficMap(stars:Star[],name:(s:Star)=>string,layer:SVGGElement,
  const filters=panel.querySelectorAll<HTMLButtonElement>("[data-ahead]");
  const identities=new Map(stars.map(s=>[s.id,s]));
  const title=(id:string)=>name(identities.get(id)!);
- const links=chartLinks(stars).map(p=>{
+ const buildLinks=()=>chartLinks(stars).map(p=>{
   const g=document.createElementNS(svgNS,"g"),line=document.createElementNS(svgNS,"line");
   const dot=document.createElementNS(svgNS,"circle");
   dot.setAttribute("r","3.5");
   g.append(line,dot);layer.append(g);
   return {p,g,line,dot};
  });
- let ahead=0,shown=false,focus=-1,windowId=-1,timer=0,compact=false;
+ let links:ReturnType<typeof buildLinks>=[];
+ let ahead=0,shown=false,focus=-1,timer=0,compact=false;
  const reduce=panel.querySelector<HTMLButtonElement>("#traffic-fold")!;
  function highlight(index:number){
   focus=focus===index?-1:index;
@@ -30,9 +31,8 @@ export function trafficMap(stars:Star[],name:(s:Star)=>string,layer:SVGGElement,
    btn.setAttribute("aria-pressed",String(Number(btn.dataset.lane)===focus));
  }
  function refresh(){
-  if(!shown||document.hidden)return;
+  if(!shown||document.hidden||!document.querySelector("#home.on"))return;
   const now=Date.now();
-  windowId=Math.floor(now/interval);
   const at=now+ahead*60000;
   const list=links.map(({p,g},i)=>{
    const c=conditions(p,at);
@@ -64,21 +64,25 @@ export function trafficMap(stars:Star[],name:(s:Star)=>string,layer:SVGGElement,
   }));
   entries.scrollTop=scroll;
   repaint();
+  window.clearTimeout(timer);
+  timer=window.setTimeout(refresh,interval-Date.now()%interval+20);
  }
  function open(next:boolean){
   shown=next;panel.hidden=!next;
   toggle.setAttribute("aria-expanded",String(next));
-  window.clearInterval(timer);
+  window.clearTimeout(timer);
   if(!next){layer.style.display="none";ahead=0;highlight(-1);return}
+  if(!links.length)links=buildLinks();
   compact=false;panel.classList.remove("folded");reduce.textContent="−";
   refresh();
-  timer=window.setInterval(()=>{if(Math.floor(Date.now()/interval)!==windowId)refresh()},1000);
+
  }
  filters.forEach(b=>b.onclick=()=>{ahead=Number(b.dataset.ahead);refresh()});
  toggle.onclick=()=>open(!shown);
  panel.querySelector<HTMLButtonElement>("#traffic-off")!.onclick=()=>open(false);
  reduce.onclick=()=>{compact=!compact;panel.classList.toggle("folded",compact);reduce.textContent=compact?"+":"−"};
  document.addEventListener("visibilitychange",refresh);
+ document.addEventListener("astra:page",refresh);
  onLangChange(refresh);
  layer.setAttribute("class","traffic-lines");
  return (page:string,project:(id:string)=>Vec2)=>{

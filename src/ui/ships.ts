@@ -302,6 +302,14 @@ export function initShipPicker(): void {
   activeId = known ? (stored as string) : DEFAULT_SHIP_ID;
   selectedId = activeId;
 
-  render();
-  onLangChange(render);
+  // Load the active ship immediately, but build the library only on demand.
+  let dirty = true;
+  function renderVisible() {
+    if (document.querySelector("#fleet.on") && dirty) {
+      render();
+      dirty = false;
+    }
+  }
+  document.addEventListener("astra:page", renderVisible);
+  onLangChange(() => { dirty = true; renderVisible(); });
 }

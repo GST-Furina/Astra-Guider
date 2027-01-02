@@ -8,6 +8,8 @@ body:has(main[data-page="home"]) {
   #home kbd {
     display: none;
   }
+}
+#dock-host {
   #liquid-dock,
   #dock-menu {
     background:
@@ -21,23 +23,21 @@ body:has(main[data-page="home"]) {
       0 12px 36px #0004,
       0 2px 6px #0003;
   }
-  #home #liquid-dock,
-  #home #dock-menu {
+  #liquid-dock,
+  #dock-menu {
     position: absolute;
     z-index: 10;
     pointer-events: auto;
   }
-  #home #liquid-dock {
+  #liquid-dock {
     display: flex;
-    bottom: clamp(9px, 2vh, 22px);
-    left: 50%;
-    transform: translateX(-50%);
+    position: relative;
     border-radius: 31px;
     padding: 8px 12px;
-    max-width: 97vw;
+    max-width: 100%;
     width: max-content;
   }
-  #home #dock-menu {
+  #dock-menu {
     padding: 9px;
     width: 214px;
     max-height: calc(100vh - 170px);
@@ -72,15 +72,15 @@ body:has(main[data-page="home"]) {
   #dock-menu button:hover {
     background: #ffffff1f;
   }
-  #home #liquid-dock .ag-slot {
+  #liquid-dock .ag-slot {
     flex: 1;
     min-width: 0;
   }
 
-  #home #liquid-dock .merge img {
+  #liquid-dock .merge img {
     outline: 3px solid #84ffee;
   }
-  #home #liquid-dock .ag-slot:active img {
+  #liquid-dock .ag-slot:active img {
     scale: 0.91;
   }
 
@@ -160,10 +160,10 @@ body:has(main[data-page="home"]) {
   font: 13px system-ui;
   pointer-events: none;
 }
-#orbit-folder :is(.ag-ring, .ag-core, .ag-slot) {
+#orbit-folder > :is(.ag-ring, .ag-core, .ag-slot) {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: calc(50% - 22px);
   translate: -50% -50%;
 }
 #orbit-folder .ag-ring {
@@ -214,7 +214,7 @@ body:has(main[data-page="home"]) {
   background:#c0eeff;
   box-shadow:0 0 9px #8abcff;
 }
-#orbit-folder .ag-slot {
+#orbit-folder > .ag-slot {
   width:clamp(98px,10vw,138px);
   height:clamp(66px,11vh,90px);
   border-radius:22px;
@@ -222,7 +222,7 @@ body:has(main[data-page="home"]) {
   transition:none;
   z-index:1;
 }
-#orbit-folder .ag-slot>span {
+#orbit-folder > .ag-slot>span {
   transform-origin:center;
   scale:var(--depth,1);
   transition:transform .18s ease-out;
@@ -230,40 +230,51 @@ body:has(main[data-page="home"]) {
   text-shadow:0 1px 5px #000,0 0 10px #030511;
   gap:7px;
 }
-#orbit-folder .ag-slot img {
+#orbit-folder > .ag-slot img {
   width:clamp(38px,6.7vh,54px);
   height:clamp(38px,6.7vh,54px);
   padding:0;
 }
-#orbit-folder .ag-slot:is(:hover,:focus-visible)>span {
+#orbit-folder > .ag-slot:is(:hover,:focus-visible)>span {
   transform:scale(1.05);
   color:#eafaff;
 }
-#orbit-folder .ag-slot:is(:hover,:focus-visible) img,
-#home #liquid-dock .ag-slot:is(:hover,:focus-visible) img {
+#orbit-folder > .ag-slot:is(:hover,:focus-visible) img,
+#liquid-dock .ag-slot:is(:hover,:focus-visible) img {
   filter:brightness(1.18) drop-shadow(0 0 6px #a9e5ff9c);
 }
-#orbit-folder .ag-slot:active>span { transform:scale(.95); }
+#orbit-folder > .ag-slot:active>span { transform:scale(.95); }
 #orbit-folder button:focus-visible, #liquid-dock button:focus-visible,
 #dock-menu button:focus-visible, #island-energy:focus-visible {
   outline:2px solid var(--go); outline-offset:2px;
 }
-#orbit-folder p { margin:0;bottom:14px;color:#c2d5ed;letter-spacing:.025em; }
+#orbit-folder > p {
+  inset:20px 22px auto auto;
+  margin:0;
+  width:min(27vw,310px);
+  text-align:right;
+  text-wrap:balance;
+  color:var(--mute);
+  font-size:12px;
+  line-height:1.5;
+}
+#orbit-folder:has(#global-island:not([data-compact])) > p {visibility:hidden}
+@media(max-width:650px){#orbit-folder > p {display:none}}
 #orbit-folder>button:first-child:hover { background:#97deff28; }
 @media (prefers-reduced-motion:reduce) {
-  #orbit-folder .ag-slot>span,#orbit-folder .ag-slot img { transition:none;transform:none!important; }
+  #orbit-folder > .ag-slot>span,#orbit-folder > .ag-slot img { transition:none;transform:none!important; }
 }
 @media (max-height: 660px), (max-width: 740px) {
-  #home #liquid-dock .ag-slot {
+  #liquid-dock .ag-slot {
     width: 62px;
     height: 52px;
   }
-  #home #liquid-dock .ag-slot img {
+  #liquid-dock .ag-slot img {
     width: 34px;
     height: 34px;
     padding: 2px;
   }
-  #home #liquid-dock .ag-slot > span {
+  #liquid-dock .ag-slot > span {
     font-size: 11px;
     gap: 3px;
   }
@@ -275,7 +286,7 @@ body:has(main[data-page="home"]) {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  #home #liquid-dock,
+  #liquid-dock,
   #global-island .home-top #searchbar {
     background: #162539 !important;
     backdrop-filter: none !important;

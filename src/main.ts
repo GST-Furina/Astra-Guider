@@ -112,11 +112,11 @@ function startApplication() {
     initSettings({ onUnitChange: () => refreshText(), onShipSizeChange: setShipPx }),
   );
   timed("init:nav", () => initNav({ onShowRoute: place, onOpenWallet: () => showWallet() }));
-  initMapShell();
+  const syncDock = initMapShell();
   initSolar();
   const openLegacyShip = initHarbor();
   initOperations(openLegacyShip);
-  initIsland();
+  initIsland(syncDock);
   timed("init:lang", () => initLang());
 
   // 首帧：等浏览器把第一次绘制交出来再收尾（打点 + 启动占位淡出都在这里）

@@ -1,0 +1,44 @@
+#dock-host {
+  position:fixed; inset:auto auto max(12px,env(safe-area-inset-bottom)) 50%;
+  translate:-50% 0; padding:0; margin:0; border:0; background:transparent;
+  overflow:visible; width:max-content; max-width:calc(100vw - 36px); color:var(--ink);
+}
+#dock-host[data-position=right]{left:auto;right:18px;translate:none}
+#dock-host[data-position=left]{left:18px;translate:none}
+#dock-host [hidden],body:has(#global-island[data-pure]) #dock-host,
+body.quiet #dock-host,
+body:has(main[data-page=route] #flight-hud:not([hidden])) > #dock-host,
+dialog.course-window #dock-host {display:none!important}
+#dock-host #dock-menu {position:absolute}
+/* Dialog-local button themes must not change Dock hit areas or make tiles opaque. */
+html[data-theme] #dock-host #liquid-dock button.ag-slot {
+  background:transparent;border:none;padding:0;margin:0;color:var(--ink);
+  min-width:0;box-shadow:none;line-height:normal;
+}
+html[data-theme] #dock-host #dock-bubble,
+html[data-theme] #dock-host #dock-fold {min-width:0;min-height:0;margin:0}
+html[data-theme] #dock-host #dock-fold {padding:0;color:white}
+html[data-theme=light] #dock-host #dock-bubble {
+  color:#193a55;text-shadow:0 1px 3px white;
+  background:radial-gradient(ellipse at 27% 0%,#fffc,transparent 58%),linear-gradient(155deg,#def4ff99,#a6c7e788);
+}
+#dock-host #dock-bubble,#dock-host #dock-fold {
+  display:grid;place-items:center;cursor:pointer;border:1px solid #cae7ff85;
+  background:radial-gradient(ellipse at 27% 0%,#fff5,transparent 50%),linear-gradient(155deg,#48617a88,#101e32b8);
+  color:#f0f9ff;box-shadow:inset 0 1px 2px #fffd,inset 0 -2px 5px #a1d7ff66,0 5px 18px #03122344;
+  backdrop-filter:blur(14px) saturate(1.4);border-radius:40px;
+}
+#dock-host #dock-bubble {touch-action:manipulation;user-select:none;width:94px;height:41px;padding:2px 4px 0 0;font:27px/1 "Great Vibes",cursive;text-shadow:0 0 9px #90deff80;overflow:hidden;position:relative}
+#dock-bubble:after {content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 38%,#fff4 50%,transparent 62%);translate:-110%}
+#dock-host #dock-fold {position:absolute;z-index:12;right:-7px;top:-9px;width:24px;height:24px;font:17px/1 system-ui;padding:0;background-color:#182b45}
+
+@media(prefers-reduced-motion:no-preference){
+  html:not([data-motion=off]) #dock-bubble {transition:transform .28s cubic-bezier(.2,1.65,.4,1);transform-origin:center bottom}
+  html:not([data-motion=off]) #dock-bubble[data-near] {transform:translateY(-2px) scale(1.07)}
+  html:not([data-motion=off]) #dock-bubble:hover {transform:translateY(-4px) scale(1.14)}
+  html:not([data-motion=off]) #dock-bubble:active {transform:scale(1.21,.96)}
+  html:not([data-motion=off]) #dock-bubble:hover:after {animation:dock-glint .72s ease-out}
+  html:not([data-motion=off]) #dock-host[data-open] #liquid-dock {animation:dock-reveal .21s cubic-bezier(.2,1.3,.35,1);transform-origin:bottom}
+}
+@keyframes dock-glint {to{translate:110%}}
+@keyframes dock-reveal {from{scale:.75 .85;opacity:.35}}

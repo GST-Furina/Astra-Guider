@@ -305,6 +305,7 @@ export function initStarMap(
   let fitted = false;
 
   let plans: SceneSegment[][] = [];
+  let planShape = "", markerShape = "";
   let selectedPlan = 0;
   let directDistanceLy = 0;
   let sceneLabels = new Set<string>();
@@ -646,9 +647,7 @@ export function initStarMap(
 
   /** 页面隐藏时尺寸为 0，此时不能把视口压成 1×1，否则回来会丢失缩放。 */
   function measure(): ViewSize | null {
-    const rect = svg.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return null;
-    return { w: rect.width, h: rect.height };
+    return measureViewport(svg);
   }
 
   function syncView(): void {
@@ -804,12 +803,13 @@ export function initStarMap(
   /** 快速路径：相机平移时只更新标签坐标，不在每帧做碰撞避让。 */
   function positionLabels(): void {
     for (const node of nodes) {
+      if (node.label.style.display === "none") continue;
       const flip = node.labelLeft;
       const x = flip ? node.screen.x - 9 : node.screen.x + 9;
       const y = node.screen.y + 4;
       node.label.setAttribute("x", x.toFixed(2));
       node.label.setAttribute("y", y.toFixed(2));
-      node.label.setAttribute("text-anchor", flip ? "end" : "start");
+
     }
   }
 
@@ -938,10 +938,7 @@ export function initStarMap(
 
   /** 航线层的结构签名：方案集合、选中项、起终点或页面变了才重建节点。 */
   function routeKey(from: string, to: string): string {
-    const shape = plans
-      .map((plan) => plan.map((segment) => `${segment.from}>${segment.to}:${segment.type}`).join(","))
-      .join("|");
-    return `${page}|${from}|${to}|${selectedPlan}|${shape}`;
+    return `${page}|${from}|${to}|${selectedPlan}|${planShape}`;
   }
 
   function paintRoute(relayout = true): void {
@@ -993,7 +990,8 @@ export function initStarMap(
         layer.label.setAttribute("x", (flipLabel ? labelX - nx * 28 : labelX).toFixed(2));
         layer.label.setAttribute("y", (((p1.y + p2.y) / 2) + ny * 14 - 4).toFixed(2));
         layer.label.setAttribute("text-anchor", flipLabel || (nx >= 0 && labelX < view.w - 120) ? "start" : "end");
-        layer.label.textContent = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
+        const caption = `${isEnglish() ? "3D direct" : "三维直线"} ${formatDistance(directDistanceLy, getUnit())}`;
+        if (layer.label.textContent !== caption) layer.label.textContent = caption;
       }
 
       // 未选中的先画，选中的最后画，保证高亮在顶层
@@ -1030,10 +1028,11 @@ export function initStarMap(
       node.glow.setAttribute("cy", node.screen.y.toFixed(2));
       node.circle.setAttribute("cx", node.screen.x.toFixed(2));
       node.circle.setAttribute("cy", node.screen.y.toFixed(2));
-      node.circle.setAttribute("class", [
+      const starClass = [
         node.star.id === from || node.star.id === to ? "end" : "",
         selection?.kind === "star" && selection.id === node.star.id ? "sel" : "",
-      ].filter(Boolean).join(" "));
+      ].filter(Boolean).join(" ");
+      if (node.circle.getAttribute("class") !== starClass) node.circle.setAttribute("class",starClass);
     }
 
     if (relayout || (schematic && page === "home")) layoutLabels(forced);
@@ -1091,9 +1090,7 @@ export function initStarMap(
 
   /** 每个虫洞（及其端点方向）常驻一个图标；数据、语言或单位变了才重建，平时只移动。 */
   function buildWormholes(): void {
-    const key = `${wormMarkers
-      .map((m) => `${m.id}:${m.kind}:${m.starId}:${m.side}:${m.peerId ?? ""}:${m.locked ? 1 : 0}:${m.order ?? 0}:${m.order !== undefined ? 1 : 0}`)
-      .join(",")}|${isEnglish() ? "en" : "zh"}|${getUnit()}`;
+    const key = `${markerShape}|${isEnglish() ? "en" : "zh"}|${getUnit()}`;
     if (key === wormKey) return;
     wormKey = key;
 
@@ -1256,6 +1253,9 @@ export function initStarMap(
   /** 虫洞图标列表与当前方案用到的虫洞 id；同一次渲染里只重建一次节点。 */
   function setWormholes(markers: readonly WormholeMarker[], activeIds: readonly string[]): void {
     wormMarkers = markers;
+    markerShape = markers.map(m =>
+      `${m.id}:${m.kind}:${m.starId}:${m.side}:${m.peerId ?? ""}:${m.locked ? 1 : 0}:${m.order ?? ""}`
+    ).join(",");
     wormActive = new Set(activeIds);
     paintWormholes();
   }
@@ -1897,7 +1897,8 @@ export function initStarMap(
       headingTilt = camera.tilt ?? 0;
       refreshHeadings();
     }
-    svg.setAttribute("viewBox", `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`);
+    const viewBox = `0 0 ${view.w.toFixed(2)} ${view.h.toFixed(2)}`;
+    if (svg.getAttribute("viewBox") !== viewBox) svg.setAttribute("viewBox", viewBox);
 
     const zoom = (camera.scale / fitCamera.scale).toFixed(2) + "×";
     const orientation = document.getElementById("chart-bearing");
@@ -2554,6 +2555,7 @@ export function initStarMap(
     labels: Iterable<string>,
   ): void {
     plans = next;
+    planShape = next.map(plan => plan.map(s => `${s.from}>${s.to}:${s.type}`).join(",")).join("|");
     selectedPlan = clamp(selected, 0, Math.max(0, next.length - 1));
     refreshHeadings();
     directDistanceLy = directLy;
@@ -2827,9 +2829,7 @@ export function initSystemMap(svg: SVGSVGElement,onTrack:(tracking:boolean)=>voi
   };
 
   const measure = (): ViewSize | null => {
-    const rect = svg.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return null;
-    return { w: rect.width, h: rect.height };
+    return measureViewport(svg);
   };
 
   /** 标签文字要和布局估算宽度用的是同一份：目标名 · 类型（虚构） */
@@ -3157,4 +3157,10 @@ export function initSystemMap(svg: SVGSVGElement,onTrack:(tracking:boolean)=>voi
       }
     },
   };
+}
+
+function measureViewport(svg: SVGSVGElement): ViewSize | null {
+  const rect = svg.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return null;
+  return { w: rect.width, h: rect.height };
 }

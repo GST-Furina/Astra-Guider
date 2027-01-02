@@ -6,6 +6,7 @@ const system:Entry[]=[
   ["[data-fold-view]","舰载跃迁","Ship jump","折跃 快速跃迁 冰蓝压缩 fold warp"],
   ["preview-worm","试播虫洞穿越","Preview wormhole"],["preview-fold","试播跃迁","Preview jump"],
   ["corner-cog","左下角呼出齿轮","Corner shortcut","设置图标 隐藏齿轮"],
+  ["dock-position","Dock 位置","Dock position","底栏 水泡 居中 左下 右下"],
   ["reset-island","复位灵动岛","Reset island","灵动岛位置"],
   ["unit","距离单位","Distance units","公里 光年 km ly"],
   ["ship-size","星舰大小","Ship size","飞船尺寸"],["idle-map","首页空闲显示","Idle map","静谧 待机 工具栏 首页设置"],

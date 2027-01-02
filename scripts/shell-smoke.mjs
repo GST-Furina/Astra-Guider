@@ -25,6 +25,36 @@ export async function shellSmoke(page, cdp, session, check) {
   check("首页仅显示新版导航", await page.eval(`["nav","quick","brand","profile-link","map-tools"].every(id=>!document.getElementById(id).offsetWidth)
     && document.querySelectorAll('#liquid-dock [data-entry]').length===7
     && !!document.getElementById("island-brand").offsetWidth`));
+  check("Dock 默认收起并居中",await page.eval("document.querySelector('#dock-host').dataset.position==='center' && document.querySelector('#liquid-dock').hidden"));
+  await page.click("#dock-bubble");
+  await page.click("#dock-fold");
+  check("Dock 可独立收回",await page.eval("!document.querySelector('#dock-bubble').hidden"));
+  await page.click("[data-p=me]");
+  check("功能页默认居中",await page.eval("document.querySelector('#dock-host').dataset.position==='center'"));
+  await page.eval("const choice=document.getElementById('dock-position');choice.value='left';choice.dispatchEvent(new Event('change'))");
+  check("自定义 Dock 位置",await page.eval("document.querySelector('#dock-host').dataset.position==='left'"));
+  await page.eval("document.getElementById('dock-position').value='auto';document.getElementById('dock-position').dispatchEvent(new Event('change'))");
+  await page.click("[data-p=fleet]");
+  check("按需加载星舰库",await page.eval("document.querySelectorAll('#ship-cards .ship-card').length>0"));
+  await key("Escape");
+  check("Esc 回到上一级",await page.eval("document.querySelector('main').dataset.page==='me'"));
+  await key("Escape");
+  check("Esc 返回首页",await page.eval("document.querySelector('main').dataset.page==='home'"));
+  check("空闲灵动岛显示 Tab 提示",await page.eval("getComputedStyle(document.querySelector('#island-brand'),'::after').content.includes('Tab')"));
+  await page.click("#star-traffic");
+  await wait(5100);
+  check("路况阅读期间星图不淡出", !(await quiet()) && await page.eval("getComputedStyle(document.querySelector('#map')).opacity==='1'"));
+  await key("Escape");
+  check("Esc 收起路况", await page.eval("document.querySelector('#traffic-board').hidden"));
+  await key("Tab");
+  check("Tab 直接输入", await page.eval("document.activeElement.id==='route-search'"));
+  await send("Input.insertText",{text:"木星"});
+  await key("Enter");
+  check("回车检索木星",await page.eval("document.querySelector('#atlas-results').innerText.includes('Jupiter')"));
+  await key("Tab");
+  check("Tab 收回",await page.eval("document.querySelector('#global-island').hasAttribute('data-compact')"));
+  await page.click("#overview"); // Search details focused Jupiter. Restore the diagram before projection checks.
+  await page.click("#island-toggle");
   await page.click("#island-brand");
   await page.eval(`(()=>{const input=document.getElementById("route-search");input.value="机库";input.dispatchEvent(new Event("input"));})()`);
   check("灵动岛可检索航务二级入口", await page.eval("!!document.querySelector('[data-command=hangar]')"));
@@ -32,6 +62,7 @@ export async function shellSmoke(page, cdp, session, check) {
   await page.click("#orders-open");
   await page.click("#minimize-orders");
   check("订单收纳到运行区",await page.eval("document.querySelector('#orders-pop').hidden && !!document.querySelector('.ag-running[data-entry=orders]')"));
+  await page.click("#dock-bubble");
   await page.click(".ag-running[data-entry=orders]");
   check("订单从运行区恢复",await page.waitFor("!document.querySelector('#orders-pop').hidden"));
   await key("Escape");
@@ -47,7 +78,27 @@ export async function shellSmoke(page, cdp, session, check) {
     return Math.abs(r.left+r.width/2-x)<.5 && b.contains(document.elementFromPoint(x,y));
   })()`));
   await move(410);
+  await page.click("#dock-bubble");
+  check("Dock 收起键位于右上角",await page.eval("document.querySelector('#dock-fold').getBoundingClientRect().left>innerWidth/2+80"));
   await page.click('#liquid-dock [data-entry=explore]');
+  await page.click("#dock-bubble");
+  await wait(350);
+  check("探索窗内 Dock 七项全部位于栏内",await page.eval(`(() => {
+    const dock = document.querySelector('#orbit-folder #liquid-dock');
+    const bounds = dock.getBoundingClientRect();
+    const items = [...dock.querySelectorAll(':scope > .ag-slot')];
+    const slots = [...document.querySelectorAll('#orbit-folder > .ag-slot')];
+    return slots.length > 0 && slots.every(slot=>slot.getBoundingClientRect().bottom < bounds.top)
+      && items.length === 7 && items.every(item=>{
+      const r = item.getBoundingClientRect();
+      return r.width>0 && r.left>=bounds.left && r.right<=bounds.right && r.top>=bounds.top && r.bottom<=bounds.bottom;
+    });
+  })()`));
+  await page.click("#dock-fold");
+  check("探索窗收起后水泡居中",await page.eval(`(() => {
+    const r = document.querySelector('#dock-bubble').getBoundingClientRect();
+    return r.width>0 && Math.abs(r.left+r.width/2-innerWidth/2)<1;
+  })()`));
   check("探索直接进入时光记录，无需等待收回动画",await page.eval(`(() => {
     const folder=document.querySelector('#orbit-folder');
     if(!folder.open)return false;
@@ -131,6 +182,7 @@ export async function shellSmoke(page, cdp, session, check) {
     }
     return times;
   })()`);
+  check("连续切页后释放航线快照",await page.waitFor("!document.querySelector('.ag-route-ink,.ag-retiring')",3000));
   console.log("Route switch to next animation frame (ms)", JSON.stringify(timings));
   await page.eval(`(${switchLanguage})("zh")`);
   await send("Emulation.setDeviceMetricsOverride", {width:1100,height:720,deviceScaleFactor:1,mobile:false});

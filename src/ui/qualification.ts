@@ -41,6 +41,24 @@ function action(text: Bilingual, disabled: boolean, onClick: () => void): HTMLBu
   return btn;
 }
 
+function clearanceRow(box: HTMLElement, missing: MissingCode[], hasCard: boolean): HTMLElement {
+  if (missing.length > 0) {
+    const miss = el("p", "mute qual-missing");
+    miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
+    box.append(miss);
+  }
+  const row = el("div", "row");
+  if (!hasCard) {
+    row.append(
+      action({ zh: "出示电子信息卡", en: "Present e-card" }, false, () => {
+        grant("ecard");
+        render();
+      }),
+    );
+  }
+  return row;
+}
+
 function identityBlock(): HTMLElement {
   const account = loadAccount();
   const box = el("div", "qual box");
@@ -100,20 +118,7 @@ function boardingBlock(): HTMLElement {
     );
     box.append(hint, row);
   } else {
-    if (missing.length > 0) {
-      const miss = el("p", "mute qual-missing");
-      miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
-      box.append(miss);
-    }
-    const row = el("div", "row");
-    if (!creds.ecard) {
-      row.append(
-        action({ zh: "出示电子信息卡", en: "Present e-card" }, false, () => {
-          grant("ecard");
-          render();
-        }),
-      );
-    }
+    const row = clearanceRow(box, missing, creds.ecard);
     if (!creds.ticket) {
       row.append(
         action({ zh: "生成本次票据", en: "Generate ticket" }, false, () => {
@@ -161,20 +166,7 @@ function commandBlock(): HTMLElement {
   box.append(head, detail);
 
   if (!account.command) {
-    if (missing.length > 0) {
-      const miss = el("p", "mute qual-missing");
-      miss.textContent = `${t({ zh: "缺少：", en: "Missing: " })}${missing.map((code) => t(MISSING[code])).join(t({ zh: "、", en: ", " }))}`;
-      box.append(miss);
-    }
-    const row = el("div", "row");
-    if (!creds.ecard) {
-      row.append(
-        action({ zh: "出示电子信息卡", en: "Present e-card" }, false, () => {
-          grant("ecard");
-          render();
-        }),
-      );
-    }
+    const row = clearanceRow(box, missing, creds.ecard);
     if (!creds.driverLicense) {
       row.append(
         action({ zh: "出示终身驾照", en: "Present driver's license" }, false, () => {

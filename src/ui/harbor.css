@@ -31,3 +31,14 @@
 #home-scene span { position:absolute; transform:translateX(-50%); padding-top:5px; font:13px system-ui; color:white; text-shadow:0 1px 3px black,0 0 5px black; }
 #home-scene .home-beacon { padding-top:16px; }
 #home-scene .home-beacon::before { content:""; position:absolute; left:50%; top:0; transform:translate(-50%,-50%); width:32px; height:32px; border:1px solid #9fefff; border-radius:50%; background:radial-gradient(circle,white 3px,#8fdfff55 4px,transparent 70%); box-shadow:0 0 16px #73eaff66; }
+/* Keep the artwork in the same cool, low-contrast field as the navigation map. */
+#home-scene {isolation:isolate;background:#050d19}
+#home-scene img {filter:saturate(.65) brightness(.86);mask-image:radial-gradient(ellipse 72% 68%,black 55%,transparent)}
+#home-scene::before {content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,#07172b77,transparent 25%,transparent 70%,#06122599),radial-gradient(ellipse at 35% 50%,transparent 25%,#0b264339 65%,#030d1d77)}
+#home-scene span {z-index:2;font:500 12px/1.45 system-ui;letter-spacing:.08em;color:#e4f3ff;background:#09192bad;border:1px solid #aedcff40;backdrop-filter:blur(8px);border-radius:24px;padding:3px 11px}
+#home-scene .home-beacon {margin:0 0 0 0;translate:0 16px;color:#aff6ff;padding:3px 11px;border-color:#8cecff78}
+#home-scene .home-beacon::before {top:-17px;width:20px;height:20px}
+html[data-theme] #harbor[open] #nav-open {background:var(--tint);color:var(--ink);border-color:var(--line)}
+html[data-theme] #harbor[open] footer {border-top:1px solid var(--line);padding-bottom:16px}
+html[data-theme] #harbor[open] header {border-bottom:1px solid var(--line)}
+#harbor[open] footer>div {padding-right:92px}

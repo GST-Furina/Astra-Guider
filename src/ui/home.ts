@@ -1,3 +1,4 @@
+import { initDock } from "./dock";
 import { navigateFromIsland } from "./island-actions.ts";
 import { OrbitMotion } from "./orbit-motion";
 import { enter } from "./transitions";
@@ -84,7 +85,7 @@ export function initHome() {
   menu.hidden = true;
   folder.id = "orbit-folder";
   dock.setAttribute("role", "navigation");
-  home.append(dock, menu);
+  const syncDock = initDock(dock, menu, closeMenu);
   document.body.append(folder);
   const brand = button("", () => input.focus()),
     orders = node("orders-open");
@@ -148,7 +149,7 @@ export function initHome() {
     const fromKeyboard = document.activeElement?.matches(":focus-visible");
     closeMenu();
     node("atlas-close").click();
-    runAction(id);
+    navigateFromIsland(() => runAction(id));
     if (fromKeyboard && anchor && !home.classList.contains("on")) {
       returnEntry = anchor.dataset.entry ?? "";
       const target = id === "route" ? node("panel-toggle") : document.querySelector<HTMLButtonElement>("#nav [data-p].on");
@@ -285,7 +286,7 @@ export function initHome() {
         lastY=e.clientY;
         return;
       }
-      const x=e.clientX-innerWidth/2,y=e.clientY-innerHeight/2;
+      const x=e.clientX-innerWidth/2,y=e.clientY-innerHeight/2+22;
       const d=Math.hypot(x/(innerWidth*.405),y/(innerHeight*.4));
       proximity=Math.max(0,Math.min(1,(1.31-d)/.34));
       if(motion.space){
@@ -306,7 +307,7 @@ export function initHome() {
     function draw(now: number) {
       frame = 0;
       if (!folder.open || closing) return;
-      const locked=!!folder.querySelector(".ag-slot:is(:hover,:focus-visible)");
+      const locked=!!folder.querySelector(":scope > .ag-slot:is(:hover,:focus-visible)");
       orbit.step(now,proximity,locked,motion.reduce||motion.quick,motion.orbitSpeed);
       const {angle,tilt,scale}=orbit;
       if (!motion.reduce && !motion.quick) schedule();
@@ -315,7 +316,9 @@ export function initHome() {
       previous = state;
       tracks.forEach(({ ring, buttons }, j) => {
         const rx=Math.min(innerWidth*.405*scale,innerWidth/2-66,innerHeight*.87*scale);
-        const ry=Math.min(innerHeight/2-72,Math.max(innerHeight*.30,rx*tilt));
+        // Keep the outer orbit clear of the top controls and the expanded Dock.
+        const reserve=innerHeight<=660||innerWidth<=740?103:128;
+        const ry=Math.min(Math.max(68,innerHeight/2-reserve),Math.max(innerHeight*.30,rx*tilt));
         const inner=!j && tracks.length===2;
         const radius=rx*(inner ? .53 : 1);
         const height=ry*(inner ? .53 : 1);
@@ -473,7 +476,7 @@ export function initHome() {
       b.setAttribute("aria-expanded", "false");
       const menuAt = () => {
         closeMenu();
-        if (!b.isConnected || !home.classList.contains("on")) return;
+        if (!b.isConnected || dock.hidden) return;
         menuAnchor = b;
         b.setAttribute("aria-expanded", "true");
         const add = (name: string, fn: () => void) =>
@@ -528,8 +531,8 @@ export function initHome() {
               innerWidth - menu.offsetWidth - 6,
               box.left + box.width / 2 - menu.offsetWidth / 2,
             ),
-          ) + "px";
-        menu.style.bottom = innerHeight - box.top + 14 + "px";
+          ) - dock.getBoundingClientRect().left + "px";
+        menu.style.bottom = dock.offsetHeight + 14 + "px";
       };
       b.oncontextmenu = (e) => {
         e.preventDefault();
@@ -767,4 +770,5 @@ export function initHome() {
   onLangChange(render);
   render();
   void refreshHome();
+  return syncDock;
 }

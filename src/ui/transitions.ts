@@ -149,6 +149,7 @@ function traceRoute(){
 function returnToSky(main:HTMLElement){
   const map=main.querySelector<SVGSVGElement>("#map")!;
   const system=!!main.querySelector("#system-view:not([hidden])");
+  map.querySelectorAll(".ag-route-ink").forEach(node=>node.remove());
   const ink=document.createElementNS(map.namespaceURI!,"g");
   ink.classList.add("ag-route-ink");
   ink.setAttribute("aria-hidden","true");
@@ -174,11 +175,6 @@ function returnToSky(main:HTMLElement){
   }
   if(!system)run(ink,out,.75,0,"ease-in-out");
   if(motion.space)run(main.querySelector("#route-panel")!,[{translate:"0 0"},{translate:"-8px 0"}],.77,0,"ease-in-out");
-  if(!motion.quick){
-    const reveal=(el:Element,y:number,start:number)=>run(el,motion.space
-      ? [{opacity:0,translate:"0 "+y+"px"},{opacity:1,translate:"0 0"}] : fade,1,start);
-    reveal(main.querySelector("#liquid-dock")!,7,.23);
-  }
   const sky=run(map.querySelector(".star-field")!,[{opacity:system?0:.47},{opacity:1}],1,0,"cubic-bezier(.2,.45,.25,1)");
   function finish(){
     if(endRouteReturn!==finish)return;

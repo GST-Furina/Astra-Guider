@@ -476,6 +476,5 @@ export function initWallet(): void {
     render();
   });
 
-  render();
-  onLangChange(render);
+  onLangChange(() => { if (document.querySelector("#wallet.on")) render(); });
 }

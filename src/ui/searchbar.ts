@@ -240,7 +240,9 @@ export function initSearchBar(): void {
     input.focus();input.value="";savedOnly=true;list();
   });
   function refresh() {
-    input.placeholder = l("搜索天体、功能或设置", "Search stars, tools or settings");
+    input.placeholder = document.activeElement === input
+      ? l("搜索天体、功能或设置", "Search stars, tools or settings")
+      : l("按 Tab 键入搜索", "Press Tab to search");
     input.setAttribute("aria-label", input.placeholder);
     dismiss.setAttribute("aria-label", l("关闭搜索", "Close search"));
     if (!pane.hidden) selected ? detail(selected, false) : list();
@@ -248,7 +250,8 @@ export function initSearchBar(): void {
   refresh();
   onLangChange(refresh);
   dismiss.onclick = close;
-  input.onfocus = () => { if (pane.hidden) list(); };
+  input.onfocus = () => { refresh(); if (pane.hidden) list(); };
+  input.onblur = () => { input.placeholder = l("按 Tab 键入搜索", "Press Tab to search"); };
   input.onclick = () => { if (selected) { input.select(); list(); } };
   input.addEventListener("compositionstart", () => { composing = true; });
   input.addEventListener("compositionend", () => { composing = false; list(); });
@@ -263,6 +266,7 @@ export function initSearchBar(): void {
       highlight();
     } else if (e.key === "Enter") {
       e.preventDefault();
+      if (pane.hidden && input.value.trim()) list();
       if (!selected) pane.querySelectorAll<HTMLButtonElement>(".atlas-row .inspect-object")[active]?.click();
     }
   };

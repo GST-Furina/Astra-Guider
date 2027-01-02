@@ -73,7 +73,7 @@ html[data-theme] #orbit-folder {
 }
 html[data-theme=blue]:not([data-wall]) #orbit-folder {background:radial-gradient(ellipse,#14203b88,#040917db),url(/starmap-2020-2560.webp) center/cover}
 html[data-theme] #orbit-folder :is(button,p) {color:var(--ink)}
-html[data-theme=light] #orbit-folder .ag-slot>span {color:var(--ink);text-shadow:0 1px 4px white}
+html[data-theme=light] #orbit-folder > .ag-slot>span {color:var(--ink);text-shadow:0 1px 4px white}
 html[data-theme=light] #orbit-folder .ag-ring {border-color:#2675a854}
 html[data-theme=light] #orbit-folder .ag-ring::before {filter:brightness(.45)}
 html[data-theme] :is(#ops14,#harbor)[open] {

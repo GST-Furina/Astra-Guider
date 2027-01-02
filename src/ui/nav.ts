@@ -9,8 +9,23 @@ export interface NavHooks {
   onOpenWallet: () => void;
 }
 
+// Only top-level destinations go on the return path. Payment, identity and
+// wallet details have their own back actions and must not reopen on Escape.
+const trail: string[] = ["home"];
+export function backPage(): void {
+  if (trail.length > 1) trail.pop();
+  const target = trail[trail.length - 1];
+  if (target === "wallet") document.getElementById("wallet-open")?.click();
+  else document.querySelector<HTMLButtonElement>(`#nav [data-p="${target}"]`)?.click();
+}
+
 /** 切页：只认 main 里的 section id；有同名侧栏项就一起高亮 */
 export function showPage(id: string): void {
+  if (["home","route","rank","fleet","me","wallet"].includes(id)) {
+    const seen = trail.indexOf(id);
+    if (seen >= 0) trail.length = seen + 1;
+    else trail.push(id);
+  }
   // 页面显示前先让延迟初始化（「我的/钱包/支付/认证」）就位
   document.dispatchEvent(new CustomEvent("astra:before-page", { detail: id }));
   document

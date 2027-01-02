@@ -540,7 +540,7 @@ async function smokeSearchbar(page) {
   eq(
     "占位文字（中文）",
     await page.eval("document.querySelector('#route-search').placeholder"),
-    "搜索天体、功能或设置",
+    "按 Tab 键入搜索",
   );
 }
 

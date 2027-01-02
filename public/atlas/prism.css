@@ -41,7 +41,7 @@ html[data-theme=light] #stage[data-pilot-view] #flight-hud[data-prism] #hud-road
 html[data-prism-level] body [data-prism=dock],html[data-prism-level] body [data-prism=flight]{
  --frost:blur(5px) saturate(1.5);
 }
-html[data-prism-level] body #home #liquid-dock{isolation:isolate;border-radius:38px}
+html[data-prism-level] body #dock-host #liquid-dock{isolation:isolate;border-radius:38px}
 html[data-prism-level] body #liquid-dock[data-prism]::after,
 html[data-prism-level] body #flight-hud[data-prism]::before,
 html[data-prism-level] body #flight[data-prism]::before{
@@ -58,14 +58,14 @@ html[data-prism-level] body #rail button.b:not(#more){
 }
 html[data-prism-level] body #rail button.b:not(#more):hover i{filter:drop-shadow(0 0 6px #9ee9ff)}
 html[data-prism-level] #liquid-dock .ag-slot::before{display:none}
-html[data-prism-level] #home #liquid-dock .ag-slot.merge img{outline:none;filter:drop-shadow(0 0 9px #68fff5)}
+html[data-prism-level] #dock-host #liquid-dock .ag-slot.merge img{outline:none;filter:drop-shadow(0 0 9px #68fff5)}
 #liquid-dock .dock-lens{
  position:absolute;pointer-events:none;left:0;top:4px;bottom:4px;z-index:-1;opacity:0;
  border-radius:34px;background:radial-gradient(ellipse 82% 95% at 46% 0,#e5fdff55,transparent),linear-gradient(140deg,#a8e4ff44,#89c8ef32 56%,#ceffff47);
  box-shadow:inset 1px 2px 4px #ffffff69,inset -1px -2px 6px #d3f6ff70,0 3px 12px #000c2721;
 }
 html[data-theme=light] #liquid-dock .dock-lens{background:linear-gradient(143deg,#fff9,#7ac3ff89 70%,#e3f7ff8c)}
-html[data-theme=light] #home #liquid-dock .ag-slot:hover img{filter:brightness(.51) saturate(1.65) drop-shadow(0 0 4px white)}
+html[data-theme=light] #dock-host #liquid-dock .ag-slot:hover img{filter:brightness(.51) saturate(1.65) drop-shadow(0 0 4px white)}
 #astra-preferences[open] header{border-radius:18px;padding-inline:10px;}
 #liquid-dock:not([data-prism]) .dock-lens{background:var(--tint);box-shadow:none}
 html[data-prism-buttons] body :is(#route-panel,#flight-hud,#nav,#rail,#map-legend,#astra-preferences,#guidance-settings,#ops14,#harbor,#dock-menu,#flight,#options) button:enabled:not(.ag-slot,.on,.selected,[aria-pressed=true],.focus-lens){

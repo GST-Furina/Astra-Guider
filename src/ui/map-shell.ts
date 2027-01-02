@@ -1,16 +1,17 @@
 import { readStoredChoice, writeStored } from "../core/store";
 import "./map-shell.css";
 import "./atlas.css";
+import { backPage } from "./nav";
 import { initHome } from "./home";
 import { isEnglish, onLangChange } from "./lang";
 
-export function initMapShell(): void {
+export function initMapShell() {
   const el = (selector: string) => document.querySelector<HTMLElement>(selector)!;
   const body = document.body;
   const home = () => el("main").dataset.page === "home";
   const railOpen = () => !el("#rail").classList.contains("shut");
   const reading = () => !!document.querySelector("#harbor[open], #ops14[open], #orbit-folder[open], #solar-view[open]") || !!document.querySelector(
-    ".map-card:not([hidden]), .map-menu:not([hidden]), #orders-pop:not([hidden]), #atlas-results:not([hidden])"
+    "#traffic-board:not([hidden]), #dock-host[data-open], .map-card:not([hidden]), .map-menu:not([hidden]), #orders-pop:not([hidden]), #atlas-results:not([hidden])"
   );
   const preference = el("#idle-map") as HTMLSelectElement;
   preference.value = readStoredChoice("idle-map", ["sky", "stars", "off"] as const, "sky");
@@ -123,21 +124,32 @@ export function initMapShell(): void {
       return;
     }
     wake();
-    if (!home() && el("main").dataset.page !== "route") return;
+    if (!home() && el("main").dataset.page !== "route") {
+      if (key !== "escape" || e.repeat || !el("#atlas-results").hidden || !el("#orders-pop").hidden) return;
+      const back = document.querySelector<HTMLButtonElement>("main section.on .back:not([hidden])");
+      if (back) back.click();
+      else if (railOpen()) el("#more").click();
+      else backPage();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (!el("#atlas-results").hidden) return;
     if (key === "escape" && !el("#orders-pop").hidden) {
       el("#orders-open").click();
       e.stopPropagation();
       return;
     }
-    if ((e.target as Element)?.matches?.("input,textarea,select,[contenteditable]")) return;
+    if (key !== "escape" && (e.target as Element)?.matches?.("input,textarea,select,[contenteditable]")) return;
     if (key === "escape") {
       // Let a focused, expanded map legend handle Escape before leaving the route.
       if ((e.target as Element)?.closest?.("#map-legend:has([aria-expanded=true])")) return;
+      if (e.repeat || body.classList.contains("route-sky")) return;
       if (railOpen()) el("#more").click();
+      else if (home() && !el("#traffic-board").hidden && !document.querySelector(".map-card:not([hidden]),.map-menu:not([hidden])")) el("#traffic-off").click();
       else if (reading()) return;
       else if (!el("#nav").classList.contains("mini")) el("#fold").click();
-      else if (!home()) el('[data-p="home"]').click();
+      else if (!home()) backPage();
       else return;
       e.stopPropagation();
     } else if (home() && key === "i" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -145,6 +157,6 @@ export function initMapShell(): void {
     }
   }, true);
   document.addEventListener("astra:unlock", () => lock(false));
-  initHome();
   wake();
+  return initHome();
 }
